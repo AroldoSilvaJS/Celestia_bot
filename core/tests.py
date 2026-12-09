@@ -75,11 +75,11 @@ class CelestiaCoreTestSuite(TestCase):
             self.assertTrue(IdolProfile.objects.filter(telegram_user_id=new_member, stage_name='Wonyoung').exists())
 
     def test_birthdays_and_staff_templates_and_full_reset(self):
-        store.set_birthday(self.user_id, member_name='Ari', day=14, month=2, idol_name='Karina', idol_day=11, idol_month=4)
+        store.save_birthday(self.user_id, '@MiembroUno', member_day=14, member_month=2, idol_name='Karina', idol_day=11, idol_month=4)
         self.assertIsNotNone(store.get_birthday(self.user_id))
 
-        tpl = store.create_staff_template('Bienvenida', 'Hola Celestia', topic_id=123)
-        self.assertTrue(any(t['id'] == tpl['id'] for t in store.list_staff_templates()))
+        tpl = store.save_quick_template('Bienvenida', 'Hola Celestia', topic_id='123')
+        self.assertTrue(any(t['id'] == tpl['id'] for t in store.list_quick_templates()))
 
         store.full_reset_from_zero(self.admin_id)
         self.assertEqual(UserRole.objects.count(), 1)
@@ -87,4 +87,4 @@ class CelestiaCoreTestSuite(TestCase):
         self.assertEqual(IdolProfile.objects.count(), 0)
         self.assertIsNone(store.get_birthday(self.user_id))
         # Las plantillas del staff se conservan tras el reinicio desde 0
-        self.assertTrue(any(t['id'] == tpl['id'] for t in store.list_staff_templates()))
+        self.assertTrue(any(t['id'] == tpl['id'] for t in store.list_quick_templates()))

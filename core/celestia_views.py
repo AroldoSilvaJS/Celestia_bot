@@ -183,6 +183,16 @@ def member_portal(request):
             store.delete_birthday(tg_id)
             messages.info(request, "Tus fechas de cumpleaños fueron eliminadas.")
             return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=cumples")
+        elif action == 'save_music_prefs':
+            groups_txt = request.POST.get('manual_groups', '').strip()
+            song_txt = request.POST.get('manual_song', '').strip()
+            store.save_manual_music_prefs(tg_id, groups_text=groups_txt, song_text=song_txt)
+            messages.success(request, "🎧 Preferencias musicales guardadas en tu Perfil Celestia.")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=perfil")
+        elif action == 'clear_auto_music':
+            store.clear_auto_music_stats(tg_id)
+            messages.info(request, "Historial automático de música reiniciado.")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=perfil")
 
     guide = store.get_guide_config()
     my_activity = store.get_member_activity(tg_id)
@@ -190,6 +200,7 @@ def member_portal(request):
     my_idols = list(IdolProfile.objects.filter(telegram_user_id=tg_id).order_by('stage_name'))
     my_birthday = store.get_birthday(tg_id)
     upcoming_birthdays = store.list_upcoming_birthdays()[:20]
+    profile_summary = store.get_member_profile_summary(tg_id)
 
     return render(request, 'celestia/portal.html', {
         'tg_id': tg_id,
@@ -204,6 +215,7 @@ def member_portal(request):
         'my_idols': my_idols,
         'my_birthday': my_birthday,
         'upcoming_birthdays': upcoming_birthdays,
+        'profile_summary': profile_summary,
         'months_list': [
             (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
             (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),
@@ -1000,7 +1012,7 @@ def interview_view(request):
 
 def _bot_url(start_param=''):
     from django.conf import settings as _s
-    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'KingdomPleasure_bot').lstrip('@')
+    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot').lstrip('@')
     return f"https://t.me/{uname}?start={start_param}" if start_param else f"https://t.me/{uname}"
 
 

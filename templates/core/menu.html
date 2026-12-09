@@ -15,21 +15,13 @@
                 </h2>
             </div>
 
-            {% if my_activity.in_hiatus %}
+            {% if user_profile.is_shield_active %}
             <span class="px-2.5 py-1 rounded-lg bg-sky-950/90 border border-sky-400/50 text-sky-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
-                🌙 En Hiatus
-            </span>
-            {% elif my_activity.status == 'ok' %}
-            <span class="px-2.5 py-1 rounded-lg bg-emerald-950/90 border border-emerald-500/50 text-emerald-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
-                🟢 Activo
-            </span>
-            {% elif my_activity.status == 'warn' %}
-            <span class="px-2.5 py-1 rounded-lg bg-amber-950/90 border border-amber-500/50 text-amber-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
-                🟡 Poca Actividad
+                🌙 En Hiatus ({{ user_profile.days_of_shield_remaining }}d)
             </span>
             {% else %}
-            <span class="px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-500/50 text-rose-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
-                🔴 Inactivo
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-950/90 border border-emerald-500/50 text-emerald-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                🟢 Activo
             </span>
             {% endif %}
         </div>
@@ -37,7 +29,7 @@
         <div class="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/10">
             <div class="bg-black/35 rounded-xl p-2.5 border border-white/5">
                 <p class="text-[9.5px] uppercase tracking-wider text-stone-400 font-semibold">Mensajes 7d</p>
-                <p class="text-base font-black text-white tabular-nums mt-0.5">{{ my_activity.msg_count_7d|default:0 }}</p>
+                <p class="text-base font-black text-white tabular-nums mt-0.5">{{ my_activity.msg_week|default:0 }}</p>
             </div>
             <div class="bg-black/35 rounded-xl p-2.5 border border-white/5">
                 <p class="text-[9.5px] uppercase tracking-wider text-stone-400 font-semibold">Mis Idols</p>
@@ -121,7 +113,7 @@
             <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-yellow-300">/libre</span> &lt;idol&gt;</div>
             <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-yellow-300">/ocupadas</span></div>
             <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-sky-300">/hiatus</span> 7 motivo</div>
-            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-sky-300">/registro</span> • <span class="text-sky-300">/reglas</span></div>
+            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-sky-300">/perfil</span> • <span class="text-sky-300">/cumples</span></div>
         </div>
     </section>
 

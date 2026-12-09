@@ -783,8 +783,38 @@ def _process_telegram_update(data):
         raw_text = (msg.get('text') or msg.get('caption') or '').strip()
         text = raw_text.lower()
 
+        # 3a-bis. Contador automático de posts por hashtag (#Ig, #Of, #Hot, #Antojo)
+        if is_group and user_id and not user.get('is_bot') and raw_text:
+            try:
+                store.record_hashtag_posts(
+                    user_id,
+                    raw_text,
+                    media_group_id=msg.get('media_group_id') or '',
+                    msg_id=message_id,
+                    username=username or '',
+                    first_name=first_name,
+                )
+            except Exception as _he:
+                print(f"⚠️ Error contando hashtags: {_he}")
+
+        # 3a-ter. Detección automática de música (@DeezerMusicBot, @VoiceShazamBot y audio)
+        try:
+            music_ev = store.extract_music_event_from_message(msg)
+            if music_ev:
+                store.record_music_play(
+                    music_ev['tg_id'],
+                    music_ev['artist'],
+                    music_ev['title'],
+                    source=music_ev.get('source', 'deezer'),
+                    msg_id=message_id,
+                    username=music_ev.get('username', ''),
+                    first_name=music_ev.get('first_name', ''),
+                )
+        except Exception as _me:
+            print(f"⚠️ Error registrando música: {_me}")
+
         # 3b. Filtros automáticos en grupo para no-staff (Modo Nocturno y Anti-enlaces)
-        if is_group and user_id and not _is_staff_id(user_id):
+        if is_group and user_id and not user.get('is_bot') and not _is_staff_id(user_id):
             if store.is_night_mode_active(mod_cfg) and message_id:
                 delete_telegram_message(chat_id, message_id)
                 return
@@ -977,6 +1007,105 @@ def _process_telegram_update(data):
         # ==============================================================
         # COMANDO: /reglas o /guia
         # ==============================================================
+        # ==============================================================
+        # COMANDO: /perfil (Posts #Ig #Of #Hot #Antojo + Top Música)
+        # ==============================================================
+        if text.startswith(('/perfil', '/musica', '/música')):
+            target_uid = user_id
+            target_name = first_name
+            target_handle = handle_real
+
+            # Permitir ver el perfil de otro miembro respondiendo a su mensaje o con /perfil @usuario
+            reply_from = (msg.get('reply_to_message') or {}).get('from') or {}
+            parts_p = raw_text.split(None, 1)
+            arg_p = parts_p[1].strip() if len(parts_p) > 1 else ''
+            if reply_from.get('id') and not reply_from.get('is_bot'):
+                target_uid = int(reply_from['id'])
+                target_name = reply_from.get('first_name') or 'Miembro'
+                r_un = reply_from.get('username')
+                target_handle = f"@{r_un}" if r_un else target_name
+            elif arg_p.startswith('@') and len(arg_p) > 1:
+                lookup_clean = arg_p.lstrip('@').lower()
+                found_prof = (
+                    UserProfile.objects.filter(username__iexact=f"@{lookup_clean}").first()
+                    or UserProfile.objects.filter(username__iexact=lookup_clean).first()
+                )
+                if found_prof:
+                    target_uid = int(found_prof.telegram_user_id)
+                    target_handle = found_prof.username or arg_p
+                    target_name = target_handle
+
+            summary = store.get_member_profile_summary(target_uid)
+            t_role = UserRole.objects.filter(telegram_id=target_uid).first()
+            t_idols = list(IdolProfile.objects.filter(telegram_user_id=target_uid).order_by('stage_name'))
+
+            if str(target_uid) == ADMIN_TG_ID or (t_role and t_role.is_admin):
+                role_label = "👑 Admin"
+            elif t_role and t_role.is_moderator:
+                role_label = "🛡️ Staff"
+            elif t_role and t_role.role == 'idol':
+                role_label = "🎀 Idol"
+            elif t_role and t_role.role == 'client':
+                role_label = "💎 Cliente"
+            else:
+                role_label = "✨ Miembro"
+
+            pt = summary['posts_total']
+            pw = summary['posts_week']
+
+            lines = [
+                f"✨ <b>PERFIL CELESTIA — {py_html.escape(target_handle)}</b>",
+                f"🏷️ <b>Rol:</b> {role_label}",
+            ]
+            if t_idols:
+                idols_str = ", ".join(
+                    f"{i.stage_name} ({i.group})" if i.group else i.stage_name
+                    for i in t_idols
+                )
+                lines.append(f"🌟 <b>Idol(s):</b> {py_html.escape(idols_str)}")
+
+            lines.extend([
+                "━━━━━━━━━━━━━━━━━━━━",
+                "📊 <b>Publicaciones en el grupo</b> <i>(total · semana)</i>",
+                f"  📸 <b>#Ig:</b> {pt['ig']} <i>(sem: {pw['ig']})</i>",
+                f"  💎 <b>#Of:</b> {pt['of']} <i>(sem: {pw['of']})</i>",
+                f"  🔥 <b>#Hot (Cuarto Rojo):</b> {pt['hot']} <i>(sem: {pw['hot']})</i>",
+                f"  🍓 <b>#Antojo:</b> {pt['antojo']} <i>(sem: {pw['antojo']})</i>",
+                "━━━━━━━━━━━━━━━━━━━━",
+                "🎧 <b>Radar Musical</b> <i>(@DeezerMusicBot · @VoiceShazamBot)</i>",
+            ])
+
+            top_song = summary.get('top_song')
+            if top_song:
+                lines.append(
+                    f"  🎶 <b>Canción más escuchada:</b> {py_html.escape(top_song['title'])} — "
+                    f"{py_html.escape(top_song['artist'])} <i>({top_song['count']}x)</i>"
+                )
+            elif summary.get('manual_song'):
+                lines.append(f"  🎶 <b>Canción favorita:</b> {py_html.escape(summary['manual_song'])}")
+            else:
+                lines.append("  🎶 <b>Canción más escuchada:</b> <i>Aún sin detecciones</i>")
+
+            top_artists = summary.get('top_artists') or []
+            if top_artists:
+                lines.append("  🏆 <b>Top Grupos / Artistas:</b>")
+                for idx_a, art in enumerate(top_artists[:5], start=1):
+                    lines.append(f"     {idx_a}. <b>{py_html.escape(art['name'])}</b> <i>({art['count']}x)</i>")
+            elif summary.get('manual_groups'):
+                lines.append("  🏆 <b>Top Grupos favoritos:</b> " + py_html.escape(", ".join(summary['manual_groups'][:5])))
+            else:
+                lines.append("  💡 <i>Comparte canciones con @DeezerMusicBot o @VoiceShazamBot para llenar tu top automáticamente.</i>")
+
+            portal_perfil_url = _bot_url("perfil") if is_group else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=perfil"
+            send_telegram_msg(
+                chat_id=chat_id,
+                text="\n".join(lines),
+                button_text="✨ Abrir Perfil y Música",
+                button_url=portal_perfil_url,
+                message_thread_id=message_thread_id,
+            )
+            return
+
         if text.startswith(('/reglas', '/guia', '/normas')):
             rules = guide_cfg.get('rules') or []
             rules_lines = [f"  {idx+1}. {py_html.escape(r)}" for idx, r in enumerate(rules[:8])]
@@ -1154,6 +1283,8 @@ def _process_telegram_update(data):
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=tickets"
             elif start_arg == 'cumples':
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=cumples"
+            elif start_arg == 'perfil':
+                app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=perfil"
             else:
                 app_link = f"{_app_url()}/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
 
@@ -1459,7 +1590,7 @@ def toggle_pin_item(request):
 
 def _bot_url(start_param=''):
     from django.conf import settings as _s
-    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'KingdomPleasure_bot').lstrip('@')
+    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot').lstrip('@')
     return f"https://t.me/{uname}?start={start_param}" if start_param else f"https://t.me/{uname}"
 
 

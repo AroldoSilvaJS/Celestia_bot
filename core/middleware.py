@@ -38,7 +38,7 @@ class TelegramSessionMiddleware:
             
             # 1. Filtro de Grupo
             if str(clean_id) != ADMIN_TG_ID and not is_user_in_group(clean_id):
-                interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/KingdomOfPleasureOf')
+                interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', '')
                 return render(request, 'core/access_denied.html', {
                     'tg_id': clean_id,
                     'interview_url': interview_link,

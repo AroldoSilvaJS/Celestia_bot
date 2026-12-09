@@ -175,16 +175,16 @@ MAILERS = {
 }
 
 # Configuraciones de Telegram
-TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '8966798192:AAHTaCsfbW9Mlzrkoa8PiZJT-DrlryD4dP8')
+TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '9283840805:AAEgGlWnjz33x4rSiNeyLaT86ldsSs2fGvk')
 
-TELEGRAM_TOPIC_ID = int(os.environ.get('TELEGRAM_TOPIC_ID', 106999)) or None
+TELEGRAM_TOPIC_ID = int(os.environ.get('TELEGRAM_TOPIC_ID', 156264)) or None
 
 # ID de tu grupo privado de rol en Telegram
 TELEGRAM_GROUP_ID = int(os.environ.get('TELEGRAM_GROUP_ID', -1003743374036))
 
 TELEGRAM_INTERVIEW_GROUP_URL = os.environ.get(
     'TELEGRAM_INTERVIEW_GROUP_URL', 
-    'https://t.me/KingdomOfPleasureOf')
+    'https://t.me/CelestiaRPKPOP')
 
 # Permitir que Telegram WebApp cargue el sitio en su iframe
 X_FRAME_OPTIONS = 'ALLOWALL'
@@ -248,5 +248,5 @@ else:
     }
 
 # Configuración dinámica de Bot y URL pública de Celestia (sobrescribible desde Render)
-TELEGRAM_BOT_USERNAME = os.environ.get('TELEGRAM_BOT_USERNAME', 'KingdomPleasure_bot').lstrip('@')
+TELEGRAM_BOT_USERNAME = os.environ.get('TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot').lstrip('@')
 APP_BASE_URL = os.environ.get('APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')

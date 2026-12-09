@@ -894,6 +894,7 @@ def delete_user_completely(target_tg_id, actor_tg_id=0):
             f"interview:{uid}",
             f"joinreq:{uid}",
             f"bday:{uid}",
+            f"postmusic:{uid}",
         ]
     ).delete()
     try:
@@ -922,7 +923,7 @@ def full_reset_from_zero(actor_tg_id):
     UserRole.objects.all().delete()
     UserProfile.objects.all().delete()
 
-    for prefix in ('ticket:', 'interview:', 'joinreq:', 'activity:', 'dossier:', 'invite:', 'bday:'):
+    for prefix in ('ticket:', 'interview:', 'joinreq:', 'activity:', 'dossier:', 'invite:', 'bday:', 'postmusic:'):
         KingdomSetting.objects.filter(key__startswith=prefix).delete()
     KingdomSetting.objects.filter(key__in=[
         'celestia_stats_v1',
@@ -1193,9 +1194,387 @@ def delete_quick_template(tpl_id):
     return True
 
 
+# ==============================================================================
+# 11. CONTADOR DE POSTS (#Ig, #Of, #Hot, #Antojo) Y MÚSICA (@DeezerMusicBot / @VoiceShazamBot)
+# ==============================================================================
+
+import re as _re
+
+POST_HASHTAG_KEYS = ('ig', 'of', 'hot', 'antojo')
+MUSIC_BOT_USERNAMES = ('deezermusicbot', 'voiceshazambot')
+
+_HASHTAG_RE = _re.compile(r'(?<![\w#])#(ig|of|hot|antojos?)\b', _re.IGNORECASE)
+_FEAT_SPLIT_RE = _re.compile(r'\s+(?:feat\.?|ft\.?|featuring|with)\s+|\s*[,;]\s*', _re.IGNORECASE)
+
+
+def _default_post_music(tg_id):
+    return {
+        'tg_id': int(tg_id),
+        'username': '',
+        'first_name': '',
+        'week_key': _current_week_key(),
+        'posts_total': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0},
+        'posts_week': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0},
+        'recent_dedup': [],
+        'artists': {},
+        'songs': {},
+        'total_plays': 0,
+        'manual_groups': [],
+        'manual_song': '',
+        'last_song': None,
+        'updated_at': _now_iso(),
+    }
+
+
+def _load_post_music(tg_id):
+    uid = int(tg_id)
+    rec = _get_json(f'postmusic:{uid}', _default_post_music(uid))
+    week_key = _current_week_key()
+    if rec.get('week_key') != week_key:
+        rec['week_key'] = week_key
+        rec['posts_week'] = {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}
+    for bucket in ('posts_total', 'posts_week'):
+        b = rec.get(bucket)
+        if not isinstance(b, dict):
+            b = {}
+        for k in POST_HASHTAG_KEYS:
+            b[k] = int(b.get(k, 0))
+        rec[bucket] = b
+    if not isinstance(rec.get('recent_dedup'), list):
+        rec['recent_dedup'] = []
+    if not isinstance(rec.get('artists'), dict):
+        rec['artists'] = {}
+    if not isinstance(rec.get('songs'), dict):
+        rec['songs'] = {}
+    if not isinstance(rec.get('manual_groups'), list):
+        rec['manual_groups'] = []
+    rec['total_plays'] = int(rec.get('total_plays', 0))
+    return rec
+
+
+def _save_post_music(tg_id, rec):
+    rec['updated_at'] = _now_iso()
+    if len(rec.get('recent_dedup', [])) > 80:
+        rec['recent_dedup'] = rec['recent_dedup'][-80:]
+    # Conservar hasta 120 artistas y 180 canciones más escuchadas para mantener JSON compacto
+    if len(rec.get('artists', {})) > 120:
+        top_a = sorted(rec['artists'].items(), key=lambda kv: int(kv[1].get('count', 0)), reverse=True)[:120]
+        rec['artists'] = dict(top_a)
+    if len(rec.get('songs', {})) > 180:
+        top_s = sorted(rec['songs'].items(), key=lambda kv: int(kv[1].get('count', 0)), reverse=True)[:180]
+        rec['songs'] = dict(top_s)
+    _set_json(f'postmusic:{int(tg_id)}', rec)
+    return rec
+
+
+def extract_post_hashtags(raw_text):
+    if not raw_text:
+        return []
+    found = []
+    for match in _HASHTAG_RE.findall(raw_text):
+        norm = match.lower()
+        if norm == 'antojos':
+            norm = 'antojo'
+        if norm in POST_HASHTAG_KEYS and norm not in found:
+            found.append(norm)
+    return found
+
+
+def record_hashtag_posts(tg_id, raw_text, media_group_id='', msg_id=None, username='', first_name=''):
+    """Cuenta posts por hashtag (#Ig, #Of, #Hot, #Antojo). Los álbumes (media_group_id) cuentan como 1."""
+    if not tg_id or not raw_text:
+        return []
+    tags = extract_post_hashtags(raw_text)
+    if not tags:
+        return []
+
+    rec = _load_post_music(tg_id)
+    if username:
+        rec['username'] = username if username.startswith('@') else f'@{username}'
+    if first_name:
+        rec['first_name'] = first_name[:60]
+
+    dedup_list = rec['recent_dedup']
+    counted = []
+    mg = str(media_group_id or '').strip()
+    mid = str(msg_id or '').strip()
+
+    for tag in tags:
+        mg_token = f'mg:{mg}:{tag}' if mg else ''
+        msg_token = f'msg:{mid}:{tag}' if mid else ''
+        if (mg_token and mg_token in dedup_list) or (msg_token and msg_token in dedup_list):
+            continue
+        rec['posts_total'][tag] = int(rec['posts_total'].get(tag, 0)) + 1
+        rec['posts_week'][tag] = int(rec['posts_week'].get(tag, 0)) + 1
+        if mg_token:
+            dedup_list.append(mg_token)
+        if msg_token:
+            dedup_list.append(msg_token)
+        counted.append(tag)
+
+    if counted:
+        _save_post_music(tg_id, rec)
+    return counted
+
+
+def _clean_music_piece(val):
+    if not val:
+        return ''
+    s = str(val).strip()
+    s = _re.sub(r'\.(mp3|m4a|flac|ogg|wav|opus)$', '', s, flags=_re.IGNORECASE)
+    s = _re.sub(r'@[A-Za-z0-9_]+', '', s)
+    s = _re.sub(r'https?://\S+', '', s)
+    s = _re.sub(r'\s+', ' ', s).strip(' -–—|•·:')
+    return s[:90]
+
+
+def _normalize_primary_artist(artist_raw):
+    cleaned = _clean_music_piece(artist_raw)
+    if not cleaned:
+        return ''
+    parts = [p.strip() for p in _FEAT_SPLIT_RE.split(cleaned) if p.strip()]
+    primary = parts[0] if parts else cleaned
+    return primary[:60]
+
+
+def _parse_music_from_bot_text(raw_text):
+    """Extrae (artist, title) de tarjetas de texto de @VoiceShazamBot o @DeezerMusicBot."""
+    if not raw_text:
+        return '', ''
+    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    artist = ''
+    title = ''
+
+    for ln in lines:
+        low = ln.lower()
+        if any(skip in low for skip in ('shazam.com', 'deezer.com', 'spotify.com', 'youtu.be', 'youtube.com', 'escucha en', 'listen on', 'descarga', 'powered by')):
+            continue
+        m_title = _re.match(r'^(?:[🎵🎶🎧🎼]|track|song|título|titulo|canci[oó]n)\s*[:\-–—]?\s*(.+)$', ln, _re.IGNORECASE)
+        if m_title and not title:
+            cand = _clean_music_piece(m_title.group(1))
+            if cand and len(cand) >= 2:
+                title = cand
+                continue
+        m_artist = _re.match(r'^(?:[👤🎤👥🎙️]|artist|artista|by|por|grupo|banda)\s*[:\-–—]?\s*(.+)$', ln, _re.IGNORECASE)
+        if m_artist and not artist:
+            cand = _clean_music_piece(m_artist.group(1))
+            if cand and len(cand) >= 2:
+                artist = cand
+                continue
+
+    if artist and title:
+        return artist, title
+
+    # Formato típico en una sola línea: 'Artist - Song Title' o 'Artist — Song Title'
+    for ln in lines[:4]:
+        low = ln.lower()
+        if low.startswith('/') or 'http' in low or len(ln) > 140:
+            continue
+        for sep in (' — ', ' – ', ' - '):
+            if sep in ln:
+                left, right = ln.split(sep, 1)
+                a = _clean_music_piece(left.lstrip('🎵🎶🎧🎼🔥✨ '))
+                t = _clean_music_piece(right)
+                if a and t and len(a) >= 2 and len(t) >= 2:
+                    return a, t
+    return artist, title
+
+
+def extract_music_event_from_message(msg):
+    """Detecta música compartida vía @DeezerMusicBot, @VoiceShazamBot o archivos de audio en Telegram.
+    Devuelve dict {'tg_id', 'username', 'first_name', 'artist', 'title', 'source'} o None."""
+    if not isinstance(msg, dict):
+        return None
+
+    sender = msg.get('from') or {}
+    sender_is_bot = bool(sender.get('is_bot'))
+    sender_bot_uname = (sender.get('username') or '').lower()
+    via_bot_uname = ((msg.get('via_bot') or {}).get('username') or '').lower()
+    audio = msg.get('audio') or {}
+    raw_text = (msg.get('text') or msg.get('caption') or '').strip()
+
+    target_user = None
+    source = 'audio'
+
+    # Caso 1: Usuario humano usa @DeezerMusicBot / @VoiceShazamBot inline o envía un archivo de audio
+    if not sender_is_bot and sender.get('id'):
+        if via_bot_uname in MUSIC_BOT_USERNAMES:
+            target_user = sender
+            source = 'deezer' if 'deezer' in via_bot_uname else 'shazam'
+        elif audio:
+            target_user = sender
+            source = 'audio'
+        else:
+            return None
+    # Caso 2: @VoiceShazamBot o @DeezerMusicBot responde dentro del grupo al mensaje de un usuario
+    elif sender_is_bot and sender_bot_uname in MUSIC_BOT_USERNAMES:
+        reply_from = (msg.get('reply_to_message') or {}).get('from') or {}
+        if reply_from.get('id') and not reply_from.get('is_bot'):
+            target_user = reply_from
+            source = 'shazam' if 'shazam' in sender_bot_uname else 'deezer'
+        else:
+            return None
+    else:
+        return None
+
+    artist = _clean_music_piece(audio.get('performer') or '')
+    title = _clean_music_piece(audio.get('title') or '')
+
+    if (not artist or not title) and audio.get('file_name'):
+        fn = _clean_music_piece(audio.get('file_name'))
+        for sep in (' - ', ' — ', ' – '):
+            if sep in fn:
+                left, right = fn.split(sep, 1)
+                if not artist:
+                    artist = _clean_music_piece(left)
+                if not title:
+                    title = _clean_music_piece(right)
+                break
+
+    if (not artist or not title) and raw_text:
+        p_artist, p_title = _parse_music_from_bot_text(raw_text)
+        if not artist and p_artist:
+            artist = p_artist
+        if not title and p_title:
+            title = p_title
+
+    if not artist and not title:
+        return None
+    if not artist:
+        artist = 'Artista Desconocido'
+    if not title:
+        title = artist
+
+    return {
+        'tg_id': int(target_user['id']),
+        'username': target_user.get('username') or '',
+        'first_name': target_user.get('first_name') or 'Miembro',
+        'artist': artist,
+        'title': title,
+        'source': source,
+    }
+
+
+def record_music_play(tg_id, artist, title, source='deezer', msg_id=None, username='', first_name=''):
+    """Registra una reproducción detectada en Telegram para el perfil musical del miembro."""
+    if not tg_id or not (artist or title):
+        return False
+    rec = _load_post_music(tg_id)
+    if username:
+        rec['username'] = username if username.startswith('@') else f'@{username}'
+    if first_name:
+        rec['first_name'] = first_name[:60]
+
+    mid = str(msg_id or '').strip()
+    if mid:
+        tok = f'song:{mid}'
+        if tok in rec['recent_dedup']:
+            return False
+        rec['recent_dedup'].append(tok)
+
+    clean_artist = _clean_music_piece(artist) or 'Artista Desconocido'
+    primary_artist = _normalize_primary_artist(clean_artist) or clean_artist
+    clean_title = _clean_music_piece(title) or clean_artist
+
+    a_key = primary_artist.lower()
+    if a_key != 'artista desconocido':
+        entry_a = rec['artists'].get(a_key) or {'name': primary_artist, 'count': 0}
+        entry_a['name'] = primary_artist
+        entry_a['count'] = int(entry_a.get('count', 0)) + 1
+        rec['artists'][a_key] = entry_a
+
+    s_key = f'{primary_artist.lower()}::{clean_title.lower()}'
+    entry_s = rec['songs'].get(s_key) or {
+        'title': clean_title,
+        'artist': clean_artist,
+        'count': 0,
+        'source': source,
+    }
+    entry_s['title'] = clean_title
+    entry_s['artist'] = clean_artist
+    entry_s['count'] = int(entry_s.get('count', 0)) + 1
+    entry_s['source'] = source
+    rec['songs'][s_key] = entry_s
+
+    rec['total_plays'] = int(rec.get('total_plays', 0)) + 1
+    rec['last_song'] = {
+        'title': clean_title,
+        'artist': clean_artist,
+        'source': source,
+        'at': _now_iso(),
+    }
+    _save_post_music(tg_id, rec)
+    return True
+
+
+def save_manual_music_prefs(tg_id, groups_text='', song_text=''):
+    rec = _load_post_music(tg_id)
+    raw_groups = [g.strip()[:50] for g in _re.split(r'[,\r\n]+', groups_text or '') if g.strip()]
+    dedup_groups = []
+    seen = set()
+    for g in raw_groups:
+        if g.lower() not in seen:
+            seen.add(g.lower())
+            dedup_groups.append(g)
+        if len(dedup_groups) >= 5:
+            break
+    rec['manual_groups'] = dedup_groups
+    rec['manual_song'] = (song_text or '').strip()[:100]
+    _save_post_music(tg_id, rec)
+    return rec
+
+
+def clear_auto_music_stats(tg_id):
+    rec = _load_post_music(tg_id)
+    rec['artists'] = {}
+    rec['songs'] = {}
+    rec['total_plays'] = 0
+    rec['last_song'] = None
+    _save_post_music(tg_id, rec)
+    return rec
+
+
+def get_member_profile_summary(tg_id):
+    """Devuelve resumen listo para /perfil y para el Portal (posts por hashtag + top música)."""
+    rec = _load_post_music(tg_id)
+    top_artists = sorted(
+        rec['artists'].values(),
+        key=lambda x: (-int(x.get('count', 0)), x.get('name', '').lower())
+    )[:5]
+    top_songs = sorted(
+        rec['songs'].values(),
+        key=lambda x: (-int(x.get('count', 0)), x.get('title', '').lower())
+    )[:5]
+
+    max_artist_count = int(top_artists[0]['count']) if top_artists else 1
+    for item in top_artists:
+        item['pct'] = max(12, min(100, int(round((int(item.get('count', 0)) / max(1, max_artist_count)) * 100))))
+
+    posts_total = rec['posts_total']
+    posts_week = rec['posts_week']
+    total_posts_all = sum(int(posts_total.get(k, 0)) for k in POST_HASHTAG_KEYS)
+    week_posts_all = sum(int(posts_week.get(k, 0)) for k in POST_HASHTAG_KEYS)
+
+    return {
+        'tg_id': int(tg_id),
+        'posts_total': posts_total,
+        'posts_week': posts_week,
+        'total_posts_all': total_posts_all,
+        'week_posts_all': week_posts_all,
+        'top_artists': top_artists,
+        'top_song': top_songs[0] if top_songs else None,
+        'top_songs': top_songs,
+        'total_plays': int(rec.get('total_plays', 0)),
+        'last_song': rec.get('last_song'),
+        'manual_groups': rec.get('manual_groups') or [],
+        'manual_groups_csv': ', '.join(rec.get('manual_groups') or []),
+        'manual_song': rec.get('manual_song') or '',
+    }
+
+
 def _bot_url(start_param=''):
     from django.conf import settings as _s
-    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'KingdomPleasure_bot').lstrip('@')
+    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot').lstrip('@')
     return f"https://t.me/{uname}?start={start_param}" if start_param else f"https://t.me/{uname}"
 
 
