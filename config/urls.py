@@ -1,3 +1,4 @@
+
 """
 URL configuration for config project.
 
@@ -24,9 +25,7 @@ from django.urls import re_path
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('idols/', include('idols.urls')),
-    path('economy/', include('economy.urls')), # <- AÑADIR ESTA LÍNEA
     path('', include('core.urls')),
-    path('pets/', include('pets.urls')),
 ]
 
 # Añadir esto al final:

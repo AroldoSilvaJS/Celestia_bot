@@ -12,13 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.conf import settings
 
 from core.models import UserRole, UserProfile, KingdomSetting, AdminAuditLog
-from economy.models import Wallet, UserInventoryItem
-from idols.models import (
-    IdolProfile, Post, PostUnlock, PostLike, CustomRequest, 
-    UserPhotocard, Review, PostComment, Photocard, PhotocardBox,
-    PhotocardTrade, IdolTribute
-)
-from pets.models import Pet
+from idols.models import IdolProfile, Post, PostUnlock, CustomRequest, Review, PostComment
 from core.telegram_auth import is_user_in_group
 from core.telegram_notify import send_telegram_msg
 import threading
@@ -96,7 +90,6 @@ def main_menu(request):
             user_profile.save(update_fields=['username'])
         IdolProfile.objects.filter(telegram_user_id=tg_id).update(owner_username=clean_handle)
 
-    wallet, _ = Wallet.objects.get_or_create(telegram_user_id=tg_id)
     total_idols = IdolProfile.objects.count()
     my_idols_count = IdolProfile.objects.filter(telegram_user_id=tg_id).count()
     my_activity = store.get_member_activity(tg_id)
@@ -114,7 +107,6 @@ def main_menu(request):
         'is_admin': is_admin,
         'is_mod': is_mod,
         'user_profile': user_profile,
-        'wallet_balance': wallet.balance,
         'total_idols': total_idols,
         'my_idols_count': my_idols_count,
         'my_activity': my_activity,
@@ -153,7 +145,6 @@ def choose_role(request):
         else:
             UserRole.objects.create(telegram_id=clean_id, role=selected_role, staff_role='none')
         
-        Wallet.objects.get_or_create(telegram_user_id=clean_id, defaults={'balance': 100})
         UserProfile.objects.get_or_create(telegram_user_id=clean_id, defaults={'level': 1, 'current_xp': 0})
         
         tipo_nombre = "Idol Real 🌹" if selected_role == 'idol' else "Cliente VIP 🥂"
@@ -189,8 +180,8 @@ def my_profile(request):
     has_idols_created = IdolProfile.objects.filter(telegram_user_id=tg_id).exists()
     is_idol = (role_obj.role == 'idol') or has_idols_created or (str(tg_id) == ADMIN_TG_ID and has_idols_created)
     
-    wallet, _ = Wallet.objects.get_or_create(telegram_user_id=tg_id)
-    pet = Pet.objects.filter(telegram_user_id=tg_id).first()
+    wallet = None
+    pet = None
     all_idols = IdolProfile.objects.all().order_by('stage_name')
     mis_idols = IdolProfile.objects.filter(telegram_user_id=tg_id)
 
@@ -238,40 +229,21 @@ def my_profile(request):
     likes_totales = sum(p.likes for p in idol_posts)
 
     user_rank = profile.get_rank_name(is_idol=is_idol)
-    unlocks_count = PostUnlock.objects.filter(client_telegram_id=tg_id).count()
-    user_photocards_count = UserPhotocard.objects.filter(telegram_user_id=tg_id).count()
-    pet_level = pet.level if pet else 0
-    pet_has_expedition = pet and pet.last_expedition is not None
-    
+    unlocks_count = 0
+
     if is_idol:
         achievements = [
-            {'id': 'idol_born', 'name': 'Primera Huella', 'desc': 'Consagrar tu primer perfil de Idol en el Reino', 'icon': '🎭', 'unlocked': mis_idols.count() >= 1, 'progress': f"{mis_idols.count()}/1 Ficha"},
-            {'id': 'idol_post', 'name': 'Sesión Inaugural', 'desc': 'Publicar tu primer post en el Muro', 'icon': '📸', 'unlocked': idol_posts.count() >= 1, 'progress': f"{idol_posts.count()}/1 Post"},
-            {'id': 'idol_first_sale', 'name': 'Primera Venta VIP', 'desc': 'Lograr que un noble desbloquee tu contenido de pago', 'icon': '🔒', 'unlocked': ventas_vip >= 1, 'progress': f"{ventas_vip}/1 Venta"},
-            {'id': 'idol_hot_seller', 'name': 'Musa Cotizada', 'desc': 'Alcanzar 5 ventas de contenido VIP en KingdomFans', 'icon': '💎', 'unlocked': ventas_vip >= 5, 'progress': f"{ventas_vip}/5 Ventas"},
-            {'id': 'idol_wealth', 'name': 'Bóveda de Oro', 'desc': 'Acumular al menos 500 🪙 de ganancias en tu Bóveda', 'icon': '🏦', 'unlocked': wallet.balance >= 500, 'progress': f"{wallet.balance}/500 🪙"},
-            {'id': 'idol_reviews', 'name': 'Ovación de la Corte', 'desc': 'Recibir tus primeros roles o reseñas de admiradores', 'icon': '🥂', 'unlocked': total_servicios >= 1, 'progress': f"{total_servicios}/1 Rol"},
-            {'id': 'idol_first_5star', 'name': 'Estrella Perfecta', 'desc': 'Recibir una calificación real perfecta de 5.0★', 'icon': '⭐', 'unlocked': any(i.rating >= 4.9 and i.services_done >= 1 for i in mis_idols), 'progress': "5.0★ Obtenida" if any(i.rating >= 4.9 and i.services_done >= 1 for i in mis_idols) else "0/1 Pendiente"},
-            {'id': 'idol_antojo_delivered', 'name': 'Deseo Satisfecho', 'desc': 'Completar y entregar una petición especial', 'icon': '🔥', 'unlocked': CustomRequest.objects.filter(idol__in=mis_idols, status='accepted').exists(), 'progress': "Completado" if CustomRequest.objects.filter(idol__in=mis_idols, status='accepted').exists() else "0/1 Pendiente"},
-            {'id': 'idol_card_collector', 'name': 'Coleccionista de Arte', 'desc': 'Poseer al menos 1 Photocard en tu Álbum', 'icon': '🎴', 'unlocked': user_photocards_count >= 1, 'progress': f"{user_photocards_count}/1 Carta"},
-            {'id': 'idol_double_trouble', 'name': 'Doble Identidad', 'desc': 'Mantener activas tus 2 fichas de Idols oficiales', 'icon': '👑', 'unlocked': mis_idols.count() >= 2, 'progress': f"{mis_idols.count()}/2 Musas"},
-            {'id': 'idol_star_15', 'name': 'Musa Consagrada', 'desc': 'Alcanzar el Nivel 15 de estrellato en el Reino', 'icon': '💄', 'unlocked': profile.level >= 15, 'progress': f"Lvl {profile.level}/15"},
-            {'id': 'idol_legend_30', 'name': 'Diosa del Olimpo', 'desc': 'Alcanzar el prestigioso Nivel 30 de reputación absoluta', 'icon': '⚜️', 'unlocked': profile.level >= 30, 'progress': f"Lvl {profile.level}/30"},
+            {'id': 'idol_born', 'name': 'Primera Huella', 'desc': 'Registrar tu primer perfil de Idol en Celestia', 'icon': '🎤', 'unlocked': mis_idols.count() >= 1, 'progress': f"{mis_idols.count()}/1 Idol"},
+            {'id': 'idol_double_trouble', 'name': 'Doble Identidad', 'desc': 'Mantener activas tus 2 fichas de Idols oficiales', 'icon': '👑', 'unlocked': mis_idols.count() >= 2, 'progress': f"{mis_idols.count()}/2 Idols"},
+            {'id': 'idol_star_15', 'name': 'Estrella en Ascenso', 'desc': 'Alcanzar el Nivel 15 en Celestia', 'icon': '✨', 'unlocked': profile.level >= 15, 'progress': f"Lvl {profile.level}/15"},
+            {'id': 'idol_legend_30', 'name': 'Leyenda de Celestia', 'desc': 'Alcanzar el Nivel 30 de reputación', 'icon': '⚜️', 'unlocked': profile.level >= 30, 'progress': f"Lvl {profile.level}/30"},
         ]
     else:
         achievements = [
-            {'id': 'gold_novice', 'name': 'Primer Arca', 'desc': 'Alcanzar una fortuna de al menos 250 🪙 en Bóveda', 'icon': '🪙', 'unlocked': wallet.balance >= 250, 'progress': f"{wallet.balance}/250 🪙"},
-            {'id': 'gold_midas', 'name': 'Bóveda de Midas', 'desc': 'Acumular una fortuna de al menos 800 🪙', 'icon': '🏦', 'unlocked': wallet.balance >= 800, 'progress': f"{wallet.balance}/800 🪙"},
-            {'id': 'gold_emperor', 'name': 'Emperador del Tesoro', 'desc': 'Alcanzar la legendaria cifra de 2,500 🪙 en Bóveda', 'icon': '💰', 'unlocked': wallet.balance >= 2500, 'progress': f"{wallet.balance}/2500 🪙"},
-            {'id': 'court_iniciado', 'name': 'Bautismo Real', 'desc': 'Alcanzar el Nivel 5 en el Reino del Placer', 'icon': '✨', 'unlocked': profile.level >= 5, 'progress': f"Lvl {profile.level}/5"},
-            {'id': 'court_noble', 'name': 'Caballero Consagrado', 'desc': 'Alcanzar el Nivel 15 de linaje imperial', 'icon': '🥂', 'unlocked': profile.level >= 15, 'progress': f"Lvl {profile.level}/15"},
-            {'id': 'court_legend', 'name': 'Leyenda de la Corte', 'desc': 'Alcanzar el prestigioso Nivel 30', 'icon': '👑', 'unlocked': profile.level >= 30, 'progress': f"Lvl {profile.level}/30"},
-            {'id': 'beast_tamer', 'name': 'Domador de Bestias', 'desc': 'Despertar a tu compañero espiritual en el Santuario', 'icon': '🥚', 'unlocked': pet is not None, 'progress': "1/1 Adoptado" if pet else "0/1 Pendiente"},
-            {'id': 'beast_explorer', 'name': 'Paso por las Sombras', 'desc': 'Enviar a tu mascota a su primera expedición al bosque', 'icon': '🌲', 'unlocked': bool(pet_has_expedition), 'progress': "Completado" if pet_has_expedition else "Pendiente"},
-            {'id': 'supporter_first', 'name': 'Primer Deleite', 'desc': 'Desbloquear tu primera foto privada en KingdomFans', 'icon': '🔞', 'unlocked': unlocks_count >= 1, 'progress': f"{unlocks_count}/1 Foto"},
-            {'id': 'photocard_unboxing', 'name': 'Coleccionista de Cartas', 'desc': 'Abrir y poseer al menos 1 Photocard en tu Álbum', 'icon': '🎴', 'unlocked': user_photocards_count >= 1, 'progress': f"{user_photocards_count}/1 Carta"},
-            {'id': 'star_prestige', 'name': 'Mecenas Supremo', 'desc': 'Coleccionar al menos 5 fotos exclusivas en tu Colección', 'icon': '💎', 'unlocked': unlocks_count >= 5, 'progress': f"{unlocks_count}/5 Fotos"},
-            {'id': 'devotion_mark', 'name': 'Pacto Eterno', 'desc': 'Consagrar tu devoción eligiendo a tu Musa Favorita oficial', 'icon': '🌹', 'unlocked': profile.favorite_idol is not None, 'progress': "Consagrado" if profile.favorite_idol is not None else "Pendiente"},
+            {'id': 'court_iniciado', 'name': 'Bienvenida a Celestia', 'desc': 'Alcanzar el Nivel 5 en Celestia', 'icon': '✨', 'unlocked': profile.level >= 5, 'progress': f"Lvl {profile.level}/5"},
+            {'id': 'court_noble', 'name': 'Miembro Destacado', 'desc': 'Alcanzar el Nivel 15 en el grupo', 'icon': '🥂', 'unlocked': profile.level >= 15, 'progress': f"Lvl {profile.level}/15"},
+            {'id': 'court_legend', 'name': 'Leyenda de Celestia', 'desc': 'Alcanzar el Nivel 30 en el grupo', 'icon': '👑', 'unlocked': profile.level >= 30, 'progress': f"Lvl {profile.level}/30"},
+            {'id': 'devotion_mark', 'name': 'Idol Favorita', 'desc': 'Elegir a tu Idol favorita en tu perfil', 'icon': '⭐', 'unlocked': profile.favorite_idol is not None, 'progress': "Elegida" if profile.favorite_idol is not None else "Pendiente"},
         ]
 
     try:
@@ -313,41 +285,35 @@ def leaderboard(request):
         total_likes=Sum('posts__likes')
     ).order_by('-total_unlocks', '-rating')[:10]
 
-    top_wallets = Wallet.objects.order_by('-balance')[:10]
-    user_ids = [w.telegram_user_id for w in top_wallets]
-    profiles_dict = {p.telegram_user_id: p for p in UserProfile.objects.filter(telegram_user_id__in=user_ids)}
-    
+    top_profiles = UserProfile.objects.order_by('-level', '-total_xp')[:10]
+    user_ids = [p.telegram_user_id for p in top_profiles]
+
     idols_dict = {}
     for i in IdolProfile.objects.filter(telegram_user_id__in=user_ids):
         if i.owner_username and not i.owner_username.startswith('Noble_'):
             idols_dict[i.telegram_user_id] = i.owner_username
 
     magnates = []
-    for w in top_wallets:
-        prof = profiles_dict.get(w.telegram_user_id)
+    for prof in top_profiles:
         display_name = None
-        if prof and prof.username and not str(prof.username).lower().startswith('noble_'):
+        if prof.username and not str(prof.username).lower().startswith('noble_'):
             display_name = prof.username
-        elif w.telegram_user_id in idols_dict:
-            display_name = idols_dict[w.telegram_user_id]
-        
-        if not display_name:
-            display_name = f"Noble #{str(w.telegram_user_id)[-4:]}"
+        elif prof.telegram_user_id in idols_dict:
+            display_name = idols_dict[prof.telegram_user_id]
 
-        titulo = prof.custom_title_text if (prof and prof.custom_title_text) else (prof.get_rank_name() if prof else "Curioso Clandestino 🍷")
-        nivel = prof.level if prof else 1
-        avatar_frame = prof.avatar_frame if prof else 'gold'
-        is_me = (str(w.telegram_user_id) == str(tg_id))
-        
+        if not display_name:
+            display_name = f"Miembro #{str(prof.telegram_user_id)[-4:]}"
+
+        titulo = prof.custom_title_text if prof.custom_title_text else prof.get_rank_name()
         magnates.append({
-            'telegram_id': str(w.telegram_user_id)[-4:],
-            'full_id': w.telegram_user_id,
+            'telegram_id': str(prof.telegram_user_id)[-4:],
+            'full_id': prof.telegram_user_id,
             'name': display_name,
-            'balance': w.balance,
+            'balance': prof.total_xp,
             'titulo': titulo,
-            'nivel': nivel,
-            'avatar_frame': avatar_frame,
-            'is_me': is_me,
+            'nivel': prof.level,
+            'avatar_frame': prof.avatar_frame or 'gold',
+            'is_me': (str(prof.telegram_user_id) == str(tg_id)),
         })
 
     return render(request, 'core/leaderboard.html', {
@@ -363,41 +329,9 @@ def admin_panel(request, admin_tg_id):
         accion = request.POST.get('accion')
         is_ajax = request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.POST.get('ajax') == '1'
 
-        # 1. AJUSTAR ORO (SOPORTE TOTAL AJAX Y MONTO LIBRE)
-        if accion == 'adjust_gold':
+        if accion == 'reset_user_progress':
             target_id = int(request.POST.get('target_id'))
-            mode = request.POST.get('mode', 'add')
-            amount = int(request.POST.get('amount', 0))
-            wallet, _ = Wallet.objects.get_or_create(telegram_user_id=target_id)
-            
-            if mode == 'add':
-                wallet.add_funds(amount)
-                msg = f"+{amount} 🪙 otorgados a {target_id}"
-            elif mode == 'subtract':
-                wallet.remove_funds(amount)
-                msg = f"-{amount} 🪙 retirados a {target_id}"
-            else:
-                wallet.balance = max(0, amount)
-                wallet.save()
-                msg = f"Saldo fijado en {amount} 🪙 para {target_id}"
-            
-            AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='gold_adjust', target_tg_id=target_id, details=msg)
-
-            if is_ajax:
-                return JsonResponse({'success': True, 'message': msg, 'target_id': target_id, 'new_balance': wallet.balance})
-
-            messages.success(request, msg)
-            return redirect(f"{request.path}?tg_id={admin_tg_id}")
-
-        elif accion == 'reset_user_progress':
-            target_id = int(request.POST.get('target_id'))
-            custom_gold = int(request.POST.get('custom_gold', 100))
             custom_level = int(request.POST.get('custom_level', 1))
-
-            wallet, _ = Wallet.objects.get_or_create(telegram_user_id=target_id)
-            wallet.balance = max(0, custom_gold)
-            wallet.last_bonus_claim = None
-            wallet.save()
 
             prof, _ = UserProfile.objects.get_or_create(telegram_user_id=target_id)
             prof.level = max(1, custom_level)
@@ -405,11 +339,11 @@ def admin_panel(request, admin_tg_id):
             prof.total_xp = 0
             prof.save(update_fields=['level', 'current_xp', 'total_xp'])
 
-            msg = f"🔄 Progreso de {target_id} restablecido a {wallet.balance} 🪙 y Nivel {prof.level} (0 EXP)."
+            msg = f"🔄 Progreso de {target_id} restablecido a Nivel {prof.level} (0 EXP)."
             AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='reset_user_progress', target_tg_id=target_id, details=msg)
 
             if is_ajax:
-                return JsonResponse({'success': True, 'message': msg, 'target_id': target_id, 'new_balance': wallet.balance, 'new_level': prof.level})
+                return JsonResponse({'success': True, 'message': msg, 'target_id': target_id, 'new_level': prof.level})
 
             messages.success(request, msg)
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
@@ -492,26 +426,7 @@ def admin_panel(request, admin_tg_id):
             messages.success(request, msg)
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
-        elif accion == 'mass_gold':
-            amount = int(request.POST.get('amount', 0))
-            if amount > 0:
-                banned_ids = list(UserRole.objects.filter(is_banned=True).values_list('telegram_id', flat=True))
-                count = Wallet.objects.exclude(telegram_user_id__in=banned_ids).update(balance=F('balance') + amount)
-                msg = f"✨ ¡Lluvia Real! +{amount} 🪙 a {count} súbditos."
-                AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='mass_gold', details=msg)
-                messages.success(request, msg)
-            return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
-        elif accion == 'reset_bonus':
-            target_id = int(request.POST.get('target_id'))
-            Wallet.objects.filter(telegram_user_id=target_id).update(last_bonus_claim=None)
-            messages.success(request, f"⏱️ Cooldown de ruleta reseteado para {target_id}.")
-            return redirect(f"{request.path}?tg_id={admin_tg_id}")
-
-        elif accion == 'reset_all_bonuses':
-            Wallet.objects.all().update(last_bonus_claim=None)
-            messages.success(request, "🎉 Cooldown de bono reseteado para todo el reino.")
-            return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'telegram_broadcast':
             text = request.POST.get('tg_message_text', '').strip()
@@ -588,8 +503,7 @@ def admin_panel(request, admin_tg_id):
             return redirect(f"{request.path}?tg_id={admin_tg_id}&tab=decretos")
 
     all_known_ids = set(UserProfile.objects.values_list('telegram_user_id', flat=True)).union(
-        set(IdolProfile.objects.values_list('telegram_user_id', flat=True)),
-        set(Wallet.objects.values_list('telegram_user_id', flat=True))
+        set(IdolProfile.objects.values_list('telegram_user_id', flat=True))
     )
     existing_role_ids = set(UserRole.objects.values_list('telegram_id', flat=True))
     missing_ids = all_known_ids - existing_role_ids
@@ -601,13 +515,11 @@ def admin_panel(request, admin_tg_id):
             role='idol' if has_idol else 'cliente',
             staff_role='none'
         )
-        UserProfile.objects.get_or_create(telegram_user_id=m_id, defaults={'username': f'Noble_{str(m_id)[-4:]}'})
-        Wallet.objects.get_or_create(telegram_user_id=m_id, defaults={'balance': 100})
+        UserProfile.objects.get_or_create(telegram_user_id=m_id, defaults={'username': f'Miembro_{str(m_id)[-4:]}'})
 
     usuarios_roles = list(UserRole.objects.all().order_by('-id'))
-    user_ids = [u.telegram_id for u in usuarios_roles]
+    user_ids = [u.telegram_user_id for u in usuarios_roles]
 
-    wallets_map = {w.telegram_user_id: w for w in Wallet.objects.filter(telegram_user_id__in=user_ids)}
     profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.filter(telegram_user_id__in=user_ids)}
     idols_map = {}
     for i in IdolProfile.objects.filter(telegram_user_id__in=user_ids):
@@ -618,10 +530,8 @@ def admin_panel(request, admin_tg_id):
     total_inmunes = 0
 
     for u in usuarios_roles:
-        w = wallets_map.get(u.telegram_id)
-        prof = profiles_map.get(u.telegram_id)
-        
-        u.balance = w.balance if w else 0
+        prof = profiles_map.get(u.telegram_user_id)
+        u.balance = 0
         u.profile = prof
         u.display_name = prof.username if (prof and prof.username) else f"Noble_{str(u.telegram_id)[-4:]}"
         u.display_username = f"@{prof.username.replace('@','')}" if (prof and prof.username and not str(prof.username).isdigit()) else "Sin @"
@@ -648,7 +558,7 @@ def admin_panel(request, admin_tg_id):
     broadcast_msg = KingdomSetting.get_val('broadcast_message', '')
     broadcast_active = KingdomSetting.get_val('broadcast_active', 'false') == 'true'
     audit_logs = AdminAuditLog.objects.all().order_by('-created_at')[:20]
-    total_cards = UserPhotocard.objects.count()
+    total_cards = 0
 
     feed_theme_title = KingdomSetting.get_val('feed_theme_title', '').strip()
     feed_theme_msg = KingdomSetting.get_val('feed_theme_message', '').strip()
@@ -1373,7 +1283,7 @@ def notifications_inbox(request):
                 'time': unl.unlocked_at,
                 'badge': 'Venta Fans',
                 'badge_color': 'bg-purple-950 text-purple-300 border-purple-500/50',
-                'cta_url': '/economy/wallet/',
+                'cta_url': '/celestia/portal/',
                 'cta_text': 'Ver Bóveda'
             })
 
@@ -1420,7 +1330,7 @@ def notifications_inbox(request):
                 detail = f"La Musa no pudo atenderlo. Se te devolvieron los {ant.bounty} 🪙 a tu Bóveda."
                 badge = 'Reembolsado'
                 b_color = 'bg-amber-950 text-amber-300 border-amber-500'
-                cta_url = '/economy/wallet/'
+                cta_url = '/celestia/portal/'
                 cta_text = 'Ver Saldo'
             else:
                 title = f"Antojo en preparación ({ant.idol.stage_name})"
@@ -1479,7 +1389,7 @@ def toggle_pin_item(request):
     if not tg_id:
         return JsonResponse({'success': False, 'error': 'No autorizado. Se requiere identificación de Telegram.'}, status=401)
     
-    item_type = request.POST.get('type', 'photocard')
+    item_type = request.POST.get('type', 'badge')
     item_id = str(request.POST.get('id', '0'))
     item_name = request.POST.get('name', 'Coleccionable')
     item_image = request.POST.get('image', '')

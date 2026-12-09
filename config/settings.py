@@ -49,8 +49,6 @@ INSTALLED_APPS = [
     # Nuestras Apps
     'core',
     'idols',
-    'economy',
-    'pets',
     'corsheaders',
 ]
 

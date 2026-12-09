@@ -881,16 +881,10 @@ def reject_interview_and_notify(tg_id, reviewer, group_id=None, staff_note=''):
 def delete_user_completely(target_tg_id, actor_tg_id=0):
     """Elimina todos los registros de un usuario en la BD y en Celestia (con protección de Admin)."""
     from core.models import UserRole, UserProfile, KingdomSetting, AdminAuditLog
-    from economy.models import Wallet, UserInventoryItem
-    from idols.models import IdolProfile, UserPhotocard
-    from pets.models import Pet
+    from idols.models import IdolProfile
 
     uid = int(target_tg_id)
     IdolProfile.objects.filter(telegram_user_id=uid).delete()
-    UserPhotocard.objects.filter(telegram_user_id=uid).delete()
-    UserInventoryItem.objects.filter(telegram_user_id=uid).delete()
-    Pet.objects.filter(telegram_user_id=uid).delete()
-    Wallet.objects.filter(telegram_user_id=uid).delete()
     UserProfile.objects.filter(telegram_user_id=uid).delete()
     UserRole.objects.filter(telegram_id=uid).delete()
     KingdomSetting.objects.filter(
@@ -919,34 +913,14 @@ def full_reset_from_zero(actor_tg_id):
     Conserva únicamente la cuenta del Admin principal y la configuración de reglas/moderación de Celestia.
     Todos los demás usuarios (incluidos quienes ya estén dentro del grupo) deberán registrarse desde 0."""
     from core.models import UserRole, UserProfile, KingdomSetting, AdminAuditLog
-    from economy.models import Wallet, UserInventoryItem
-    from idols.models import (
-        IdolProfile, Post, PostComment, PostLike, PostUnlock,
-        CustomRequest, Review, UserPhotocard, Photocard,
-        PhotocardBox, PhotocardTrade, IdolTribute,
-    )
-    from pets.models import Pet
+    from idols.models import IdolProfile
 
     admin_id = int(actor_tg_id)
 
-    UserInventoryItem.objects.all().delete()
-    PhotocardTrade.objects.all().delete()
-    IdolTribute.objects.all().delete()
-    UserPhotocard.objects.all().delete()
-    Photocard.objects.all().delete()
-    PhotocardBox.objects.all().delete()
-    PostComment.objects.all().delete()
-    PostUnlock.objects.all().delete()
-    PostLike.objects.all().delete()
-    CustomRequest.objects.all().delete()
-    Review.objects.all().delete()
-    Post.objects.all().delete()
     IdolProfile.objects.all().delete()
-    Pet.objects.all().delete()
     AdminAuditLog.objects.all().delete()
     UserRole.objects.all().delete()
     UserProfile.objects.all().delete()
-    Wallet.objects.all().delete()
 
     for prefix in ('ticket:', 'interview:', 'joinreq:', 'activity:', 'dossier:', 'invite:', 'bday:'):
         KingdomSetting.objects.filter(key__startswith=prefix).delete()
@@ -960,7 +934,6 @@ def full_reset_from_zero(actor_tg_id):
 
     UserRole.objects.create(telegram_id=admin_id, role='admin', staff_role='admin')
     UserProfile.objects.create(telegram_user_id=admin_id, username='@AdminCelestia')
-    Wallet.objects.create(telegram_user_id=admin_id, balance=0)
 
     AdminAuditLog.objects.create(
         admin_tg_id=admin_id,

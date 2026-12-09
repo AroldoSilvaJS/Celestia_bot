@@ -27,7 +27,7 @@ class TelegramSessionMiddleware:
                 pass
 
         # Rutas exentas (Admin, Webhooks, Archivos estáticos y Pago de Fianza)
-        exempt_paths = ['/admin/', '/telegram-webhook/', '/static/', '/media/', '/economy/bazar/buy/', '/celestia/entrevista/']
+        exempt_paths = ['/admin/', '/telegram-webhook/', '/static/', '/media/', '/celestia/entrevista/']
         if any(request.path.startswith(p) for p in exempt_paths):
             return self.get_response(request)
 
@@ -49,12 +49,9 @@ class TelegramSessionMiddleware:
             if str(clean_id) != ADMIN_TG_ID:
                 role_obj = UserRole.objects.filter(telegram_id=clean_id).first()
                 if role_obj and role_obj.is_banned:
-                    from economy.models import Wallet
-                    wallet, _ = Wallet.objects.get_or_create(telegram_user_id=clean_id)
                     return render(request, 'core/dungeon.html', {
                         'tg_id': clean_id,
                         'user_role': role_obj,
-                        'wallet': wallet,
                         'hide_bottom_nav': True
                     }, status=403)
 
