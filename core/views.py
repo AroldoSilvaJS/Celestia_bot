@@ -812,15 +812,18 @@ def _process_telegram_update(data):
                 if len(parts) == 2 and parts[1].isdigit():
                     target_uid = int(parts[1])
                     gid_cfg = getattr(settings, 'TELEGRAM_GROUP_ID', None)
-                    if parts[0] == 'iv_approve':
-                        _, ok, _ = store.approve_interview_and_provision(target_uid, reviewer=cb_uid, group_id=gid_cfg)
-                        label = "✅ Entrevista APROBADA e invitación enviada" if ok else "⚠️ Entrevista no encontrada"
-                    else:
-                        _, ok, _ = store.reject_interview_and_notify(target_uid, reviewer=cb_uid, group_id=gid_cfg)
-                        label = "❌ Entrevista RECHAZADA" if ok else "⚠️ Entrevista no encontrada"
-                    answer_callback_query(cb_id, label)
+                    try:
+                        if parts[0] == 'iv_approve':
+                            _, ok, res_txt = store.approve_interview_and_provision(target_uid, reviewer=str(cb_uid), group_id=gid_cfg)
+                            label = "✅ Entrevista APROBADA e invitación enviada" if ok else f"⚠️ {res_txt}"
+                        else:
+                            _, ok, res_txt = store.reject_interview_and_notify(target_uid, reviewer=str(cb_uid), group_id=gid_cfg)
+                            label = "❌ Entrevista RECHAZADA" if ok else f"⚠️ {res_txt}"
+                    except Exception as _cbe:
+                        label = f"⚠️ Error al procesar: {_cbe}"
+                    answer_callback_query(cb_id, label[:180])
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, f"{label} por @{cb_from.get('username') or cb_uid} (ID: <code>{target_uid}</code>)")
+                        edit_message_text(cb_chat_id, cb_msg_id, f"{label} · por @{cb_from.get('username') or cb_uid} (ID: <code>{target_uid}</code>)")
                 return
 
             if cb_data.startswith(('join_approve:', 'join_decline:')):

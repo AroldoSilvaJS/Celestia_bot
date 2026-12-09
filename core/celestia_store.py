@@ -718,8 +718,8 @@ def resolve_interview(tg_id, status, reviewer='', staff_note='', invite_url=''):
     if not iv:
         return None
     iv['status'] = status
-    iv['reviewer'] = (reviewer or '').strip()[:64]
-    iv['staff_note'] = (staff_note or '').strip()[:300]
+    iv['reviewer'] = str(reviewer or '').strip()[:64]
+    iv['staff_note'] = str(staff_note or '').strip()[:300]
     if invite_url:
         iv['invite_url'] = invite_url
     iv['resolved_at'] = _now_iso()
@@ -832,13 +832,22 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
             f"{idol_registered_note}{note_block}{link_block}\n\n"
             f"¡Bienvenid@ oficialmente a Celestia!"
         )
-    send_telegram_msg(
+    sent_ok = send_telegram_msg(
         uid,
         msg,
         button_text="✦ Entrar a Celestia" if invite_url else "🧭 Abrir Portal Celestia",
         button_url=invite_url if invite_url else _bot_url(),
+        sync=True,
     )
-    return iv, True, 'Entrevista aprobada y notificación enviada al aspirante.'
+    if invite_url:
+        summary_msg = f"✅ Entrevista aprobada, rol activado y enlace de invitación enviado a {username_clean}."
+    elif already_in_group:
+        summary_msg = f"✅ Entrevista aprobada y rol activado (el usuario ya está dentro del grupo)."
+    else:
+        summary_msg = f"✅ Entrevista aprobada y rol activado para {username_clean} (recuerda tener el bot como Admin con permiso de invitar en el grupo para generar enlace automático)."
+    if not sent_ok:
+        summary_msg += " (Nota: el usuario debe haber iniciado el chat con el bot con /start para recibir el mensaje privado)."
+    return iv, True, summary_msg
 
 
 def reject_interview_and_notify(tg_id, reviewer, group_id=None, staff_note=''):
