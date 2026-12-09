@@ -766,6 +766,25 @@ def _process_telegram_update(data):
             cb_chat_id = cb_msg.get('chat', {}).get('id')
             cb_msg_id = cb_msg.get('message_id')
 
+            if cb_data.startswith(('iv_approve:', 'iv_reject:')):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff de Celestia puede evaluar entrevistas.")
+                    return
+                parts = cb_data.split(':')
+                if len(parts) == 2 and parts[1].isdigit():
+                    target_uid = int(parts[1])
+                    gid_cfg = getattr(settings, 'TELEGRAM_GROUP_ID', None)
+                    if parts[0] == 'iv_approve':
+                        _, ok, _ = store.approve_interview_and_provision(target_uid, reviewer=cb_uid, group_id=gid_cfg)
+                        label = "✅ Entrevista APROBADA e invitación enviada" if ok else "⚠️ Entrevista no encontrada"
+                    else:
+                        _, ok, _ = store.reject_interview_and_notify(target_uid, reviewer=cb_uid, group_id=gid_cfg)
+                        label = "❌ Entrevista RECHAZADA" if ok else "⚠️ Entrevista no encontrada"
+                    answer_callback_query(cb_id, label)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, f"{label} por @{cb_from.get('username') or cb_uid} (ID: <code>{target_uid}</code>)")
+                return
+
             if cb_data.startswith(('join_approve:', 'join_decline:')):
                 if not _is_staff_id(cb_uid):
                     answer_callback_query(cb_id, "Solo el Staff de Celestia puede usar este botón.")
@@ -1170,18 +1189,31 @@ def _process_telegram_update(data):
         # ==============================================================
         # COMANDOS: /start, /id, /menu, /app
         # ==============================================================
-        if text.startswith(('/start', '/id', '/menu', '/app', 'entrar')):
-            interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
+        if text.startswith('/entrevista') or (text.startswith('/start') and 'entrevista' in text.lower()):
+            iv_url = f"https://kingdom-pleasure-app.onrender.com/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"📝 <b>Entrevista de Ingreso — Celestia</b>\n\n"
+                    f"Hola, {py_html.escape(first_name)}. Toca el botón de abajo para llenar tu entrevista (elegir Idol o Cliente, ver la lista de idols ocupadas y enviarla directo al Staff)."
+                ),
+                button_text="📝 Abrir Entrevista Celestia",
+                button_url=iv_url,
+                message_thread_id=message_thread_id
+            )
+            return
 
+        if text.startswith(('/start', '/id', '/menu', '/app', 'entrar')):
             if not is_group and str(user_id) != ADMIN_TG_ID and not is_user_in_group(user_id):
+                iv_url = f"https://kingdom-pleasure-app.onrender.com/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
                 send_telegram_msg(
                     chat_id=chat_id,
                     text=(
-                        f"⛔ <b>Acceso Restringido — Celestia</b>\n\n"
-                        f"Hola, {py_html.escape(first_name)}. Esta Mini App es exclusiva para miembros activos de <b>Celestia</b>."
+                        f"✦ <b>Bienvenid@ a Celestia, {py_html.escape(first_name)}</b>\n\n"
+                        f"Aún no apareces dentro del grupo oficial. Completa tu entrevista rápida para elegir rol (Idol o Cliente) y que el Staff revise tu ingreso."
                     ),
-                    button_text="🚪 Solicitar Acceso a Celestia",
-                    button_url=interview_link
+                    button_text="📝 Realizar Entrevista de Ingreso",
+                    button_url=iv_url
                 )
                 return
 

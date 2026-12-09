@@ -40,7 +40,7 @@ def kingdom_notifications(request):
     try:
         if is_staff:
             open_tickets = sum(1 for t in store.list_tickets() if t.get('status') != 'resolved')
-            pending_joins = len(store.list_join_requests(only_pending=True))
+            pending_joins = len(store.list_join_requests(only_pending=True)) + len(store.list_interviews(only_pending=True))
             context['unread_notifications_count'] = open_tickets + pending_joins
         else:
             my_tickets = store.list_tickets(only_tg_id=tg_id)

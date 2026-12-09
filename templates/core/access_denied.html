@@ -55,10 +55,16 @@
             ¿Quieres unirte a Celestia? Solicita tu ingreso desde el enlace oficial y el Staff revisará tu solicitud.
         </div>
 
-        <a href="{{ interview_url|default:'https://t.me/' }}" target="_blank" rel="noopener noreferrer"
+        <a href="/celestia/entrevista/?tg_id={{ tg_id }}"
            class="w-full btn-gold py-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all">
-            <span>✦</span> Solicitar Ingreso a Celestia
+            <span>📝</span> Realizar Entrevista de Ingreso
         </a>
+        {% if interview_url %}
+        <a href="{{ interview_url }}" target="_blank" rel="noopener noreferrer"
+           class="w-full mt-2.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-stone-300 hover:text-white flex items-center justify-center gap-1.5">
+            <span>💬</span> Ir al grupo de entrevistas
+        </a>
+        {% endif %}
 
         <span class="text-[10px] font-mono text-stone-500 mt-4 block">ID: {{ tg_id }} • Fuera del grupo</span>
     </div>

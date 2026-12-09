@@ -613,3 +613,251 @@ def list_announcements():
 
 def delete_announcement_record(aid):
     KingdomSetting.objects.filter(key=f"ann:{aid}").delete()
+
+# ---------------------------------------------------------------------------
+# 10. ENTREVISTAS DE INGRESO (IDOL O CLIENTE)
+# ---------------------------------------------------------------------------
+
+DEFAULT_INTERVIEW_CONFIG = {
+    'enabled': True,
+    'welcome_text': 'Responde esta entrevista para solicitar tu ingreso oficial a Celestia. El Staff revisará tu ficha y te avisará por el bot.',
+    'requirements': [
+        'Debes contar con una foto de perfil pública y un nombre legible en Telegram.',
+        'Si ingresas como Idol, revisa antes la lista de idols ocupadas y escribe una disponible con su grupo.',
+        'Mantén actividad semanal en el grupo o solicita permiso de Hiatus desde el Portal.',
+    ],
+}
+
+
+def get_interview_config():
+    cfg = _get_json('celestia_interview_cfg_v1', None)
+    if not isinstance(cfg, dict):
+        return dict(DEFAULT_INTERVIEW_CONFIG)
+    merged = dict(DEFAULT_INTERVIEW_CONFIG)
+    merged.update(cfg)
+    return merged
+
+
+def save_interview_config(cfg):
+    clean = dict(DEFAULT_INTERVIEW_CONFIG)
+    clean.update(cfg)
+    _set_json('celestia_interview_cfg_v1', clean)
+    return clean
+
+
+def submit_interview(
+    tg_id,
+    username='',
+    full_name='',
+    age='',
+    role_choice='cliente',
+    experience='',
+    idol_name='',
+    idol_group='',
+    source_where='',
+    presentation='',
+    proof_note='',
+    proof_image_data='',
+):
+    uid = int(tg_id)
+    role_clean = 'idol' if str(role_choice).strip().lower() == 'idol' else 'cliente'
+    data = {
+        'tg_id': uid,
+        'username': (username or '').strip()[:64],
+        'full_name': (full_name or '').strip()[:80],
+        'age': str(age or '').strip()[:16],
+        'role_choice': role_clean,
+        'experience': (experience or '').strip()[:240],
+        'idol_name': (idol_name or '').strip()[:60] if role_clean == 'idol' else '',
+        'idol_group': (idol_group or '').strip()[:60] if role_clean == 'idol' else '',
+        'source_where': (source_where or '').strip()[:200],
+        'presentation': (presentation or '').strip()[:800],
+        'proof_note': (proof_note or '').strip()[:240],
+        'proof_image_data': (proof_image_data or '').strip()[:120000],
+        'status': 'pending',
+        'staff_note': '',
+        'reviewer': '',
+        'invite_url': '',
+        'created_at': _now_iso(),
+        'resolved_at': '',
+    }
+    _set_json(f"interview:{uid}", data)
+    return data
+
+
+def get_interview(tg_id):
+    try:
+        uid = int(tg_id)
+    except (TypeError, ValueError):
+        return None
+    return _get_json(f"interview:{uid}", None)
+
+
+def list_interviews(only_pending=False):
+    items = []
+    for row in KingdomSetting.objects.filter(key__startswith='interview:'):
+        try:
+            item = json.loads(row.value)
+            if only_pending and item.get('status') != 'pending':
+                continue
+            items.append(item)
+        except Exception:
+            continue
+    items.sort(key=lambda x: (x.get('status') != 'pending', x.get('created_at', '')), reverse=False)
+    # Put pending newest first, then resolved newest first
+    pending = [x for x in items if x.get('status') == 'pending']
+    others = [x for x in items if x.get('status') != 'pending']
+    pending.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+    others.sort(key=lambda x: x.get('resolved_at') or x.get('created_at', ''), reverse=True)
+    return pending + others
+
+
+def resolve_interview(tg_id, status, reviewer='', staff_note='', invite_url=''):
+    iv = get_interview(tg_id)
+    if not iv:
+        return None
+    iv['status'] = status
+    iv['reviewer'] = (reviewer or '').strip()[:64]
+    iv['staff_note'] = (staff_note or '').strip()[:300]
+    if invite_url:
+        iv['invite_url'] = invite_url
+    iv['resolved_at'] = _now_iso()
+    _set_json(f"interview:{int(tg_id)}", iv)
+    return iv
+
+
+def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note=''):
+    from core.models import UserRole, UserProfile, AdminAuditLog
+    from idols.models import IdolProfile
+    from core.telegram_notify import (
+        approve_chat_join_request,
+        create_chat_invite_link,
+        send_telegram_msg,
+    )
+
+    iv = get_interview(tg_id)
+    if not iv:
+        return None, False, 'No se encontró la entrevista solicitada.'
+
+    uid = int(tg_id)
+    role_choice = iv.get('role_choice', 'cliente')
+    username = iv.get('username') or iv.get('full_name') or f'Miembro_{uid}'
+    if not username.startswith('@') and not username.startswith('Miembro_'):
+        username_clean = username
+    else:
+        username_clean = username
+
+    UserRole.objects.update_or_create(
+        telegram_id=uid,
+        defaults={'role': 'idol' if role_choice == 'idol' else 'cliente'},
+    )
+    UserProfile.objects.get_or_create(
+        telegram_user_id=uid,
+        defaults={'username': username_clean},
+    )
+
+    idol_registered_note = ''
+    if role_choice == 'idol' and iv.get('idol_name'):
+        stage_name = iv['idol_name'].strip()[:60]
+        group_name = (iv.get('idol_group') or 'Solista').strip()[:60]
+        taken = IdolProfile.objects.filter(stage_name__iexact=stage_name).exclude(telegram_user_id=uid).exists()
+        if not taken:
+            IdolProfile.objects.get_or_create(
+                telegram_user_id=uid,
+                stage_name=stage_name,
+                defaults={
+                    'group': group_name,
+                    'bio': f'Idol aprobada por entrevista en Celestia ({group_name}).',
+                    'owner_username': username_clean,
+                },
+            )
+            idol_registered_note = f"\n✨ Tu idol <b>{stage_name} ({group_name})</b> ya quedó reservada a tu nombre."
+        else:
+            idol_registered_note = f"\n⚠️ Nota: <b>{stage_name}</b> fue registrada por otra persona mientras tanto; elige otra disponible en la Lista de Idols al entrar."
+
+    # Aprobar solicitud pendiente si existe + generar enlace personal de 1 uso
+    invite_url = ''
+    if group_id:
+        try:
+            approve_chat_join_request(group_id, uid)
+        except Exception:
+            pass
+        try:
+            link_res = create_chat_invite_link(
+                group_id,
+                f"Celestia {uid}",
+                creates_join_request=False,
+                member_limit=1,
+            )
+            if link_res.get('ok'):
+                invite_url = (link_res.get('result') or {}).get('invite_link', '')
+        except Exception:
+            pass
+
+    resolve_join_request(uid, 'approved')
+    iv = resolve_interview(uid, 'approved', reviewer=reviewer, staff_note=staff_note, invite_url=invite_url)
+
+    try:
+        AdminAuditLog.objects.create(
+            admin_tg_id=int(reviewer) if str(reviewer).isdigit() else 0,
+            action='CELESTIA_INTERVIEW_APPROVED',
+            target_tg_id=uid,
+            details=f"Entrevista aprobada ({role_choice}) {iv.get('idol_name', '')}".strip(),
+        )
+    except Exception:
+        pass
+
+    note_block = f"\n📝 Nota del Staff: <i>{staff_note}</i>" if staff_note else ""
+    link_block = f"\n\n🔗 <b>Tu enlace personal de acceso (1 solo uso):</b>\n{invite_url}" if invite_url else ""
+    msg = (
+        f"✦ <b>¡Tu entrevista en Celestia fue aprobada!</b> 🎉\n\n"
+        f"Rol asignado: <b>{'Idol' if role_choice == 'idol' else 'Cliente'}</b>"
+        f"{idol_registered_note}{note_block}{link_block}\n\n"
+        f"¡Bienvenid@ oficialmente a Celestia!"
+    )
+    send_telegram_msg(
+        uid,
+        msg,
+        button_text="✦ Entrar a Celestia" if invite_url else "🧭 Abrir Portal Celestia",
+        button_url=invite_url if invite_url else "https://t.me/KingdomPleasure_bot",
+    )
+    return iv, True, 'Entrevista aprobada y notificación enviada al aspirante.'
+
+
+def reject_interview_and_notify(tg_id, reviewer, group_id=None, staff_note=''):
+    from core.models import AdminAuditLog
+    from core.telegram_notify import decline_chat_join_request, send_telegram_msg
+
+    iv = get_interview(tg_id)
+    if not iv:
+        return None, False, 'No se encontró la entrevista solicitada.'
+
+    uid = int(tg_id)
+    if group_id:
+        try:
+            decline_chat_join_request(group_id, uid)
+        except Exception:
+            pass
+
+    resolve_join_request(uid, 'declined')
+    iv = resolve_interview(uid, 'rejected', reviewer=reviewer, staff_note=staff_note)
+
+    try:
+        AdminAuditLog.objects.create(
+            admin_tg_id=int(reviewer) if str(reviewer).isdigit() else 0,
+            action='CELESTIA_INTERVIEW_REJECTED',
+            target_tg_id=uid,
+            details=f"Entrevista rechazada: {staff_note or 'Sin motivo especificado'}",
+        )
+    except Exception:
+        pass
+
+    reason_block = f"\nMotivo indicado por el Staff: <i>{staff_note}</i>" if staff_note else ""
+    send_telegram_msg(
+        uid,
+        f"✦ <b>Actualización de tu entrevista en Celestia</b>\n\n"
+        f"En esta ocasión tu solicitud de ingreso no fue aprobada.{reason_block}\n"
+        f"Si corriges los requisitos podrás volver a enviarla desde el bot."
+    )
+    return iv, True, 'Entrevista rechazada y aspirante notificado.'
+

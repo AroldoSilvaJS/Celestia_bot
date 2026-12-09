@@ -166,12 +166,15 @@ def decline_chat_join_request(chat_id, user_id):
     return tg_api_call('declineChatJoinRequest', {'chat_id': chat_id, 'user_id': int(user_id)})
 
 
-def create_chat_invite_link(chat_id, name, creates_join_request=True):
-    return tg_api_call('createChatInviteLink', {
+def create_chat_invite_link(chat_id, name, creates_join_request=True, member_limit=None):
+    payload = {
         'chat_id': chat_id,
         'name': str(name)[:32],
         'creates_join_request': bool(creates_join_request),
-    })
+    }
+    if not creates_join_request and member_limit:
+        payload['member_limit'] = int(member_limit)
+    return tg_api_call('createChatInviteLink', payload)
 
 
 def answer_callback_query(callback_query_id, text=''):

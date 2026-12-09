@@ -79,14 +79,20 @@ def _get_staff_flags(tg_id):
     return is_admin, is_mod, role_obj
 
 
-def _notify_all_staff(text, button_text=None, button_url=None):
+def _notify_all_staff(text, button_text=None, button_url=None, inline_keyboard=None):
     staff_ids = {int(ADMIN_TG_ID)}
     for r in UserRole.objects.all():
         if r.is_admin or r.is_moderator:
             staff_ids.add(int(r.telegram_id))
     for sid in staff_ids:
         url_for_sid = button_url.format(tg_id=sid) if (button_url and '{tg_id}' in button_url) else button_url
-        send_telegram_msg(chat_id=sid, text=text, button_text=button_text, button_url=url_for_sid)
+        send_telegram_msg(
+            chat_id=sid,
+            text=text,
+            button_text=button_text,
+            button_url=url_for_sid,
+            inline_keyboard=inline_keyboard,
+        )
 
 
 def _group_id_or_none():
@@ -371,6 +377,25 @@ def staff_panel(request):
             return redirect(base_redirect)
 
         # --- B. SOLICITUDES DE INGRESO ---
+        elif action in ['approve_interview', 'reject_interview']:
+            target_uid = request.POST.get('target_tg_id', '').strip()
+            staff_note = request.POST.get('staff_note', '').strip()[:300]
+            if target_uid.isdigit():
+                uid_int = int(target_uid)
+                if action == 'approve_interview':
+                    _, ok, msg_txt = store.approve_interview_and_provision(
+                        uid_int, reviewer=tg_id, group_id=gid, staff_note=staff_note
+                    )
+                else:
+                    _, ok, msg_txt = store.reject_interview_and_notify(
+                        uid_int, reviewer=tg_id, group_id=gid, staff_note=staff_note
+                    )
+                if ok:
+                    messages.success(request, msg_txt)
+                else:
+                    messages.error(request, msg_txt)
+            return redirect(base_redirect)
+
         elif action in ['approve_join', 'decline_join']:
             target_uid = request.POST.get('target_tg_id', '').strip()
             target_chat = request.POST.get('target_chat_id', '').strip() or gid
@@ -611,6 +636,8 @@ def staff_panel(request):
     tickets = store.list_tickets()
     open_tickets_count = sum(1 for t in tickets if t.get('status') != 'resolved')
     join_requests = store.list_join_requests(only_pending=True)
+    interviews = store.list_interviews(only_pending=False)
+    pending_interviews_count = sum(1 for iv in interviews if iv.get('status') == 'pending')
     mod_config = store.get_mod_config()
     guide_config = store.get_guide_config()
     invites = store.list_invites()
@@ -642,6 +669,8 @@ def staff_panel(request):
         'tickets': tickets,
         'open_tickets_count': open_tickets_count,
         'join_requests': join_requests,
+        'interviews': interviews,
+        'pending_interviews_count': pending_interviews_count,
         'mod_config': mod_config,
         'night_mode_now': store.is_night_mode_active(mod_config),
         'guide_config': guide_config,
@@ -658,3 +687,109 @@ def staff_panel(request):
         'has_group_id': bool(gid),
         'broadcast_active': KingdomSetting.get_val('broadcast_active', 'false') == 'true',
     })
+
+
+def interview_view(request):
+    """Formulario público de entrevista de ingreso a Celestia (Idol o Cliente)."""
+    tg_id = _resolve_tg_id(request)
+    tg_username = _resolve_username(request, tg_id)
+    cfg = store.get_interview_config()
+    already_member = (str(tg_id) == ADMIN_TG_ID) or is_user_in_group(tg_id)
+    occupied_idols = list(
+        IdolProfile.objects.all().order_by('stage_name').values('stage_name', 'group', 'owner_username')
+    )
+    existing_interview = store.get_interview(tg_id)
+
+    if request.method == 'POST':
+        age = request.POST.get('age', '').strip()[:16]
+        role_choice = request.POST.get('role_choice', 'cliente').strip().lower()
+        experience = request.POST.get('experience', '').strip()[:240]
+        idol_name = request.POST.get('idol_name', '').strip()[:60]
+        idol_group = request.POST.get('idol_group', '').strip()[:60]
+        source_where = request.POST.get('source_where', '').strip()[:200]
+        presentation = request.POST.get('presentation', '').strip()[:800]
+        proof_note = request.POST.get('proof_note', '').strip()[:240]
+        proof_image_data = request.POST.get('proof_image_data', '').strip()
+        accepted_req = request.POST.get('accept_requirements') == '1'
+        full_name = request.POST.get('full_name', '').strip()[:80] or tg_username
+        redir = f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(tg_username)}"
+
+        if proof_image_data and not proof_image_data.startswith('data:image/'):
+            proof_image_data = ''
+
+        if not accepted_req:
+            messages.error(request, 'Debes confirmar que cumples los requisitos de ingreso de Celestia.')
+            return redirect(redir)
+
+        if not age or not presentation:
+            messages.error(request, 'Completa tu edad y una breve presentación para enviar la entrevista.')
+            return redirect(redir)
+
+        if role_choice == 'idol':
+            if not idol_name or not idol_group:
+                messages.error(request, 'Si eliges ser Idol, debes escribir el nombre de la idol y su grupo.')
+                return redirect(redir)
+            conflict = IdolProfile.objects.filter(stage_name__iexact=idol_name).first()
+            if conflict:
+                messages.error(
+                    request,
+                    f'«{conflict.stage_name}» ya está ocupada en Celestia. Elige otra idol que no esté en la lista.',
+                )
+                return redirect(redir)
+
+        iv = store.submit_interview(
+            tg_id=tg_id,
+            username=tg_username,
+            full_name=full_name,
+            age=age,
+            role_choice=role_choice,
+            experience=experience,
+            idol_name=idol_name,
+            idol_group=idol_group,
+            source_where=source_where,
+            presentation=presentation,
+            proof_note=proof_note,
+            proof_image_data=proof_image_data[:120000],
+        )
+
+        role_line = (
+            f"✨ <b>Idol solicitada:</b> {py_html.escape(idol_name)} ({py_html.escape(idol_group)})"
+            if iv['role_choice'] == 'idol'
+            else "🥂 <b>Rol elegido:</b> Cliente"
+        )
+        proof_line = f"\n📎 <b>Comprobante:</b> {py_html.escape(proof_note)}" if proof_note else ""
+        if proof_image_data:
+            proof_line += " (Captura adjunta visible en Panel Staff)"
+
+        staff_msg = (
+            f"📝 <b>Nueva Entrevista de Ingreso — Celestia</b>\n\n"
+            f"👤 <b>Aspirante:</b> {py_html.escape(full_name)} ({py_html.escape(tg_username)})\n"
+            f"🆔 <b>ID:</b> <code>{tg_id}</code>\n"
+            f"🎂 <b>Edad:</b> {py_html.escape(age)}\n"
+            f"{role_line}\n"
+            f"🎭 <b>Experiencia:</b> {py_html.escape(experience or 'No especificada')}\n"
+            f"📍 <b>Dónde nos encontró:</b> {py_html.escape(source_where or 'No especificado')}"
+            f"{proof_line}\n\n"
+            f"💬 <b>Presentación:</b>\n<i>{py_html.escape(presentation)}</i>"
+        )
+        kb = [[
+            {'text': '✅ Aprobar e Invitar', 'callback_data': f"iv_approve:{tg_id}"},
+            {'text': '❌ Rechazar', 'callback_data': f"iv_reject:{tg_id}"},
+        ]]
+        _notify_all_staff(staff_msg, inline_keyboard=kb)
+
+        messages.success(request, 'Entrevista enviada al Staff de Celestia. Te avisaremos por el bot en cuanto sea revisada.')
+        return redirect(redir)
+
+    return render(request, 'celestia/interview.html', {
+        'tg_id': tg_id,
+        'tg_username': tg_username,
+        'hide_bottom_nav': True,
+        'already_member': already_member,
+        'config': cfg,
+        'occupied_idols': occupied_idols,
+        'occupied_names_lower': [x['stage_name'].strip().lower() for x in occupied_idols],
+        'existing_interview': existing_interview,
+        'reapply': request.GET.get('reapply') == '1',
+    })
+

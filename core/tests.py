@@ -602,3 +602,62 @@ class KingdomMasterTestSuite(TestCase):
                 self.assertEqual(res_wh.status_code, 200)
                 self.assertTrue(mock_send.called)
 
+    def test_celestia_interview_idol_and_staff_approval(self):
+        from unittest.mock import patch
+        from core import celestia_store as store
+
+        applicant_id = 555999111
+        IdolProfile.objects.create(telegram_user_id=self.user_id, stage_name="Karina", group="aespa", bio="B")
+
+        with patch('core.celestia_views.is_user_in_group', return_value=False), \
+             patch('core.celestia_views.send_telegram_msg', return_value={'ok': True}), \
+             patch('core.telegram_notify.send_telegram_msg', return_value={'ok': True}), \
+             patch('core.telegram_notify.approve_chat_join_request', return_value={'ok': True}), \
+             patch('core.telegram_notify.create_chat_invite_link', return_value={'ok': True, 'result': {'invite_link': 'https://t.me/+CelestiaPase1'}}):
+            res_get = self.client.get(f"/celestia/entrevista/?tg_id={applicant_id}&tg_username=nueva_idol")
+            self.assertEqual(res_get.status_code, 200)
+            self.assertContains(res_get, "Karina")
+
+            # Bloquea idol ya ocupada
+            self.client.post(f"/celestia/entrevista/?tg_id={applicant_id}", {
+                'tg_id': applicant_id,
+                'role_choice': 'idol',
+                'idol_name': 'karina',
+                'idol_group': 'aespa',
+                'age': '21',
+                'experience': 'Sí',
+                'source_where': 'TikTok',
+                'presentation': 'Quiero entrar',
+                'accept_requirements': '1',
+            })
+            self.assertIsNone(store.get_interview(applicant_id))
+
+            # Idol disponible se guarda y notifica al Staff
+            self.client.post(f"/celestia/entrevista/?tg_id={applicant_id}", {
+                'tg_id': applicant_id,
+                'role_choice': 'idol',
+                'idol_name': 'Wonyoung',
+                'idol_group': 'IVE',
+                'age': '21',
+                'experience': 'Sí',
+                'source_where': 'TikTok',
+                'presentation': 'Me encanta el rol organizado',
+                'accept_requirements': '1',
+            })
+            iv = store.get_interview(applicant_id)
+            self.assertIsNotNone(iv)
+            self.assertEqual(iv['status'], 'pending')
+            self.assertEqual(iv['idol_name'], 'Wonyoung')
+
+            # Staff aprueba -> asigna rol Idol + reserva Wonyoung automáticamente
+            self.client.post(f"/celestia/staff/?tg_id={self.admin_id}", {
+                'tg_id': self.admin_id,
+                'action': 'approve_interview',
+                'target_tg_id': str(applicant_id),
+                'back_tab': 'tickets',
+            })
+            iv_after = store.get_interview(applicant_id)
+            self.assertEqual(iv_after['status'], 'approved')
+            self.assertTrue(IdolProfile.objects.filter(stage_name='Wonyoung', telegram_user_id=applicant_id).exists())
+            self.assertEqual(UserRole.objects.get(telegram_id=applicant_id).role, 'idol')
+

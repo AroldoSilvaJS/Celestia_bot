@@ -1,0 +1,325 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="flex flex-col gap-4 pb-10">
+
+    <!-- Cabecera Entrevista -->
+    <section class="vip-panel p-5 border-vip-gold/35">
+        <p class="text-[10px] font-mono uppercase tracking-[0.2em] text-amber-300 font-bold">
+            Admisiones Oficiales
+        </p>
+        <h2 class="font-serif text-xl font-black text-white mt-1">
+            Entrevista de Ingreso — Celestia
+        </h2>
+        <p class="text-xs text-stone-300 mt-1.5 leading-relaxed">
+            {{ config.welcome_text }}
+        </p>
+
+        <div class="mt-3.5 pt-3 border-t border-white/10 space-y-1.5">
+            <p class="text-[10px] font-mono uppercase tracking-wider text-rose-300 font-bold">Requisitos obligatorios</p>
+            {% for req in config.requirements %}
+            <p class="text-[11px] text-stone-300 flex items-start gap-2 leading-snug">
+                <span class="text-amber-300 shrink-0">✦</span>
+                <span>{{ req }}</span>
+            </p>
+            {% endfor %}
+        </div>
+    </section>
+
+    {% if existing_interview and not reapply %}
+    <section class="vip-panel p-5 border {% if existing_interview.status == 'approved' %}border-emerald-500/50{% elif existing_interview.status == 'rejected' %}border-rose-500/50{% else %}border-amber-400/50{% endif %} space-y-3">
+        <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider
+                {% if existing_interview.status == 'approved' %}text-emerald-300
+                {% elif existing_interview.status == 'rejected' %}text-rose-300
+                {% else %}text-amber-300{% endif %}">
+                {% if existing_interview.status == 'approved' %}✦ Entrevista Aprobada
+                {% elif existing_interview.status == 'rejected' %}⛔ Entrevista No Aprobada
+                {% else %}⏳ En Revisión por el Staff{% endif %}
+            </span>
+            <span class="text-[10px] font-mono text-stone-400">ID {{ tg_id }}</span>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-black/40 border border-white/10 text-xs text-stone-200 space-y-1.5">
+            <p><strong class="text-stone-400">Rol elegido:</strong>
+                {% if existing_interview.role_choice == 'idol' %}
+                Idol — <span class="text-amber-300 font-bold">{{ existing_interview.idol_name }}</span> ({{ existing_interview.idol_group }})
+                {% else %}
+                Cliente
+                {% endif %}
+            </p>
+            <p><strong class="text-stone-400">Edad:</strong> {{ existing_interview.age }}</p>
+            <p><strong class="text-stone-400">Presentación:</strong> {{ existing_interview.presentation }}</p>
+            {% if existing_interview.staff_note %}
+            <p class="pt-1.5 border-t border-white/10 text-indigo-200">
+                <strong>Nota del Staff:</strong> {{ existing_interview.staff_note }}
+            </p>
+            {% endif %}
+        </div>
+
+        {% if existing_interview.status == 'approved' %}
+            {% if existing_interview.invite_url %}
+            <a href="{{ existing_interview.invite_url }}" target="_blank" rel="noopener noreferrer"
+               class="w-full btn-gold py-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2">
+                <span>✦</span> Entrar al Grupo Celestia
+            </a>
+            {% endif %}
+            <button type="button" onclick="universalNav('/')"
+                    class="w-full py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-bold text-white">
+                Abrir Portal Celestia
+            </button>
+        {% elif existing_interview.status == 'rejected' %}
+            <button type="button" onclick="universalNav('/celestia/entrevista/?reapply=1')"
+                    class="w-full btn-gold py-3 rounded-xl text-xs font-black uppercase tracking-wider">
+                Volver a enviar entrevista
+            </button>
+        {% else %}
+            <p class="text-[11px] text-stone-400 leading-relaxed">
+                El Staff ya recibió tu aviso automático por Telegram. En cuanto la aprueben, el bot te enviará tu invitación personal.
+            </p>
+        {% endif %}
+    </section>
+    {% else %}
+
+    <form method="POST" action="/celestia/entrevista/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" id="celestia-interview-form" class="flex flex-col gap-4">
+        {% csrf_token %}
+        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+        <input type="hidden" name="full_name" id="iv-full-name" value="{{ tg_username }}">
+        <input type="hidden" name="proof_image_data" id="iv-proof-image-data" value="">
+
+        <!-- 1. Elección de Rol -->
+        <section class="vip-panel p-4 space-y-3">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                1. ¿Cómo deseas ingresar a Celestia?
+            </h3>
+            <div class="grid grid-cols-2 gap-2.5">
+                <label class="cursor-pointer">
+                    <input type="radio" name="role_choice" value="idol" id="role-idol" class="sr-only peer" onchange="toggleRoleSection()">
+                    <div class="p-3.5 rounded-2xl border border-white/15 bg-black/40 peer-checked:border-amber-400 peer-checked:bg-amber-500/15 transition-all text-center min-h-[82px] flex flex-col items-center justify-center gap-1">
+                        <span class="text-xl">✨</span>
+                        <span class="text-xs font-extrabold text-white uppercase tracking-wider">Idol</span>
+                        <span class="text-[10px] text-stone-400">Registrar personaje</span>
+                    </div>
+                </label>
+
+                <label class="cursor-pointer">
+                    <input type="radio" name="role_choice" value="cliente" id="role-cliente" class="sr-only peer" checked onchange="toggleRoleSection()">
+                    <div class="p-3.5 rounded-2xl border border-white/15 bg-black/40 peer-checked:border-indigo-400 peer-checked:bg-indigo-500/15 transition-all text-center min-h-[82px] flex flex-col items-center justify-center gap-1">
+                        <span class="text-xl">🥂</span>
+                        <span class="text-xs font-extrabold text-white uppercase tracking-wider">Cliente</span>
+                        <span class="text-[10px] text-stone-400">Miembro sin idol</span>
+                    </div>
+                </label>
+            </div>
+        </section>
+
+        <!-- Sección Dinámica: Solo si elige IDOL -->
+        <section id="idol-selection-box" class="hidden vip-panel p-4 border-amber-400/40 space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                    Lista de Idols Ocupadas ({{ occupied_idols|length }})
+                </h3>
+                <span class="text-[10px] font-mono text-stone-400">Verifica antes de elegir</span>
+            </div>
+
+            <input type="text" id="occupied-search" oninput="filterOccupiedIdols()"
+                   placeholder="Buscar idol para ver si ya está ocupada..."
+                   class="w-full min-h-[42px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white placeholder:text-stone-500 focus:outline-none focus:border-amber-400">
+
+            <div id="occupied-list-container" class="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                {% for item in occupied_idols %}
+                <div class="occupied-row px-3 py-2 rounded-xl bg-black/45 border border-white/8 flex items-center justify-between text-xs"
+                     data-name="{{ item.stage_name|lower }}" data-group="{{ item.group|default:''|lower }}">
+                    <span class="font-bold text-white">{{ item.stage_name }}</span>
+                    <span class="text-[11px] text-stone-400">{{ item.group|default:"Solista" }}</span>
+                </div>
+                {% empty %}
+                <p class="text-xs text-emerald-300">Aún no hay idols ocupadas; todas están disponibles.</p>
+                {% endfor %}
+            </div>
+
+            <div class="pt-3 border-t border-white/10 space-y-3">
+                <p class="text-[11px] text-stone-300">
+                    Escribe la idol que quieres ser (que <strong>no</strong> esté en la lista anterior):
+                </p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-semibold text-stone-300 mb-1">Nombre de la Idol *</label>
+                        <input type="text" name="idol_name" id="iv-idol-name" oninput="checkIdolConflict()"
+                               placeholder="Ej. Wonyoung"
+                               class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-amber-400">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-stone-300 mb-1">Grupo / Solista *</label>
+                        <input type="text" name="idol_group" id="iv-idol-group"
+                               placeholder="Ej. IVE"
+                               class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-amber-400">
+                    </div>
+                </div>
+                <p id="idol-conflict-msg" class="hidden text-[11px] font-bold text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded-xl px-3 py-2">
+                    ⛔ Esa idol ya aparece en la lista de ocupadas. Por favor escribe otra.
+                </p>
+                <p id="idol-free-msg" class="hidden text-[11px] font-bold text-emerald-300 bg-emerald-950/40 border border-emerald-500/35 rounded-xl px-3 py-2">
+                    ✦ Disponible: no está registrada en Celestia.
+                </p>
+            </div>
+        </section>
+
+        <!-- 2. Preguntas de Entrevista -->
+        <section class="vip-panel p-4 space-y-3.5">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-indigo-200">
+                2. Tus datos y respuestas
+            </h3>
+
+            <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Cuántos años tienes? *</label>
+                    <input type="number" name="age" min="18" max="99" required placeholder="Ej. 21"
+                           class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-indigo-400">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-stone-300 mb-1">Experiencia en rol *</label>
+                    <select name="experience" required
+                            class="w-full min-h-[44px] px-3 rounded-xl bg-black/60 border border-white/15 text-xs text-white focus:outline-none focus:border-indigo-400">
+                        <option value="Sí, tengo experiencia">Sí, tengo experiencia</option>
+                        <option value="Un poco / intermedia">Un poco / intermedia</option>
+                        <option value="Soy nuev@, quiero aprender">Soy nuev@, quiero aprender</option>
+                    </select>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Dónde encontraste el grupo? *</label>
+                <input type="text" name="source_where" required placeholder="Ej. TikTok, recomendación de @usuario, enlace..."
+                       class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-indigo-400">
+            </div>
+
+            <div>
+                <label class="block text-[11px] font-semibold text-stone-300 mb-1">Comprobante / captura (opcional)</label>
+                <input type="file" id="iv-proof-file" accept="image/*" onchange="encodeProofImage(this)"
+                       class="w-full text-[11px] text-stone-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-indigo-500/25 file:text-indigo-200">
+                <input type="text" name="proof_note" placeholder="O escribe referencia / usuario que te invitó..."
+                       class="w-full min-h-[40px] px-3.5 mt-2 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-indigo-400">
+                <p id="proof-status" class="hidden text-[10.5px] text-emerald-300 mt-1"></p>
+            </div>
+
+            <div>
+                <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Por qué te gustaría unirte a Celestia? *</label>
+                <textarea name="presentation" rows="3" required
+                          placeholder="Cuéntanos un poco sobre ti y por qué quieres formar parte de Celestia..."
+                          class="w-full p-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white leading-relaxed focus:outline-none focus:border-indigo-400"></textarea>
+            </div>
+
+            <label class="flex items-start gap-2.5 text-[11px] text-stone-300 cursor-pointer pt-1">
+                <input type="checkbox" name="accept_requirements" value="1" required class="mt-0.5 w-4 h-4 accent-amber-400">
+                <span>Confirmo que tengo foto de perfil pública, nombre legible y acepto las reglas de actividad de Celestia.</span>
+            </label>
+        </section>
+
+        <button type="submit" id="btn-submit-iv"
+                class="w-full btn-gold py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider shadow-xl">
+            Enviar Entrevista al Staff
+        </button>
+    </form>
+    {% endif %}
+
+</div>
+
+<script>
+    const occupiedSet = new Set([
+        {% for nm in occupied_names_lower %}"{{ nm|escapejs }}",{% endfor %}
+    ]);
+
+    document.addEventListener("DOMContentLoaded", () => {
+        const tg = window.Telegram?.WebApp;
+        if (tg?.initDataUnsafe?.user) {
+            const u = tg.initDataUnsafe.user;
+            const full = [u.first_name || '', u.last_name || ''].join(' ').trim();
+            const fnInput = document.getElementById('iv-full-name');
+            if (fnInput && full) fnInput.value = full;
+        }
+        toggleRoleSection();
+    });
+
+    function toggleRoleSection() {
+        const isIdol = document.getElementById('role-idol')?.checked;
+        const box = document.getElementById('idol-selection-box');
+        const nameInput = document.getElementById('iv-idol-name');
+        const grpInput = document.getElementById('iv-idol-group');
+        if (!box) return;
+        if (isIdol) {
+            box.classList.remove('hidden');
+            if (nameInput) nameInput.required = true;
+            if (grpInput) grpInput.required = true;
+        } else {
+            box.classList.add('hidden');
+            if (nameInput) nameInput.required = false;
+            if (grpInput) grpInput.required = false;
+            const submitBtn = document.getElementById('btn-submit-iv');
+            if (submitBtn) submitBtn.disabled = false;
+        }
+        checkIdolConflict();
+    }
+
+    function filterOccupiedIdols() {
+        const q = (document.getElementById('occupied-search')?.value || '').trim().toLowerCase();
+        document.querySelectorAll('.occupied-row').forEach(row => {
+            const nm = row.getAttribute('data-name') || '';
+            const gp = row.getAttribute('data-group') || '';
+            row.style.display = (!q || nm.includes(q) || gp.includes(q)) ? 'flex' : 'none';
+        });
+    }
+
+    function checkIdolConflict() {
+        const isIdol = document.getElementById('role-idol')?.checked;
+        const val = (document.getElementById('iv-idol-name')?.value || '').trim().toLowerCase();
+        const conflictEl = document.getElementById('idol-conflict-msg');
+        const freeEl = document.getElementById('idol-free-msg');
+        const submitBtn = document.getElementById('btn-submit-iv');
+        if (!isIdol || !val) {
+            if (conflictEl) conflictEl.classList.add('hidden');
+            if (freeEl) freeEl.classList.add('hidden');
+            if (submitBtn) submitBtn.disabled = false;
+            return;
+        }
+        if (occupiedSet.has(val)) {
+            if (conflictEl) conflictEl.classList.remove('hidden');
+            if (freeEl) freeEl.classList.add('hidden');
+            if (submitBtn) submitBtn.disabled = true;
+        } else {
+            if (conflictEl) conflictEl.classList.add('hidden');
+            if (freeEl) freeEl.classList.remove('hidden');
+            if (submitBtn) submitBtn.disabled = false;
+        }
+    }
+
+    function encodeProofImage(input) {
+        const file = input.files && input.files[0];
+        const statusEl = document.getElementById('proof-status');
+        const hiddenInput = document.getElementById('iv-proof-image-data');
+        if (!file || !hiddenInput) return;
+        const reader = new FileReader();
+        reader.onload = function(ev) {
+            const img = new Image();
+            img.onload = function() {
+                const maxW = 540;
+                const scale = Math.min(1, maxW / img.width);
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+                hiddenInput.value = dataUrl;
+                if (statusEl) {
+                    statusEl.innerText = '✦ Captura lista para enviar al Staff.';
+                    statusEl.classList.remove('hidden');
+                }
+            };
+            img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+</script>
+{% endblock %}

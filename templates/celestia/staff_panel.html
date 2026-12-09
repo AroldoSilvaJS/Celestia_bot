@@ -142,6 +142,72 @@
     <!-- ========================================================= -->
     <section id="stab-tickets" class="flex flex-col gap-4 {% if active_tab != 'tickets' %}hidden{% endif %}">
 
+        <!-- Entrevistas de Ingreso (Idol / Cliente) -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-amber-400/25 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-amber-200">Entrevistas de Ingreso</h2>
+                <span class="text-xs font-mono text-amber-300 tabular-nums">{{ pending_interviews_count }} pendientes</span>
+            </div>
+            {% for iv in interviews %}
+            <div class="p-3.5 rounded-xl bg-slate-950/85 border {% if iv.status == 'pending' %}border-amber-400/35{% elif iv.status == 'approved' %}border-emerald-500/25{% else %}border-rose-500/25{% endif %} flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="font-bold text-white">{{ iv.full_name|default:iv.username }} <span class="text-slate-400 font-normal">({{ iv.username }})</span></span>
+                    <span class="text-[10.5px] font-bold uppercase {% if iv.status == 'pending' %}text-amber-300{% elif iv.status == 'approved' %}text-emerald-300{% else %}text-rose-300{% endif %}">
+                        {% if iv.status == 'pending' %}Pendiente{% elif iv.status == 'approved' %}Aprobada{% else %}Rechazada{% endif %}
+                    </span>
+                </div>
+                <div class="text-xs text-slate-300 space-y-1">
+                    <p>
+                        <strong class="text-slate-400">Rol:</strong>
+                        {% if iv.role_choice == 'idol' %}
+                        <span class="text-amber-300 font-bold">Idol — {{ iv.idol_name }} ({{ iv.idol_group }})</span>
+                        {% else %}
+                        <span class="text-indigo-200 font-semibold">Cliente</span>
+                        {% endif %}
+                        · <strong class="text-slate-400">Edad:</strong> {{ iv.age }}
+                    </p>
+                    <p><strong class="text-slate-400">Experiencia:</strong> {{ iv.experience|default:"-" }} · <strong class="text-slate-400">Origen:</strong> {{ iv.source_where|default:"-" }}</p>
+                    <p class="text-slate-200 leading-relaxed">{{ iv.presentation }}</p>
+                    {% if iv.proof_note %}
+                    <p class="text-[11px] text-indigo-300">📎 {{ iv.proof_note }}</p>
+                    {% endif %}
+                    {% if iv.proof_image_data %}
+                    <img src="{{ iv.proof_image_data }}" alt="Comprobante" onclick="openImageLightbox(this.src, 'Comprobante de entrevista')"
+                         class="w-24 h-24 object-cover rounded-lg border border-white/15 cursor-pointer mt-1">
+                    {% endif %}
+                </div>
+                {% if iv.status == 'pending' %}
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="tickets">
+                        <input type="hidden" name="action" value="approve_interview">
+                        <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                        <button type="submit" class="w-full min-h-[40px] rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs">
+                            Aprobar e Invitar
+                        </button>
+                    </form>
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="tickets">
+                        <input type="hidden" name="action" value="reject_interview">
+                        <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                        <button type="submit" class="w-full min-h-[40px] rounded-xl bg-rose-950 border border-rose-500/40 text-rose-200 font-bold text-xs">
+                            Rechazar
+                        </button>
+                    </form>
+                </div>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="text-xs text-slate-400">No hay entrevistas recibidas todavía.</p>
+            {% endfor %}
+        </div>
+
         <!-- Solicitudes de Ingreso -->
         <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
             <div class="flex items-center justify-between">
