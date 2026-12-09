@@ -1,10 +1,19 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block content %}
 <div class="flex flex-col gap-4 pb-10">
 
     <!-- Cabecera Entrevista -->
     <section class="vip-panel p-5 border-vip-gold/35">
+        <div class="flex items-center gap-3.5 mb-3 pb-3 border-b border-white/10">
+            <img src="{% static 'img/logo_celestia.png' %}" alt="Celestia"
+                 class="w-14 h-14 rounded-2xl object-cover bg-black border border-vip-gold/55 shadow-lg shrink-0">
+            <div>
+                <p class="font-serif text-base font-black tracking-[0.16em] text-gold-gradient uppercase leading-none">Celestia</p>
+                <p class="text-[11px] text-sky-300 font-semibold mt-1">Comunidad Oficial</p>
+            </div>
+        </div>
         <p class="text-[10px] font-mono uppercase tracking-[0.2em] text-amber-300 font-bold">
             {% if already_member %}Registro Rápido de Miembros{% else %}Admisiones Oficiales{% endif %}
         </p>

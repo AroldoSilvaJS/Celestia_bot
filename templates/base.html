@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Celestia — Gestión del Grupo</title>
+    <link rel="icon" type="image/png" href="{% static 'img/logo_celestia.png' %}">
 
     <!-- Fuentes: Cinzel y Plus Jakarta Sans -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -203,9 +204,8 @@
     <!-- Header Celestia -->
     <header class="w-full max-w-md pt-3 pb-2 px-4 flex items-center justify-between z-20 relative">
         <button type="button" onclick="universalNav('/')" class="flex items-center gap-2.5 text-left active:scale-95 transition-transform">
-            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-950 via-[#0e2954] to-black border border-vip-gold/45 flex items-center justify-center shadow-[0_0_15px_rgba(212,175,55,0.22)]">
-                <span class="font-serif text-base font-black text-gold-gradient leading-none">✦</span>
-            </div>
+            <img src="{% static 'img/logo_celestia.png' %}" alt="Celestia"
+                 class="w-10 h-10 rounded-xl object-cover bg-black border border-vip-gold/55 shadow-[0_0_16px_rgba(212,175,55,0.3)] shrink-0">
             <div>
                 <h1 class="font-serif text-base font-black tracking-[0.18em] text-gold-gradient uppercase leading-none">
                     Celestia

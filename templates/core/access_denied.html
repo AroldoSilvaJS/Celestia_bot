@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -35,9 +36,8 @@
 </head>
 <body class="antialiased flex flex-col items-center justify-center min-h-screen p-4">
     <div class="vip-panel p-7 max-w-sm w-full text-center flex flex-col items-center">
-        <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-sky-950 via-[#0e2954] to-black border border-yellow-500/45 flex items-center justify-center mb-3 shadow-lg">
-            <span class="font-serif-celestia text-3xl font-black text-yellow-300">✦</span>
-        </div>
+        <img src="{% static 'img/logo_celestia.png' %}" alt="Celestia"
+             class="w-24 h-24 rounded-2xl object-cover bg-black border border-yellow-500/55 mb-3 shadow-xl">
 
         <p class="font-serif-celestia text-xs font-black tracking-[0.22em] text-yellow-300 uppercase">
             Celestia
