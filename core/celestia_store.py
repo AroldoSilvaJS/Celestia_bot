@@ -265,7 +265,8 @@ def get_all_member_activities(idols_by_tg=None):
         except Exception:
             continue
 
-    all_ids = set(activity_map.keys()) | set(profiles_map.keys()) | set(roles_map.keys())
+    # Solo mostrar miembros con rol registrado, actividad en grupo o Idols asignadas (nunca perfiles huérfanos sin entrevista aprobada)
+    all_ids = set(activity_map.keys()) | set(roles_map.keys())
     if idols_by_tg:
         all_ids |= set(idols_by_tg.keys())
 

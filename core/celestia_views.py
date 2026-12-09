@@ -45,13 +45,24 @@ def _resolve_tg_id(request):
     return request.session.get('tg_id', 123456789)
 
 
-def _resolve_username(request, tg_id):
+def _resolve_username(request, tg_id, create_profile=True):
     raw = request.POST.get('tg_username') or request.GET.get('tg_username') or ''
     clean = str(raw).strip()
+    has_clean = bool(clean and clean not in ['None', 'undefined', 'null'])
+    if has_clean and not clean.startswith('@') and not clean.startswith('Miembro_') and not clean.startswith('Noble_'):
+        clean = f"@{clean}"
+
+    if not create_profile:
+        prof = UserProfile.objects.filter(telegram_user_id=tg_id).first()
+        if prof and has_clean and prof.username != clean:
+            prof.username = clean
+            prof.save(update_fields=['username'])
+        if has_clean:
+            return clean
+        return (prof.username if prof and prof.username else None) or f"Usuario_{tg_id}"
+
     prof, _ = UserProfile.objects.get_or_create(telegram_user_id=tg_id)
-    if clean and clean not in ['None', 'undefined', 'null']:
-        if not clean.startswith('@') and not clean.startswith('Miembro_') and not clean.startswith('Noble_'):
-            clean = f"@{clean}"
+    if has_clean:
         if prof.username != clean:
             prof.username = clean
             prof.save(update_fields=['username'])
@@ -924,7 +935,7 @@ def staff_panel(request):
 def interview_view(request):
     """Formulario público de entrevista de ingreso a Celestia (Idol o Cliente)."""
     tg_id = _resolve_tg_id(request)
-    tg_username = _resolve_username(request, tg_id)
+    tg_username = _resolve_username(request, tg_id, create_profile=False)
     cfg = store.get_interview_config()
     already_member = (str(tg_id) == ADMIN_TG_ID) or is_user_in_group(tg_id)
     # Si ya es Admin principal o miembro ya registrado en el grupo, entrar directo a Celestia

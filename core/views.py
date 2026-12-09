@@ -650,20 +650,13 @@ def admin_panel(request, admin_tg_id):
             messages.success(request, "🗑️ Temática del Muro desactivada y eliminada con éxito.")
             return redirect(f"{request.path}?tg_id={admin_tg_id}&tab=decretos")
 
-    all_known_ids = set(UserProfile.objects.values_list('telegram_user_id', flat=True)).union(
-        set(IdolProfile.objects.values_list('telegram_user_id', flat=True))
-    )
+    # Limpiar perfiles fantasma sin UserRole ni IdolProfile (cuentas que solo abrieron el bot o la entrevista sin aprobarse)
     existing_role_ids = set(UserRole.objects.values_list('telegram_id', flat=True))
-    missing_ids = all_known_ids - existing_role_ids
-
-    for m_id in missing_ids:
-        has_idol = IdolProfile.objects.filter(telegram_user_id=m_id).exists()
-        UserRole.objects.create(
-            telegram_id=m_id,
-            role='idol' if has_idol else 'cliente',
-            staff_role='none'
-        )
-        UserProfile.objects.get_or_create(telegram_user_id=m_id, defaults={'username': f'Miembro_{str(m_id)[-4:]}'})
+    idol_owner_ids = set(IdolProfile.objects.values_list('telegram_user_id', flat=True))
+    for m_id in (idol_owner_ids - existing_role_ids):
+        UserRole.objects.create(telegram_id=m_id, role='idol', staff_role='none')
+        existing_role_ids.add(m_id)
+    UserProfile.objects.exclude(telegram_user_id__in=existing_role_ids).exclude(telegram_user_id=int(ADMIN_TG_ID)).delete()
 
     usuarios_roles = list(UserRole.objects.all().order_by('-id'))
     user_ids = [u.telegram_id for u in usuarios_roles]
@@ -934,13 +927,15 @@ def _process_telegram_update(data):
                 delete_telegram_message(chat_id, message_id)
             return
 
-        # Sincronizar perfil y registrar actividad real en grupo
+        # Sincronizar perfil SOLO si ya tiene rol registrado o escribe dentro del grupo oficial
         if user_id and not user.get('is_bot'):
-            user_prof, _ = UserProfile.objects.get_or_create(telegram_user_id=user_id)
-            if user_prof.username != handle_real:
-                user_prof.username = handle_real
-                user_prof.save(update_fields=['username'])
-            IdolProfile.objects.filter(telegram_user_id=user_id).update(owner_username=handle_real)
+            has_existing_role = (str(user_id) == ADMIN_TG_ID) or UserRole.objects.filter(telegram_id=user_id).exists()
+            if is_group or has_existing_role:
+                user_prof, _ = UserProfile.objects.get_or_create(telegram_user_id=user_id)
+                if user_prof.username != handle_real:
+                    user_prof.username = handle_real
+                    user_prof.save(update_fields=['username'])
+                IdolProfile.objects.filter(telegram_user_id=user_id).update(owner_username=handle_real)
             if is_group:
                 store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
                 try:
