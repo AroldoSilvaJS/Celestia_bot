@@ -861,3 +861,38 @@ def reject_interview_and_notify(tg_id, reviewer, group_id=None, staff_note=''):
     )
     return iv, True, 'Entrevista rechazada y aspirante notificado.'
 
+
+def delete_user_completely(target_tg_id, actor_tg_id=0):
+    """Elimina todos los registros de un usuario en la BD y en Celestia (con protección de Admin)."""
+    from core.models import UserRole, UserProfile, KingdomSetting, AdminAuditLog
+    from economy.models import Wallet, UserInventoryItem
+    from idols.models import IdolProfile, UserPhotocard
+    from pets.models import Pet
+
+    uid = int(target_tg_id)
+    IdolProfile.objects.filter(telegram_user_id=uid).delete()
+    UserPhotocard.objects.filter(telegram_user_id=uid).delete()
+    UserInventoryItem.objects.filter(telegram_user_id=uid).delete()
+    Pet.objects.filter(telegram_user_id=uid).delete()
+    Wallet.objects.filter(telegram_user_id=uid).delete()
+    UserProfile.objects.filter(telegram_user_id=uid).delete()
+    UserRole.objects.filter(telegram_id=uid).delete()
+    KingdomSetting.objects.filter(
+        key__in=[
+            f"activity:{uid}",
+            f"dossier:{uid}",
+            f"interview:{uid}",
+            f"joinreq:{uid}",
+        ]
+    ).delete()
+    try:
+        AdminAuditLog.objects.create(
+            admin_tg_id=int(actor_tg_id) if str(actor_tg_id).isdigit() else 0,
+            action='DELETE_USER',
+            target_tg_id=uid,
+            details=f"Usuario {uid} eliminado completamente del sistema Celestia",
+        )
+    except Exception:
+        pass
+    return True
+

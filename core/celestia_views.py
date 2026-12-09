@@ -377,6 +377,28 @@ def staff_panel(request):
             return redirect(base_redirect)
 
         # --- B. SOLICITUDES DE INGRESO ---
+        elif action == 'selective_reset':
+            if not is_admin:
+                messages.error(request, 'Solo los Administradores pueden ejecutar un reinicio selectivo.')
+                return redirect(base_redirect)
+            scope = request.POST.get('reset_scope', '').strip()
+            if scope == 'tickets_interviews':
+                KingdomSetting.objects.filter(key__startswith='ticket:').delete()
+                KingdomSetting.objects.filter(key__startswith='interview:').delete()
+                KingdomSetting.objects.filter(key__startswith='joinreq:').delete()
+                AdminAuditLog.objects.create(admin_tg_id=tg_id, action='CELESTIA_RESET_QUEUE', details='Limpieza de entrevistas, tickets y solicitudes')
+                messages.success(request, 'Entrevistas, tickets y solicitudes limpiados. Tus miembros, monedas, idols y cajas siguen intactos.')
+            elif scope == 'idols_list':
+                deleted_count, _ = IdolProfile.objects.all().delete()
+                AdminAuditLog.objects.create(admin_tg_id=tg_id, action='CELESTIA_RESET_IDOLS', details=f'Lista de idols reiniciada ({deleted_count} registros)')
+                messages.success(request, f'Lista de Idols reiniciada ({deleted_count} registros eliminados) para nueva temporada en Celestia.')
+            elif scope == 'analytics':
+                KingdomSetting.objects.filter(key='celestia_stats_v1').delete()
+                KingdomSetting.objects.filter(key__startswith='activity:').delete()
+                AdminAuditLog.objects.create(admin_tg_id=tg_id, action='CELESTIA_RESET_ANALYTICS', details='Contadores de actividad y analítica reiniciados')
+                messages.success(request, 'Analítica de 7 días y contadores de mensajes reiniciados a cero.')
+            return redirect(base_redirect)
+
         elif action in ['approve_interview', 'reject_interview']:
             target_uid = request.POST.get('target_tg_id', '').strip()
             staff_note = request.POST.get('staff_note', '').strip()[:300]
@@ -501,6 +523,16 @@ def staff_panel(request):
                     messages.success(request, f"Permisos de chat restaurados para {uid_int}.")
                 else:
                     messages.warning(request, f"Registrado (Telegram: {res.get('error', 'sin respuesta')}).")
+
+            elif action == 'delete_user':
+                if not is_admin:
+                    messages.error(request, "Solo los Administradores pueden borrar usuarios del sistema.")
+                elif str(uid_int) in (str(ADMIN_TG_ID), str(tg_id)):
+                    messages.error(request, "No puedes eliminar tu propia cuenta ni la del Administrador principal.")
+                else:
+                    store.delete_user_completely(uid_int, actor_tg_id=tg_id)
+                    messages.success(request, f"Usuario {uid_int} eliminado completamente (perfil, saldo, idols y expediente).")
+                    return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=moderacion")
 
             elif action == 'ban_member':
                 res = ban_chat_member(gid, uid_int) if gid else {'ok': False, 'error': 'Sin TELEGRAM_GROUP_ID'}

@@ -51,7 +51,7 @@
             <p><strong class="text-stone-400">Edad:</strong> {{ existing_interview.age }}</p>
             <p><strong class="text-stone-400">Presentación:</strong> {{ existing_interview.presentation }}</p>
             {% if existing_interview.staff_note %}
-            <p class="pt-1.5 border-t border-white/10 text-indigo-200">
+            <p class="pt-1.5 border-t border-white/10 text-sky-200">
                 <strong>Nota del Staff:</strong> {{ existing_interview.staff_note }}
             </p>
             {% endif %}
@@ -105,7 +105,7 @@
 
                 <label class="cursor-pointer">
                     <input type="radio" name="role_choice" value="cliente" id="role-cliente" class="sr-only peer" checked onchange="toggleRoleSection()">
-                    <div class="p-3.5 rounded-2xl border border-white/15 bg-black/40 peer-checked:border-indigo-400 peer-checked:bg-indigo-500/15 transition-all text-center min-h-[82px] flex flex-col items-center justify-center gap-1">
+                    <div class="p-3.5 rounded-2xl border border-white/15 bg-black/40 peer-checked:border-sky-400 peer-checked:bg-sky-500/15 transition-all text-center min-h-[82px] flex flex-col items-center justify-center gap-1">
                         <span class="text-xl">🥂</span>
                         <span class="text-xs font-extrabold text-white uppercase tracking-wider">Cliente</span>
                         <span class="text-[10px] text-stone-400">Miembro sin idol</span>
@@ -168,7 +168,7 @@
 
         <!-- 2. Preguntas de Entrevista -->
         <section class="vip-panel p-4 space-y-3.5">
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-indigo-200">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-sky-200">
                 2. Tus datos y respuestas
             </h3>
 
@@ -176,12 +176,12 @@
                 <div>
                     <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Cuántos años tienes? *</label>
                     <input type="number" name="age" min="18" max="99" required placeholder="Ej. 21"
-                           class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-indigo-400">
+                           class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400">
                 </div>
                 <div>
                     <label class="block text-[11px] font-semibold text-stone-300 mb-1">Experiencia en rol *</label>
                     <select name="experience" required
-                            class="w-full min-h-[44px] px-3 rounded-xl bg-black/60 border border-white/15 text-xs text-white focus:outline-none focus:border-indigo-400">
+                            class="w-full min-h-[44px] px-3 rounded-xl bg-black/60 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400">
                         <option value="Sí, tengo experiencia">Sí, tengo experiencia</option>
                         <option value="Un poco / intermedia">Un poco / intermedia</option>
                         <option value="Soy nuev@, quiero aprender">Soy nuev@, quiero aprender</option>
@@ -192,15 +192,15 @@
             <div>
                 <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Dónde encontraste el grupo? *</label>
                 <input type="text" name="source_where" required placeholder="Ej. TikTok, recomendación de @usuario, enlace..."
-                       class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-indigo-400">
+                       class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400">
             </div>
 
             <div>
                 <label class="block text-[11px] font-semibold text-stone-300 mb-1">Comprobante / captura (opcional)</label>
                 <input type="file" id="iv-proof-file" accept="image/*" onchange="encodeProofImage(this)"
-                       class="w-full text-[11px] text-stone-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-indigo-500/25 file:text-indigo-200">
+                       class="w-full text-[11px] text-stone-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-sky-500/25 file:text-sky-200">
                 <input type="text" name="proof_note" placeholder="O escribe referencia / usuario que te invitó..."
-                       class="w-full min-h-[40px] px-3.5 mt-2 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-indigo-400">
+                       class="w-full min-h-[40px] px-3.5 mt-2 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400">
                 <p id="proof-status" class="hidden text-[10.5px] text-emerald-300 mt-1"></p>
             </div>
 
@@ -208,7 +208,7 @@
                 <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Por qué te gustaría unirte a Celestia? *</label>
                 <textarea name="presentation" rows="3" required
                           placeholder="Cuéntanos un poco sobre ti y por qué quieres formar parte de Celestia..."
-                          class="w-full p-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white leading-relaxed focus:outline-none focus:border-indigo-400"></textarea>
+                          class="w-full p-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white leading-relaxed focus:outline-none focus:border-sky-400"></textarea>
             </div>
 
             <label class="flex items-start gap-2.5 text-[11px] text-stone-300 cursor-pointer pt-1">

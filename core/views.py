@@ -436,6 +436,28 @@ def admin_panel(request, admin_tg_id):
             messages.success(request, f"🛡️ Cargo de Staff de {target_id} actualizado a {new_staff.upper()}.")
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
+        elif accion == 'delete_user':
+            from core import celestia_store as store
+            target_id = request.POST.get('target_id', '').strip()
+            if not target_id.isdigit():
+                err = "ID de usuario inválido."
+                if is_ajax:
+                    return JsonResponse({'success': False, 'error': err})
+                messages.error(request, err)
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
+            if str(target_id) in (str(ADMIN_TG_ID), str(admin_tg_id)):
+                err = "No puedes eliminar la cuenta principal de Administrador."
+                if is_ajax:
+                    return JsonResponse({'success': False, 'error': err})
+                messages.error(request, err)
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
+            store.delete_user_completely(int(target_id), actor_tg_id=admin_tg_id)
+            msg = f"🗑️ Usuario {target_id} eliminado completamente del sistema."
+            if is_ajax:
+                return JsonResponse({'success': True, 'message': msg, 'deleted_id': int(target_id)})
+            messages.success(request, msg)
+            return redirect(f"{request.path}?tg_id={admin_tg_id}")
+
         elif accion == 'toggle_ban':
             target_id = int(request.POST.get('target_id'))
             user = get_object_or_404(UserRole, telegram_id=target_id)
@@ -554,7 +576,7 @@ def admin_panel(request, admin_tg_id):
 
             UserProfile.objects.create(
                 telegram_user_id=int(admin_tg_id),
-                username="@CoronaImperial",
+                username="@AdminCelestia",
                 level=1,
                 current_xp=0,
                 total_xp=0,

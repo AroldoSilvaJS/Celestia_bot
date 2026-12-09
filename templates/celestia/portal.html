@@ -35,7 +35,7 @@
 
     <!-- PESTAÑA 1: GUÍA Y REGLAS -->
     <section id="ptab-guia" class="flex flex-col gap-4 {% if active_tab != 'guia' %}hidden{% endif %}">
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10">
             <h2 class="font-serif text-base font-bold text-amber-200">{{ guide.group_name|default:"Celestia" }}</h2>
             <p class="text-xs text-slate-300 mt-1 leading-relaxed">{{ guide.tagline }}</p>
             <div class="mt-4 pt-3 border-t border-white/10 flex flex-col gap-3">
@@ -51,7 +51,7 @@
             </div>
         </div>
 
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div class="flex items-center justify-between">
                 <h3 class="text-sm font-semibold text-white">Normas de Convivencia</h3>
                 <span class="text-[11px] text-slate-400 tabular-nums">{{ guide.rules|length }} reglas</span>
@@ -68,7 +68,7 @@
             </div>
         </div>
 
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2">
             <h3 class="text-xs font-semibold text-slate-300">Comandos rápidos en el chat</h3>
             <div class="grid grid-cols-2 gap-2 text-xs text-slate-300 font-mono">
                 <div class="py-1.5 border-b border-white/5"><span class="text-amber-300">/ocupadas</span> · Lista Idols</div>
@@ -81,7 +81,7 @@
 
     <!-- PESTAÑA 2: MI ACTIVIDAD Y PERMISO DE AUSENCIA (HIATUS) -->
     <section id="ptab-hiatus" class="flex flex-col gap-4 {% if active_tab != 'hiatus' %}hidden{% endif %}">
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-xs text-slate-400">Tu cuenta</p>
@@ -89,7 +89,7 @@
                 </div>
                 <div class="text-right">
                     <p class="text-[11px] text-slate-400">Estado actual</p>
-                    <p class="text-xs font-semibold {% if user_profile.is_shield_active %}text-indigo-300{% else %}text-emerald-300{% endif %}">
+                    <p class="text-xs font-semibold {% if user_profile.is_shield_active %}text-sky-300{% else %}text-emerald-300{% endif %}">
                         {% if user_profile.is_shield_active %}
                             En Hiatus ({{ user_profile.days_of_shield_remaining }} días restantes)
                         {% else %}
@@ -115,7 +115,7 @@
             </div>
         </div>
 
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div>
                 <h3 class="text-sm font-semibold text-white">Permiso de Ausencia (Hiatus)</h3>
                 <p class="text-xs text-slate-400 mt-0.5 leading-relaxed">
@@ -124,8 +124,8 @@
             </div>
 
             {% if user_profile.is_shield_active %}
-            <div class="p-3 rounded-xl bg-indigo-950/50 border border-indigo-400/30 flex flex-col gap-2">
-                <p class="text-xs text-indigo-200 font-medium">
+            <div class="p-3 rounded-xl bg-sky-950/50 border border-sky-400/30 flex flex-col gap-2">
+                <p class="text-xs text-sky-200 font-medium">
                     Tienes un permiso activo por <strong class="tabular-nums">{{ user_profile.days_of_shield_remaining }} días</strong>.
                 </p>
                 {% if my_activity.hiatus_reason %}
@@ -168,7 +168,7 @@
 
     <!-- PESTAÑA 3: BUZÓN DE TICKETS -->
     <section id="ptab-tickets" class="flex flex-col gap-4 {% if active_tab != 'tickets' %}hidden{% endif %}">
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div>
                 <h3 class="text-sm font-semibold text-white">Enviar Reporte o Sugerencia</h3>
                 <p class="text-xs text-slate-400 mt-0.5">El mensaje llega directo al Staff de Celestia y te respondemos por el bot.</p>
@@ -209,10 +209,10 @@
         <div class="flex flex-col gap-2.5">
             <h3 class="text-xs font-semibold text-slate-400 px-1">Tus tickets enviados</h3>
             {% for t in my_tickets %}
-            <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2">
+            <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2">
                 <div class="flex items-center justify-between text-xs">
                     <span class="font-mono text-slate-400">#{{ t.id }} · {{ t.category|capfirst }}</span>
-                    <span class="font-semibold {% if t.status == 'resolved' %}text-emerald-300{% elif t.status == 'in_progress' %}text-amber-300{% else %}text-indigo-300{% endif %}">
+                    <span class="font-semibold {% if t.status == 'resolved' %}text-emerald-300{% elif t.status == 'in_progress' %}text-amber-300{% else %}text-sky-300{% endif %}">
                         {% if t.status == 'resolved' %}Resuelto{% elif t.status == 'in_progress' %}En seguimiento{% else %}Pendiente{% endif %}
                     </span>
                 </div>
@@ -229,7 +229,7 @@
                 {% endif %}
             </div>
             {% empty %}
-            <div class="p-6 rounded-2xl bg-[#100d1c] border border-white/10 text-center text-xs text-slate-400">
+            <div class="p-6 rounded-2xl bg-[#0b1930] border border-white/10 text-center text-xs text-slate-400">
                 No tienes tickets registrados todavía.
             </div>
             {% endfor %}

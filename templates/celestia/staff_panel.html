@@ -47,7 +47,7 @@
     <section id="stab-actividad" class="flex flex-col gap-4 {% if active_tab != 'actividad' %}hidden{% endif %}">
 
         <!-- KPIs -->
-        <div class="grid grid-cols-4 gap-2 p-3.5 rounded-2xl bg-[#100d1c] border border-white/10 text-center">
+        <div class="grid grid-cols-4 gap-2 p-3.5 rounded-2xl bg-[#0b1930] border border-white/10 text-center">
             <div>
                 <p class="font-mono text-lg font-bold text-white tabular-nums">{{ members|length }}</p>
                 <p class="text-[10px] text-slate-400">Miembros</p>
@@ -61,13 +61,13 @@
                 <p class="text-[10px] text-slate-400">Inactivos</p>
             </div>
             <div>
-                <p class="font-mono text-lg font-bold text-indigo-300 tabular-nums">{{ hiatus_count }}</p>
+                <p class="font-mono text-lg font-bold text-sky-300 tabular-nums">{{ hiatus_count }}</p>
                 <p class="text-[10px] text-slate-400">Hiatus</p>
             </div>
         </div>
 
         <!-- Gráfica 7 días + Métricas -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div class="flex items-center justify-between text-xs">
                 <h2 class="font-semibold text-white">Actividad semanal</h2>
                 <span class="text-slate-400">Hora pico: <strong class="text-amber-300 font-mono">{{ analytics.peak_hour }}</strong></span>
@@ -89,7 +89,7 @@
         </div>
 
         <!-- Semáforo de Inactividad -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div class="flex items-center justify-between">
                 <h2 class="text-sm font-semibold text-white">Semáforo de Miembros</h2>
                 <input type="text" id="staffMemberFilter" oninput="filterStaffMembers()" placeholder="Filtrar..."
@@ -103,7 +103,7 @@
                     <div class="min-w-0">
                         <p class="text-xs font-semibold text-white truncate">{{ m.username }}</p>
                         <p class="text-[11px] text-slate-400">
-                            <span class="font-semibold {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-indigo-300{% else %}text-emerald-300{% endif %}">
+                            <span class="font-semibold {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
                                 {{ m.status_label }}
                             </span>
                             · {{ m.msg_week }} msgs/sem
@@ -143,7 +143,7 @@
     <section id="stab-tickets" class="flex flex-col gap-4 {% if active_tab != 'tickets' %}hidden{% endif %}">
 
         <!-- Entrevistas de Ingreso (Idol / Cliente) -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-amber-400/25 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/25 flex flex-col gap-3">
             <div class="flex items-center justify-between">
                 <h2 class="text-sm font-semibold text-amber-200">Entrevistas de Ingreso</h2>
                 <span class="text-xs font-mono text-amber-300 tabular-nums">{{ pending_interviews_count }} pendientes</span>
@@ -162,14 +162,14 @@
                         {% if iv.role_choice == 'idol' %}
                         <span class="text-amber-300 font-bold">Idol — {{ iv.idol_name }} ({{ iv.idol_group }})</span>
                         {% else %}
-                        <span class="text-indigo-200 font-semibold">Cliente</span>
+                        <span class="text-sky-200 font-semibold">Cliente</span>
                         {% endif %}
                         · <strong class="text-slate-400">Edad:</strong> {{ iv.age }}
                     </p>
                     <p><strong class="text-slate-400">Experiencia:</strong> {{ iv.experience|default:"-" }} · <strong class="text-slate-400">Origen:</strong> {{ iv.source_where|default:"-" }}</p>
                     <p class="text-slate-200 leading-relaxed">{{ iv.presentation }}</p>
                     {% if iv.proof_note %}
-                    <p class="text-[11px] text-indigo-300">📎 {{ iv.proof_note }}</p>
+                    <p class="text-[11px] text-sky-300">📎 {{ iv.proof_note }}</p>
                     {% endif %}
                     {% if iv.proof_image_data %}
                     <img src="{{ iv.proof_image_data }}" alt="Comprobante" onclick="openImageLightbox(this.src, 'Comprobante de entrevista')"
@@ -209,7 +209,7 @@
         </div>
 
         <!-- Solicitudes de Ingreso -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div class="flex items-center justify-between">
                 <h2 class="text-sm font-semibold text-white">Solicitudes de Ingreso</h2>
                 <span class="text-xs font-mono text-amber-300 tabular-nums">{{ join_requests|length }} pendientes</span>
@@ -257,7 +257,7 @@
         <div class="flex flex-col gap-3">
             <h2 class="text-sm font-semibold text-white px-1">Buzón de Tickets ({{ open_tickets_count }} abiertos)</h2>
             {% for t in tickets %}
-            <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2.5">
+            <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2.5">
                 <div class="flex items-center justify-between text-xs">
                     <span class="font-semibold text-white">
                         #{{ t.id }} · {% if t.is_anonymous %}Anónimo{% else %}{{ t.username }}{% endif %}
@@ -299,7 +299,7 @@
                 {% endif %}
             </div>
             {% empty %}
-            <div class="p-6 rounded-2xl bg-[#100d1c] border border-white/10 text-center text-xs text-slate-400">
+            <div class="p-6 rounded-2xl bg-[#0b1930] border border-white/10 text-center text-xs text-slate-400">
                 No hay tickets recibidos todavía.
             </div>
             {% endfor %}
@@ -312,7 +312,7 @@
     <section id="stab-moderacion" class="flex flex-col gap-4 {% if active_tab != 'moderacion' %}hidden{% endif %}">
 
         <!-- Selector de expediente -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <h2 class="text-sm font-semibold text-white">Expediente y Sanciones</h2>
             <form method="GET" action="/celestia/staff/" class="flex gap-2">
                 <input type="hidden" name="tg_id" value="{{ tg_id }}">
@@ -380,7 +380,7 @@
                     <div class="grid grid-cols-3 gap-1.5">
                         <input type="hidden" name="minutes" value="60">
                         <button type="submit" name="action" value="mute_member"
-                                class="min-h-[40px] rounded-xl bg-indigo-950 border border-indigo-400/40 text-indigo-200 font-semibold text-[11px]">
+                                class="min-h-[40px] rounded-xl bg-sky-950 border border-sky-400/40 text-sky-200 font-semibold text-[11px]">
                             Silenciar 1h
                         </button>
                         <button type="submit" name="action" value="unmute_member"
@@ -396,6 +396,13 @@
                     <button type="submit" name="action" value="clear_warns"
                             class="min-h-[36px] text-xs text-slate-400 hover:text-white underline">
                         Limpiar advertencias
+                    </button>
+                    {% endif %}
+                    {% if is_admin %}
+                    <button type="submit" name="action" value="delete_user"
+                            onclick="return confirm('⚠️ ¿Borrar COMPLETAMENTE a este usuario de Celestia (perfil, saldo, idols y expediente)?')"
+                            class="min-h-[40px] rounded-xl bg-rose-950/80 border border-rose-500/50 text-rose-200 font-bold text-xs">
+                        🗑️ Borrar Usuario del Sistema
                     </button>
                     {% endif %}
                 </form>
@@ -423,11 +430,11 @@
         </div>
 
         <!-- Filtros Automáticos y Modo Nocturno -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div class="flex items-center justify-between">
                 <h2 class="text-sm font-semibold text-white">Filtros Automáticos</h2>
                 {% if night_mode_now %}
-                <span class="text-[11px] font-semibold text-indigo-300">Modo Nocturno activo ahora</span>
+                <span class="text-[11px] font-semibold text-sky-300">Modo Nocturno activo ahora</span>
                 {% endif %}
             </div>
             <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-3">
@@ -491,7 +498,7 @@
     <section id="stab-herramientas" class="flex flex-col gap-4 {% if active_tab != 'herramientas' %}hidden{% endif %}">
 
         <!-- Editor de Bienvenida y Reglas -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <h2 class="text-sm font-semibold text-white">Bienvenida y Reglas de Celestia</h2>
             <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-3">
                 {% csrf_token %}
@@ -529,7 +536,7 @@
         </div>
 
         <!-- Rastreador de Enlaces de Invitación -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-white">Enlaces de Invitación (Campañas)</h2>
                 <p class="text-xs text-slate-400 mt-0.5">Crea un enlace por cada canal donde promociones Celestia para medir cuál trae gente.</p>
@@ -577,7 +584,7 @@
         </div>
 
         <!-- Publicador de Anuncios al Grupo -->
-        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <h2 class="text-sm font-semibold text-white">Publicar Anuncio en Celestia</h2>
             <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2.5">
                 {% csrf_token %}
@@ -619,6 +626,56 @@
                 class="w-full min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-slate-300">
             Abrir Ajustes Avanzados (Economía y Roles)
         </button>
+        {% endif %}
+    
+        {% if is_admin %}
+        <!-- Reinicio Selectivo de Temporada Celestia (Seguro) -->
+        <div class="p-4 rounded-2xl bg-[#091529] border border-rose-500/35 flex flex-col gap-3">
+            <div>
+                <h2 class="text-sm font-semibold text-rose-300">Reinicio Selectivo (Nueva Temporada)</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5">
+                    Limpia solo lo que necesites al relanzar Celestia sin borrar tu cuenta Admin, tus cajas de Photocards ni las billeteras.
+                </p>
+            </div>
+            <div class="grid grid-cols-1 gap-2">
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="guia">
+                    <input type="hidden" name="action" value="selective_reset">
+                    <input type="hidden" name="reset_scope" value="tickets_interviews">
+                    <button type="submit" onclick="return confirm('¿Limpiar entrevistas, tickets y solicitudes actuales?')"
+                            class="w-full min-h-[40px] rounded-xl bg-sky-950/70 border border-sky-400/35 text-sky-200 text-xs font-bold">
+                        Limpiar Entrevistas, Tickets y Solicitudes
+                    </button>
+                </form>
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="guia">
+                    <input type="hidden" name="action" value="selective_reset">
+                    <input type="hidden" name="reset_scope" value="analytics">
+                    <button type="submit" onclick="return confirm('¿Reiniciar contadores de mensajes y analítica de 7 días?')"
+                            class="w-full min-h-[40px] rounded-xl bg-amber-950/50 border border-amber-400/35 text-amber-200 text-xs font-bold">
+                        Reiniciar Analítica y Contadores de Actividad
+                    </button>
+                </form>
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="guia">
+                    <input type="hidden" name="action" value="selective_reset">
+                    <input type="hidden" name="reset_scope" value="idols_list">
+                    <button type="submit" onclick="return confirm('⚠️ ¿Vaciar toda la Lista de Idols registradas para empezar una temporada nueva?')"
+                            class="w-full min-h-[40px] rounded-xl bg-rose-950/70 border border-rose-500/45 text-rose-200 text-xs font-bold">
+                        Vaciar Lista de Idols Registradas
+                    </button>
+                </form>
+            </div>
+        </div>
         {% endif %}
     </section>
 

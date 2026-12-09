@@ -16,7 +16,7 @@
     </div>
 
     <!-- Buscador instantáneo y verificador de cupo -->
-    <div class="p-3.5 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2.5">
+    <div class="p-3.5 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2.5">
         <input type="text" id="idolSearchInput" oninput="filterIdolDirectory()"
                placeholder="Buscar Idol, grupo K-Pop o @usuario..."
                class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
@@ -68,7 +68,7 @@
     <!-- Directorio agrupado -->
     <div id="idolGroupsContainer" class="flex flex-col gap-3.5">
         {% for grp in grouped_list %}
-        <div class="idol-group-block p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2" data-group="{{ grp.name|lower }}">
+        <div class="idol-group-block p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2" data-group="{{ grp.name|lower }}">
             <div class="flex items-center justify-between pb-2 border-b border-white/10">
                 <h2 class="text-xs font-bold text-amber-200 tracking-wide">{{ grp.name }}</h2>
                 <span class="text-[11px] font-mono text-slate-400 tabular-nums">{{ grp.items|length }}</span>
@@ -90,7 +90,7 @@
                             <p class="text-sm font-semibold text-white truncate">{{ item.stage_name }}</p>
                             <p class="text-[11px] text-slate-400 truncate">
                                 {{ item.owner }} ·
-                                <span class="{% if item.activity_status == 'inactive' %}text-rose-300{% elif item.activity_status == 'warning' %}text-amber-300{% elif item.activity_status == 'hiatus' %}text-indigo-300{% else %}text-emerald-300{% endif %}">
+                                <span class="{% if item.activity_status == 'inactive' %}text-rose-300{% elif item.activity_status == 'warning' %}text-amber-300{% elif item.activity_status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
                                     {{ item.activity_label }}
                                 </span>
                             </p>
@@ -115,7 +115,7 @@
             </div>
         </div>
         {% empty %}
-        <div class="p-8 rounded-2xl bg-[#100d1c] border border-white/10 text-center flex flex-col gap-2">
+        <div class="p-8 rounded-2xl bg-[#0b1930] border border-white/10 text-center flex flex-col gap-2">
             <p class="text-sm font-semibold text-white">Aún no hay Idols registradas en Celestia</p>
             <p class="text-xs text-slate-400">Usa el botón superior para registrar el primer personaje del grupo.</p>
         </div>

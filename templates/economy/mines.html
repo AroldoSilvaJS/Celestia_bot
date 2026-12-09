@@ -68,14 +68,14 @@
             
             <!-- Selector de Minas (Peligro) -->
             <div>
-                <label class="block text-[11px] text-purple-300 uppercase font-bold mb-1.5 text-left">
+                <label class="block text-[11px] text-sky-300 uppercase font-bold mb-1.5 text-left">
                     Número de Minas Escondidas
                 </label>
                 <div class="grid grid-cols-4 gap-1.5 text-center">
-                    <button type="button" onclick="setMinesCount(1)" id="btn-m-1" class="py-2 rounded-xl border border-purple-500/40 bg-black/60 text-xs font-mono font-bold text-stone-300">1 💣</button>
+                    <button type="button" onclick="setMinesCount(1)" id="btn-m-1" class="py-2 rounded-xl border border-sky-400/40 bg-black/60 text-xs font-mono font-bold text-stone-300">1 💣</button>
                     <button type="button" onclick="setMinesCount(3)" id="btn-m-3" class="py-2 rounded-xl border-2 border-yellow-400 bg-yellow-500/20 text-xs font-mono font-bold text-yellow-300 shadow">3 💣</button>
-                    <button type="button" onclick="setMinesCount(5)" id="btn-m-5" class="py-2 rounded-xl border border-purple-500/40 bg-black/60 text-xs font-mono font-bold text-stone-300">5 💣</button>
-                    <button type="button" onclick="setMinesCount(10)" id="btn-m-10" class="py-2 rounded-xl border border-purple-500/40 bg-black/60 text-xs font-mono font-bold text-stone-300">10 💣</button>
+                    <button type="button" onclick="setMinesCount(5)" id="btn-m-5" class="py-2 rounded-xl border border-sky-400/40 bg-black/60 text-xs font-mono font-bold text-stone-300">5 💣</button>
+                    <button type="button" onclick="setMinesCount(10)" id="btn-m-10" class="py-2 rounded-xl border border-sky-400/40 bg-black/60 text-xs font-mono font-bold text-stone-300">10 💣</button>
                 </div>
                 <input type="hidden" id="selected-mines-count" value="{{ current_mines_count|default:3 }}">
             </div>
@@ -184,7 +184,7 @@
                 if (c === count) {
                     btn.className = "py-2 rounded-xl border-2 border-yellow-400 bg-yellow-500/20 text-xs font-mono font-bold text-yellow-300 shadow";
                 } else {
-                    btn.className = "py-2 rounded-xl border border-purple-500/40 bg-black/60 text-xs font-mono font-bold text-stone-300";
+                    btn.className = "py-2 rounded-xl border border-sky-400/40 bg-black/60 text-xs font-mono font-bold text-stone-300";
                 }
             }
         });
