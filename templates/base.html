@@ -333,6 +333,21 @@
             } catch(e) {}
         }
 
+        // Si se abrió la Mini App desde el botón Menú sin ?tg_id=, sincronizar al instante con el ID real de Telegram
+        (function syncRealTelegramIdentity() {
+            const tgUser = tgApp?.initDataUnsafe?.user;
+            if (!tgUser || !tgUser.id) return;
+            const realId = String(tgUser.id);
+            const params = new URLSearchParams(window.location.search);
+            const currentId = params.get('tg_id');
+            if (currentId !== realId) {
+                const handle = tgUser.username ? `@${tgUser.username}` : (tgUser.first_name || `Miembro_${realId}`);
+                params.set('tg_id', realId);
+                params.set('tg_username', handle);
+                window.location.replace(`${window.location.pathname}?${params.toString()}${window.location.hash || ''}`);
+            }
+        })();
+
         function getRealTelegramUser() {
             const tgUser = tgApp?.initDataUnsafe?.user;
             if (tgUser && tgUser.id) {

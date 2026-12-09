@@ -583,6 +583,134 @@
             {% endif %}
         </div>
 
+        <!-- ⚡ Plantillas Rápidas del Staff (Envío en 1 toque con Topic opcional) -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-sky-400/30 flex flex-col gap-3">
+            <div>
+                <h2 class="text-sm font-semibold text-white">⚡ Plantillas Rápidas del Staff</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Guarda avisos frecuentes (con Topic ID opcional) para enviarlos al grupo en 1 toque.</p>
+            </div>
+
+            {% if quick_templates %}
+            <div class="flex flex-col gap-2">
+                {% for tpl in quick_templates %}
+                <div class="p-3 rounded-xl bg-slate-950/75 border border-white/10 flex flex-col gap-2">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-white">{{ tpl.title }}</p>
+                            {% if tpl.topic_id %}
+                            <span class="text-[10px] font-mono text-sky-300">Topic ID: {{ tpl.topic_id }}</span>
+                            {% endif %}
+                        </div>
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="herramientas">
+                            <input type="hidden" name="action" value="delete_quick_template">
+                            <input type="hidden" name="tpl_id" value="{{ tpl.id }}">
+                            <button type="submit" class="text-[11px] text-rose-300 hover:text-rose-200 px-1.5 py-0.5">Quitar</button>
+                        </form>
+                    </div>
+                    <p class="text-[11px] text-slate-300 leading-relaxed whitespace-pre-line">{{ tpl.text|striptags|truncatechars:180 }}</p>
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="herramientas">
+                        <input type="hidden" name="action" value="send_quick_template">
+                        <input type="hidden" name="tpl_id" value="{{ tpl.id }}">
+                        <button type="submit" class="w-full min-h-[38px] rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 text-xs font-bold">
+                            📤 Enviar al Grupo Ahora
+                        </button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="pt-2 border-t border-white/10 flex flex-col gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="save_quick_template">
+                <p class="text-[11px] font-bold text-amber-300 uppercase tracking-wider">Nueva Plantilla</p>
+                <input type="text" name="tpl_title" maxlength="80" required placeholder="Nombre (ej: Aviso de Dinámica)"
+                       class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                <textarea name="tpl_text" rows="3" required placeholder="Texto del mensaje (admite <b>negritas</b> y saltos de línea)..."
+                          class="w-full rounded-xl bg-slate-950 border border-white/15 p-2.5 text-xs text-white"></textarea>
+                <input type="text" name="tpl_topic_id" placeholder="Topic ID opcional (ej: 106999, dejar vacío para General)"
+                       class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                <label class="flex items-center gap-2 text-xs text-slate-300">
+                    <input type="checkbox" name="tpl_include_btn" value="1" class="w-4 h-4 accent-amber-400">
+                    <span>Incluir botón «Abrir Celestia»</span>
+                </label>
+                <button type="submit" class="w-full min-h-[42px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs">
+                    Guardar Plantilla Rápida
+                </button>
+            </form>
+        </div>
+
+        <!-- 🎂 Cumpleaños de Miembros e Idols -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/30 flex flex-col gap-3">
+            <div>
+                <h2 class="text-sm font-semibold text-white">🎂 Cumpleaños de Celestia</h2>
+                <p class="text-xs text-slate-400 mt-0.5">El bot felicita automáticamente en el grupo el día del cumpleaños (puedes indicar un Topic ID).</p>
+            </div>
+
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="save_bday_config">
+                <label class="flex items-center gap-2 text-xs text-slate-200">
+                    <input type="checkbox" name="bday_enabled" value="1" {% if bday_config.enabled %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                    <span>Enviar felicitación automática al grupo cada día</span>
+                </label>
+                <div class="flex gap-2">
+                    <input type="text" name="bday_topic_id" value="{{ bday_config.topic_id|default:'' }}"
+                           placeholder="Topic ID opcional (vacío = General)"
+                           class="flex-1 min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    <button type="submit" class="min-h-[40px] px-4 rounded-xl bg-slate-800 border border-amber-400/40 text-amber-200 text-xs font-bold shrink-0">
+                        Guardar
+                    </button>
+                </div>
+            </form>
+
+            {% if upcoming_birthdays %}
+            <div class="flex flex-col divide-y divide-white/10 pt-1">
+                {% for b in upcoming_birthdays %}
+                <div class="py-2 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-xs font-semibold text-white truncate">
+                            {% if b.kind == 'idol' %}🌟{% else %}🎈{% endif %} {{ b.label }}
+                            <span class="font-mono text-[11px] {% if b.is_today %}text-amber-300{% else %}text-sky-300{% endif %} ml-1">{{ b.date_text }}</span>
+                        </p>
+                        <p class="text-[10.5px] text-slate-400 truncate">{{ b.sublabel }} · {% if b.is_today %}¡HOY!{% else %}en {{ b.days_left }}d{% endif %}</p>
+                    </div>
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="herramientas">
+                        <input type="hidden" name="action" value="celebrate_birthdays_now">
+                        <input type="hidden" name="target_label" value="{{ b.label }}">
+                        <input type="hidden" name="target_kind" value="{{ b.kind }}">
+                        <input type="hidden" name="target_sub" value="{{ b.sublabel }}">
+                        <input type="hidden" name="target_date" value="{{ b.date_text }}">
+                        <button type="submit" class="min-h-[32px] px-2.5 rounded-lg bg-amber-400/15 border border-amber-400/35 text-[11px] font-bold text-amber-200 shrink-0">
+                            🎉 Felicitar
+                        </button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs text-slate-400 text-center py-2">Aún no hay cumpleaños guardados por los miembros.</p>
+            {% endif %}
+        </div>
+
         <!-- Publicador de Anuncios al Grupo -->
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <h2 class="text-sm font-semibold text-white">Publicar Anuncio en Celestia</h2>
@@ -624,7 +752,7 @@
         {% if is_admin %}
         <button type="button" onclick="universalNav('/admin-panel/')"
                 class="w-full min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-slate-300">
-            Abrir Ajustes Avanzados (Economía y Roles)
+            Abrir Ajustes Avanzados (Censo, Roles y Borrar Usuarios)
         </button>
         {% endif %}
     
@@ -634,7 +762,7 @@
             <div>
                 <h2 class="text-sm font-semibold text-rose-300">Reinicio Selectivo (Nueva Temporada)</h2>
                 <p class="text-[11px] text-slate-400 mt-0.5">
-                    Limpia solo lo que necesites al relanzar Celestia sin borrar tu cuenta Admin ni las billeteras.
+                    Limpia solo lo que necesites al relanzar Celestia sin borrar tu cuenta Admin ni tus reglas.
                 </p>
             </div>
             <div class="grid grid-cols-1 gap-2">

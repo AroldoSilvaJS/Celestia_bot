@@ -166,10 +166,30 @@ def member_portal(request):
             messages.success(request, f"Ticket #{t['id']} enviado al Staff de Celestia. Recibirás la respuesta por aquí y en Telegram.")
             return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=tickets")
 
+        elif action == 'save_birthday':
+            m_day = request.POST.get('member_day', '').strip()
+            m_month = request.POST.get('member_month', '').strip()
+            i_name = request.POST.get('idol_name', '').strip()
+            i_day = request.POST.get('idol_day', '').strip()
+            i_month = request.POST.get('idol_month', '').strip()
+            saved = store.save_birthday(tg_id, tg_username, m_day, m_month, i_name, i_day, i_month)
+            if saved:
+                messages.success(request, "🎂 Cumpleaños guardado en Celestia. ¡El bot te felicitará en el grupo!")
+            else:
+                messages.info(request, "Se limpiaron tus fechas de cumpleaños.")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=cumples")
+
+        elif action == 'delete_birthday':
+            store.delete_birthday(tg_id)
+            messages.info(request, "Tus fechas de cumpleaños fueron eliminadas.")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=cumples")
+
     guide = store.get_guide_config()
     my_activity = store.get_member_activity(tg_id)
     my_tickets = store.list_tickets(only_tg_id=tg_id)
     my_idols = list(IdolProfile.objects.filter(telegram_user_id=tg_id).order_by('stage_name'))
+    my_birthday = store.get_birthday(tg_id)
+    upcoming_birthdays = store.list_upcoming_birthdays()[:20]
 
     return render(request, 'celestia/portal.html', {
         'tg_id': tg_id,
@@ -182,6 +202,13 @@ def member_portal(request):
         'my_activity': my_activity,
         'my_tickets': my_tickets,
         'my_idols': my_idols,
+        'my_birthday': my_birthday,
+        'upcoming_birthdays': upcoming_birthdays,
+        'months_list': [
+            (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
+            (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),
+            (9, 'Septiembre'), (10, 'Octubre'), (11, 'Noviembre'), (12, 'Diciembre'),
+        ],
     })
 
 
@@ -667,6 +694,75 @@ def staff_panel(request):
             messages.info(request, "Aviso global retirado de la cabecera.")
             return redirect(base_redirect)
 
+        # --- I. PLANTILLAS RÁPIDAS DEL STAFF ---
+        elif action == 'save_quick_template':
+            tpl_title = request.POST.get('tpl_title', '').strip()
+            tpl_text = request.POST.get('tpl_text', '').strip()
+            tpl_topic = request.POST.get('tpl_topic_id', '').strip()
+            tpl_btn = request.POST.get('tpl_include_btn') == '1'
+            if not tpl_title or not tpl_text:
+                messages.error(request, "Completa el título y el texto de la plantilla.")
+                return redirect(base_redirect)
+            store.save_quick_template(tpl_title, tpl_text, topic_id=tpl_topic, include_portal_btn=tpl_btn)
+            messages.success(request, f"Plantilla «{tpl_title}» guardada correctamente.")
+            return redirect(base_redirect)
+
+        elif action == 'send_quick_template':
+            tpl_id = request.POST.get('tpl_id', '').strip()
+            tpl = store.get_quick_template(tpl_id)
+            if tpl and gid:
+                tid = int(tpl['topic_id']) if str(tpl.get('topic_id', '')).isdigit() else None
+                send_telegram_msg(
+                    chat_id=gid,
+                    text=tpl['text'],
+                    button_text="✦ Abrir Celestia" if tpl.get('include_portal_btn') else None,
+                    button_url=_bot_url("entrar") if tpl.get('include_portal_btn') else None,
+                    message_thread_id=tid,
+                )
+                AdminAuditLog.objects.create(
+                    admin_tg_id=tg_id,
+                    action='CELESTIA_QUICK_TEMPLATE',
+                    details=f"Plantilla enviada: {tpl['title']}" + (f" (Topic {tid})" if tid else ""),
+                )
+                messages.success(request, f"📤 Plantilla «{tpl['title']}» enviada al grupo.")
+            elif not gid:
+                messages.error(request, "TELEGRAM_GROUP_ID no está configurado.")
+            return redirect(base_redirect)
+
+        elif action == 'delete_quick_template':
+            tpl_id = request.POST.get('tpl_id', '').strip()
+            store.delete_quick_template(tpl_id)
+            messages.info(request, "Plantilla eliminada.")
+            return redirect(base_redirect)
+
+        # --- J. CUMPLEAÑOS DE CELESTIA ---
+        elif action == 'save_bday_config':
+            enabled = request.POST.get('bday_enabled') == '1'
+            topic_id = request.POST.get('bday_topic_id', '').strip()
+            store.save_birthday_config(enabled=enabled, topic_id=topic_id)
+            messages.success(request, "🎂 Configuración de cumpleaños actualizada.")
+            return redirect(base_redirect)
+
+        elif action == 'celebrate_birthdays_now':
+            b_cfg = store.get_birthday_config()
+            target_label = request.POST.get('target_label', '').strip()
+            target_kind = request.POST.get('target_kind', 'member').strip()
+            target_sub = request.POST.get('target_sub', '').strip()
+            target_date = request.POST.get('target_date', '').strip()
+            if not gid:
+                messages.error(request, "TELEGRAM_GROUP_ID no está configurado.")
+                return redirect(base_redirect)
+            if target_label:
+                entries = [{'kind': target_kind, 'label': target_label, 'sublabel': target_sub, 'date_text': target_date}]
+            else:
+                entries = store.get_todays_birthdays()
+            if not entries:
+                messages.warning(request, "Hoy no hay cumpleaños registrados para felicitar automáticamente.")
+                return redirect(base_redirect)
+            store.send_birthday_greeting(gid, entries, topic_id=b_cfg.get('topic_id'))
+            messages.success(request, "🎂 ¡Felicitación de cumpleaños enviada al grupo!")
+            return redirect(base_redirect)
+
     # ---- GET: cargar datos del panel ----
     idols_by_tg = defaultdict(list)
     for idol in IdolProfile.objects.all().order_by('stage_name'):
@@ -727,6 +823,10 @@ def staff_panel(request):
         'inspected_dossier': inspected_dossier,
         'has_group_id': bool(gid),
         'broadcast_active': KingdomSetting.get_val('broadcast_active', 'false') == 'true',
+        'quick_templates': store.list_quick_templates(),
+        'bday_config': store.get_birthday_config(),
+        'upcoming_birthdays': store.list_upcoming_birthdays()[:12],
+        'todays_birthdays': store.get_todays_birthdays(),
     })
 
 

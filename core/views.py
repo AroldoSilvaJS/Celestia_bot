@@ -865,6 +865,10 @@ def _process_telegram_update(data):
             IdolProfile.objects.filter(telegram_user_id=user_id).update(owner_username=handle_real)
             if is_group:
                 store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
+                try:
+                    store.auto_check_and_celebrate_birthdays(chat_id)
+                except Exception:
+                    pass
 
         raw_text = (msg.get('text') or msg.get('caption') or '').strip()
         text = raw_text.lower()
@@ -1031,6 +1035,36 @@ def _process_telegram_update(data):
             return
 
         # ==============================================================
+        # COMANDO: /cumples o /cumpleaños
+        # ==============================================================
+        if text.startswith(('/cumples', '/cumpleanos', '/cumpleaños', '/cumple')):
+            upcoming = store.list_upcoming_birthdays()[:10]
+            portal_bday_url = _bot_url("cumples") if is_group else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tab=cumples"
+            if not upcoming:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="🎂 <b>Cumpleaños de Celestia</b>\n\nAún no hay fechas registradas. ¡Guarda tu cumpleaños y el de tu Idol desde el Portal!",
+                    button_text="🎂 Registrar mi Cumpleaños",
+                    button_url=portal_bday_url,
+                    message_thread_id=message_thread_id,
+                )
+            else:
+                lines = ["🎂 <b>Próximos Cumpleaños — Celestia</b>\n"]
+                for b in upcoming:
+                    badge = "🎉 <b>¡HOY!</b>" if b['is_today'] else f"en {b['days_left']}d"
+                    icon = "🌟" if b['kind'] == 'idol' else "🎈"
+                    extra = f" <i>({py_html.escape(b['sublabel'])})</i>" if b['kind'] == 'idol' else ""
+                    lines.append(f"  {icon} <b>{py_html.escape(b['label'])}</b>{extra} — {b['date_text']} ({badge})")
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="\n".join(lines),
+                    button_text="🎂 Guardar / Ver Cumpleaños",
+                    button_url=portal_bday_url,
+                    message_thread_id=message_thread_id,
+                )
+            return
+
+        # ==============================================================
         # COMANDO: /reglas o /guia
         # ==============================================================
         if text.startswith(('/reglas', '/guia', '/normas')):
@@ -1172,7 +1206,7 @@ def _process_telegram_update(data):
 
         if text.startswith(('/start', '/id', '/menu', '/app', 'entrar')):
             if not is_group and not text.startswith('/id') and str(user_id) != ADMIN_TG_ID:
-                in_grp = is_user_in_group(user_id)
+                in_grp = is_user_in_group(user_id, force_refresh=True)
                 has_role = UserRole.objects.filter(telegram_id=user_id).exists()
                 if not in_grp:
                     iv_url = f"{_app_url()}/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
@@ -1208,16 +1242,29 @@ def _process_telegram_update(data):
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=guia"
             elif start_arg == 'tickets':
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=tickets"
+            elif start_arg == 'cumples':
+                app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=cumples"
             else:
                 app_link = f"{_app_url()}/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
 
             if text.startswith('/id'):
+                extra_diag = ""
+                if str(user_id) == ADMIN_TG_ID:
+                    from core.telegram_auth import check_group_access_status
+                    ok_grp, grp_detail = check_group_access_status()
+                    cfg_gid = getattr(settings, 'TELEGRAM_GROUP_ID', 'No configurado')
+                    icon_g = "✅" if ok_grp else "❌"
+                    extra_diag = (
+                        f"\n\n🛡️ <b>Diagnóstico Admin:</b>\n"
+                        f"📌 <b>TELEGRAM_GROUP_ID actual:</b> <code>{cfg_gid}</code>\n"
+                        f"{icon_g} {py_html.escape(grp_detail)}"
+                    )
                 texto = (
                     f"🆔 <b>Identificación — Celestia</b>\n\n"
                     f"👤 <b>Nombre:</b> {py_html.escape(first_name)}\n"
                     f"🏷️ <b>Usuario:</b> {py_html.escape(handle_real)}\n"
                     f"🔢 <b>Telegram ID:</b> <code>{user_id}</code>\n"
-                    f"💬 <b>Chat ID:</b> <code>{chat_id}</code>"
+                    f"💬 <b>Chat ID:</b> <code>{chat_id}</code>" + (f"\n🧵 <b>Topic ID:</b> <code>{message_thread_id}</code>" if message_thread_id else "") + extra_diag
                 )
                 btn_txt = "✨ Abrir Celestia"
             else:

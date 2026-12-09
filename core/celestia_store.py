@@ -775,7 +775,8 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
         else:
             idol_registered_note = f"\n⚠️ Nota: <b>{stage_name}</b> fue registrada por otra persona mientras tanto; elige otra disponible en la Lista de Idols al entrar."
 
-    from core.telegram_auth import is_user_in_group
+    from core.telegram_auth import is_user_in_group, invalidate_member_cache
+    invalidate_member_cache(uid)
     already_in_group = False
     try:
         already_in_group = is_user_in_group(uid)
@@ -898,6 +899,7 @@ def delete_user_completely(target_tg_id, actor_tg_id=0):
             f"dossier:{uid}",
             f"interview:{uid}",
             f"joinreq:{uid}",
+            f"bday:{uid}",
         ]
     ).delete()
     try:
@@ -946,7 +948,7 @@ def full_reset_from_zero(actor_tg_id):
     UserProfile.objects.all().delete()
     Wallet.objects.all().delete()
 
-    for prefix in ('ticket:', 'interview:', 'joinreq:', 'activity:', 'dossier:', 'invite:'):
+    for prefix in ('ticket:', 'interview:', 'joinreq:', 'activity:', 'dossier:', 'invite:', 'bday:'):
         KingdomSetting.objects.filter(key__startswith=prefix).delete()
     KingdomSetting.objects.filter(key__in=[
         'celestia_stats_v1',
@@ -965,6 +967,256 @@ def full_reset_from_zero(actor_tg_id):
         action='CELESTIA_FULL_RESET_ZERO',
         details='Reinicio total desde 0 ejecutado: todos los miembros deben registrarse nuevamente.',
     )
+    return True
+
+
+
+
+# ==============================================================================
+# 9. CUMPLEAÑOS DE MIEMBROS E IDOLS (CON FELICITACIÓN AUTOMÁTICA POR TOPIC)
+# ==============================================================================
+
+MONTH_NAMES_ES = {
+    1: 'Ene', 2: 'Feb', 3: 'Mar', 4: 'Abr', 5: 'May', 6: 'Jun',
+    7: 'Jul', 8: 'Ago', 9: 'Sep', 10: 'Oct', 11: 'Nov', 12: 'Dic',
+}
+
+
+def get_birthday_config():
+    return _get_json('celestia_bday_cfg_v1', {
+        'enabled': True,
+        'topic_id': '',
+        'last_auto_date': '',
+    })
+
+
+def save_birthday_config(enabled=True, topic_id=''):
+    cfg = get_birthday_config()
+    cfg['enabled'] = bool(enabled)
+    clean_tid = str(topic_id or '').strip()
+    cfg['topic_id'] = clean_tid if clean_tid.isdigit() else ''
+    _set_json('celestia_bday_cfg_v1', cfg)
+    return cfg
+
+
+def get_birthday(tg_id):
+    return _get_json(f"bday:{int(tg_id)}", None)
+
+
+def save_birthday(tg_id, username, member_day=None, member_month=None, idol_name='', idol_day=None, idol_month=None):
+    uid = int(tg_id)
+    def _clean_dm(d, m):
+        try:
+            di, mi = int(d), int(m)
+            if 1 <= mi <= 12 and 1 <= di <= 31:
+                return di, mi
+        except (TypeError, ValueError):
+            pass
+        return None, None
+
+    md, mm = _clean_dm(member_day, member_month)
+    id_d, id_m = _clean_dm(idol_day, idol_month)
+    clean_idol = (idol_name or '').strip()[:60]
+    if not clean_idol:
+        id_d, id_m = None, None
+
+    if not md and not id_d:
+        delete_birthday(uid)
+        return None
+
+    data = {
+        'tg_id': uid,
+        'username': (username or f'Miembro_{uid}').strip()[:64],
+        'member_day': md,
+        'member_month': mm,
+        'idol_name': clean_idol,
+        'idol_day': id_d,
+        'idol_month': id_m,
+        'updated_at': _now_iso(),
+    }
+    _set_json(f"bday:{uid}", data)
+    return data
+
+
+def delete_birthday(tg_id):
+    KingdomSetting.objects.filter(key=f"bday:{int(tg_id)}").delete()
+
+
+def _days_until_birthday(day, month, today_date):
+    import datetime as _dt
+    year = today_date.year
+    for y in (year, year + 1):
+        try:
+            cand = _dt.date(y, month, day)
+        except ValueError:
+            # 29 de febrero en año no bisiesto -> celebrar el 28 de febrero
+            cand = _dt.date(y, 2, 28)
+        diff = (cand - today_date).days
+        if diff >= 0:
+            return diff
+    return 365
+
+
+def list_upcoming_birthdays():
+    """Devuelve lista unificada de cumpleaños (miembros e idols) ordenada por cercanía."""
+    today = timezone.localtime().date()
+    entries = []
+    for row in KingdomSetting.objects.filter(key__startswith='bday:'):
+        try:
+            rec = json.loads(row.value)
+        except Exception:
+            continue
+        uname = rec.get('username') or f"Miembro_{rec.get('tg_id')}"
+        if rec.get('member_day') and rec.get('member_month'):
+            d, m = int(rec['member_day']), int(rec['member_month'])
+            dl = _days_until_birthday(d, m, today)
+            entries.append({
+                'kind': 'member',
+                'tg_id': rec.get('tg_id'),
+                'label': uname,
+                'sublabel': 'Cumpleaños de Miembro',
+                'day': d,
+                'month': m,
+                'date_text': f"{d:02d} {MONTH_NAMES_ES.get(m, m)}",
+                'days_left': dl,
+                'is_today': dl == 0,
+            })
+        if rec.get('idol_name') and rec.get('idol_day') and rec.get('idol_month'):
+            d, m = int(rec['idol_day']), int(rec['idol_month'])
+            dl = _days_until_birthday(d, m, today)
+            entries.append({
+                'kind': 'idol',
+                'tg_id': rec.get('tg_id'),
+                'label': rec['idol_name'],
+                'sublabel': f"Idol de {uname}",
+                'day': d,
+                'month': m,
+                'date_text': f"{d:02d} {MONTH_NAMES_ES.get(m, m)}",
+                'days_left': dl,
+                'is_today': dl == 0,
+            })
+    entries.sort(key=lambda x: (x['days_left'], x['label'].lower()))
+    return entries
+
+
+def get_todays_birthdays():
+    return [b for b in list_upcoming_birthdays() if b['is_today']]
+
+
+def send_birthday_greeting(group_id, entries, topic_id=None):
+    import html as _html
+    from core.telegram_notify import send_telegram_msg
+    if not group_id or not entries:
+        return False
+    lines = ["🎂 <b>¡FELIZ CUMPLEAÑOS EN CELESTIA!</b> ✨\n"]
+    for b in entries:
+        if b['kind'] == 'idol':
+            lines.append(f"🌟 <b>{_html.escape(b['label'])}</b> <i>({_html.escape(b['sublabel'])})</i> — {b['date_text']}")
+        else:
+            lines.append(f"🎉 <b>{_html.escape(b['label'])}</b> — {b['date_text']}")
+    lines.append("\n🥂 ¡Todo el equipo y la comunidad de <b>Celestia</b> les desea un día increíble!")
+    tid = int(topic_id) if (topic_id and str(topic_id).isdigit()) else None
+    send_telegram_msg(
+        chat_id=group_id,
+        text="\n".join(lines),
+        message_thread_id=tid,
+    )
+    return True
+
+
+def auto_check_and_celebrate_birthdays(group_id):
+    """Se ejecuta pasivamente una vez al día con el tráfico del grupo (sin cron externo)."""
+    from django.core.cache import cache
+    if not group_id:
+        return
+    today_str = timezone.localtime().strftime('%Y-%m-%d')
+    cache_key = f"celestia_bday_done_{today_str}"
+    if cache.get(cache_key):
+        return
+    cfg = get_birthday_config()
+    if not cfg.get('enabled', True):
+        cache.set(cache_key, True, timeout=3600)
+        return
+    if cfg.get('last_auto_date') == today_str:
+        cache.set(cache_key, True, timeout=43200)
+        return
+
+    todays = get_todays_birthdays()
+    cfg['last_auto_date'] = today_str
+    _set_json('celestia_bday_cfg_v1', cfg)
+    cache.set(cache_key, True, timeout=43200)
+
+    if todays:
+        send_birthday_greeting(group_id, todays, topic_id=cfg.get('topic_id'))
+
+
+# ==============================================================================
+# 10. PLANTILLAS DE MENSAJES RÁPIDOS PARA EL STAFF (CON SOPORTE DE TOPICS)
+# ==============================================================================
+
+DEFAULT_QUICK_TEMPLATES = [
+    {
+        'id': 'tpl-reglas',
+        'title': 'Recordatorio de Reglas Celestia',
+        'text': '✦ <b>Recordatorio de Convivencia — Celestia</b>\n\nRecuerda mantener tu foto de perfil pública, nombre legible y avisar con <code>/hiatus</code> si vas a ausentarte varios días. ¡Gracias por mantener el buen ambiente!',
+        'topic_id': '',
+        'include_portal_btn': True,
+    },
+    {
+        'id': 'tpl-dinamica',
+        'title': 'Aviso de Dinámica / Evento',
+        'text': '✨ <b>¡Nueva Dinámica en Celestia!</b> ✨\n\nEstaremos realizando una actividad especial hoy en el grupo. Revisa el topic correspondiente y anímate a participar.',
+        'topic_id': '',
+        'include_portal_btn': False,
+    },
+    {
+        'id': 'tpl-noche',
+        'title': 'Aviso de Pausa Nocturna',
+        'text': '🌙 <b>Pausa Nocturna — Celestia</b>\n\nEl grupo entra en horario de descanso. Retomamos la actividad normal mañana. ¡Buenas noches a tod@s!',
+        'topic_id': '',
+        'include_portal_btn': False,
+    },
+]
+
+
+def list_quick_templates():
+    raw = KingdomSetting.get_val('celestia_templates_v1', '')
+    if not raw:
+        _set_json('celestia_templates_v1', DEFAULT_QUICK_TEMPLATES)
+        return list(DEFAULT_QUICK_TEMPLATES)
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return list(DEFAULT_QUICK_TEMPLATES)
+
+
+def get_quick_template(tpl_id):
+    for t in list_quick_templates():
+        if t.get('id') == tpl_id:
+            return t
+    return None
+
+
+def save_quick_template(title, text, topic_id='', include_portal_btn=False):
+    items = list_quick_templates()
+    clean_tid = str(topic_id or '').strip()
+    new_item = {
+        'id': f"tpl-{uuid.uuid4().hex[:6]}",
+        'title': (title or 'Plantilla rápida').strip()[:80],
+        'text': (text or '').strip()[:1500],
+        'topic_id': clean_tid if clean_tid.isdigit() else '',
+        'include_portal_btn': bool(include_portal_btn),
+        'updated_at': _now_iso(),
+    }
+    items.insert(0, new_item)
+    _set_json('celestia_templates_v1', items[:30])
+    return new_item
+
+
+def delete_quick_template(tpl_id):
+    items = [t for t in list_quick_templates() if t.get('id') != tpl_id]
+    _set_json('celestia_templates_v1', items)
     return True
 
 
