@@ -64,6 +64,8 @@ def admin_required(view_func):
 
 @csrf_exempt
 def main_menu(request):
+    from core import celestia_store as store
+
     tg_id = resolve_secure_tg_id(request)
     interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
 
@@ -73,36 +75,50 @@ def main_menu(request):
             'interview_url': interview_link
         })
 
-    role_obj = UserRole.objects.filter(telegram_id=tg_id).first()
-    if not role_obj:
-        return redirect(f'/choose-role/?tg_id={tg_id}')
-    
+    role_obj, _ = UserRole.objects.get_or_create(
+        telegram_id=tg_id,
+        defaults={'role': 'cliente', 'staff_role': 'none'}
+    )
     role = role_obj.role
     is_admin = (str(tg_id) == ADMIN_TG_ID) or (getattr(role_obj, 'staff_role', 'none') == 'admin') or (role == 'admin')
-    is_mod = (getattr(role_obj, 'staff_role', 'none') == 'moderador') or (role == 'moderador')
-    
-    has_idols_created = IdolProfile.objects.filter(telegram_user_id=tg_id).exists()
-    is_idol = (role == 'idol') or has_idols_created or (str(tg_id) == ADMIN_TG_ID and has_idols_created)
-    
+    is_mod = is_admin or (getattr(role_obj, 'staff_role', 'none') == 'moderador') or (role == 'moderador')
+
     user_profile, _ = UserProfile.objects.get_or_create(telegram_user_id=tg_id)
-
-    pending_antojos_count = CustomRequest.objects.filter(
-        idol__telegram_user_id=tg_id, 
-        status='pending'
-    ).count() if is_idol else 0
-
-    if user_profile.username and not str(user_profile.username).lower().startswith('noble_'):
-        clean_handle = user_profile.username if user_profile.username.startswith('@') else f"@{user_profile.username}"
+    raw_user = request.GET.get('tg_username') or ''
+    if raw_user and str(raw_user).strip() not in ['', 'None', 'undefined', 'null']:
+        clean_handle = str(raw_user).strip()
+        if not clean_handle.startswith('@') and not clean_handle.startswith('Noble_') and not clean_handle.startswith('Miembro_'):
+            clean_handle = f"@{clean_handle}"
+        if user_profile.username != clean_handle:
+            user_profile.username = clean_handle
+            user_profile.save(update_fields=['username'])
         IdolProfile.objects.filter(telegram_user_id=tg_id).update(owner_username=clean_handle)
+
+    wallet, _ = Wallet.objects.get_or_create(telegram_user_id=tg_id)
+    total_idols = IdolProfile.objects.count()
+    my_idols_count = IdolProfile.objects.filter(telegram_user_id=tg_id).count()
+    my_activity = store.get_member_activity(tg_id)
+    guide = store.get_guide_config()
+
+    open_tickets_count = 0
+    pending_joins_count = 0
+    if is_mod:
+        open_tickets_count = sum(1 for t in store.list_tickets() if t.get('status') != 'resolved')
+        pending_joins_count = len(store.list_join_requests(only_pending=True))
 
     return render(request, 'core/menu.html', {
         'tg_id': tg_id,
         'role': role,
-        'is_idol': is_idol,
         'is_admin': is_admin,
         'is_mod': is_mod,
         'user_profile': user_profile,
-        'pending_antojos_count': pending_antojos_count,
+        'wallet_balance': wallet.balance,
+        'total_idols': total_idols,
+        'my_idols_count': my_idols_count,
+        'my_activity': my_activity,
+        'guide': guide,
+        'open_tickets_count': open_tickets_count,
+        'pending_joins_count': pending_joins_count,
     })
 
 
@@ -702,68 +718,407 @@ def admin_panel(request, admin_tg_id):
 
 
 def _process_telegram_update(data):
+    import html as py_html
+    import re
+    from collections import defaultdict
+    from core import celestia_store as store
+    from core.telegram_notify import (
+        delete_telegram_message,
+        restrict_chat_member,
+        ban_chat_member,
+        approve_chat_join_request,
+        decline_chat_join_request,
+        answer_callback_query,
+        edit_message_text,
+    )
+
+    def _is_staff_id(uid):
+        if not uid:
+            return False
+        if str(uid) == ADMIN_TG_ID:
+            return True
+        r = UserRole.objects.filter(telegram_id=uid).first()
+        return bool(r and (r.is_admin or r.is_moderator))
+
+    def _notify_staff_tg(text, inline_keyboard=None, button_text=None, button_url=None):
+        staff_ids = {int(ADMIN_TG_ID)}
+        for r in UserRole.objects.all():
+            if r.is_admin or r.is_moderator:
+                staff_ids.add(int(r.telegram_id))
+        for sid in staff_ids:
+            send_telegram_msg(
+                chat_id=sid,
+                text=text,
+                inline_keyboard=inline_keyboard,
+                button_text=button_text,
+                button_url=button_url.format(tg_id=sid) if (button_url and '{tg_id}' in button_url) else button_url,
+            )
+
     try:
+        # 1. CALLBACK QUERIES (Botones Aprobar/Rechazar solicitudes de ingreso)
+        cb = data.get('callback_query')
+        if cb:
+            cb_id = cb.get('id')
+            cb_from = cb.get('from', {})
+            cb_uid = cb_from.get('id')
+            cb_data = cb.get('data', '')
+            cb_msg = cb.get('message', {})
+            cb_chat_id = cb_msg.get('chat', {}).get('id')
+            cb_msg_id = cb_msg.get('message_id')
+
+            if cb_data.startswith(('join_approve:', 'join_decline:')):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff de Celestia puede usar este botón.")
+                    return
+                parts = cb_data.split(':')
+                if len(parts) == 3 and parts[1].isdigit():
+                    target_uid = int(parts[1])
+                    target_chat = parts[2]
+                    if parts[0] == 'join_approve':
+                        res = approve_chat_join_request(target_chat, target_uid)
+                        store.resolve_join_request(target_uid, 'approved')
+                        label = "✅ Solicitud APROBADA" if res.get('ok') else "⚠️ Marcada aprobada (revisa permisos)"
+                    else:
+                        res = decline_chat_join_request(target_chat, target_uid)
+                        store.resolve_join_request(target_uid, 'declined')
+                        label = "❌ Solicitud RECHAZADA" if res.get('ok') else "⚠️ Marcada rechazada"
+                    answer_callback_query(cb_id, label)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, f"{label} por @{cb_from.get('username') or cb_uid} (ID: <code>{target_uid}</code>)")
+                return
+
+        # 2. SOLICITUDES DE UNIÓN AL GRUPO (chat_join_request)
+        jr = data.get('chat_join_request')
+        if jr:
+            j_chat = jr.get('chat', {})
+            j_chat_id = j_chat.get('id')
+            j_user = jr.get('from', {})
+            j_uid = j_user.get('id')
+            j_uname = j_user.get('username') or ''
+            j_fname = j_user.get('first_name') or f"Usuario_{j_uid}"
+            j_bio = jr.get('bio') or ''
+            j_inv = (jr.get('invite_link') or {}).get('invite_link', '')
+            if j_inv:
+                store.increment_invite_join(j_inv)
+            store.save_join_request(j_uid, j_chat_id, username=j_uname, first_name=j_fname, bio=j_bio, invite_link=j_inv)
+            handle_disp = f"@{j_uname}" if j_uname else j_fname
+            _notify_staff_tg(
+                text=(
+                    f"🚪 <b>Nueva Solicitud de Ingreso a Celestia</b>\n\n"
+                    f"👤 <b>Usuario:</b> {py_html.escape(handle_disp)} (<code>{j_uid}</code>)\n"
+                    + (f"📝 <b>Bio:</b> {py_html.escape(j_bio)}\n" if j_bio else "")
+                    + "\nPuedes aprobar o rechazar directo aquí o desde el Panel Staff:"
+                ),
+                inline_keyboard=[[
+                    {'text': '✅ Aprobar', 'callback_data': f'join_approve:{j_uid}:{j_chat_id}'},
+                    {'text': '❌ Rechazar', 'callback_data': f'join_decline:{j_uid}:{j_chat_id}'},
+                ]],
+            )
+            return
+
+        # 3. MENSAJES (Grupo o Privado)
         msg = data.get('message') or data.get('channel_post') or data.get('edited_message')
         if not msg:
             return
 
-        text = (msg.get('text') or '').strip().lower()
         chat = msg.get('chat', {})
         chat_id = chat.get('id')
+        message_id = msg.get('message_id')
         message_thread_id = msg.get('message_thread_id')
         user = msg.get('from', {})
         user_id = user.get('id')
-        first_name = user.get('first_name', 'Noble')
+        first_name = user.get('first_name', 'Miembro')
         username = user.get('username')
-        
         handle_real = f"@{username}" if username else first_name
 
-        if user_id:
+        try:
+            is_group = int(chat_id) < 0
+        except (ValueError, TypeError):
+            is_group = str(chat_id).startswith('-')
+
+        mod_cfg = store.get_mod_config()
+        guide_cfg = store.get_guide_config()
+
+        # 3a. Altas y bajas en el grupo (bienvenida automática + borrado de mensajes de servicio)
+        new_members = msg.get('new_chat_members') or []
+        if is_group and new_members:
+            if mod_cfg.get('delete_service_msgs') and message_id:
+                delete_telegram_message(chat_id, message_id)
+            for nm in new_members:
+                if nm.get('is_bot'):
+                    continue
+                nm_id = nm.get('id')
+                nm_fname = nm.get('first_name') or 'Miembro'
+                nm_uname = nm.get('username') or ''
+                store.record_membership_event('join')
+                store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
+                if guide_cfg.get('welcome_enabled', True):
+                    raw_welcome = guide_cfg.get('welcome_message') or '¡Bienvenida/o a Celestia, {name}!'
+                    w_text = py_html.escape(raw_welcome).replace('{name}', f"<b>{py_html.escape(nm_fname)}</b>")
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=f"✨ {w_text}",
+                        button_text="📖 Abrir Guía de Celestia",
+                        button_url="https://t.me/KingdomPleasure_bot?start=guia",
+                        message_thread_id=message_thread_id,
+                    )
+            return
+
+        if is_group and msg.get('left_chat_member'):
+            store.record_membership_event('leave')
+            if mod_cfg.get('delete_service_msgs') and message_id:
+                delete_telegram_message(chat_id, message_id)
+            return
+
+        # Sincronizar perfil y registrar actividad real en grupo
+        if user_id and not user.get('is_bot'):
             user_prof, _ = UserProfile.objects.get_or_create(telegram_user_id=user_id)
             if user_prof.username != handle_real:
                 user_prof.username = handle_real
                 user_prof.save(update_fields=['username'])
             IdolProfile.objects.filter(telegram_user_id=user_id).update(owner_username=handle_real)
+            if is_group:
+                store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
+
+        raw_text = (msg.get('text') or msg.get('caption') or '').strip()
+        text = raw_text.lower()
+
+        # 3b. Filtros automáticos en grupo para no-staff (Modo Nocturno y Anti-enlaces)
+        if is_group and user_id and not _is_staff_id(user_id):
+            if store.is_night_mode_active(mod_cfg) and message_id:
+                delete_telegram_message(chat_id, message_id)
+                return
+            if mod_cfg.get('anti_links') and re.search(r'(https?://|t\.me/|www\.)', text):
+                if message_id:
+                    delete_telegram_message(chat_id, message_id)
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"⚠️ {py_html.escape(first_name)}, los enlaces externos están desactivados en <b>Celestia</b>.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+        if not raw_text:
+            return
 
         # ==============================================================
-        # 👑 COMANDO: /ocupadas (Lista de Idols ocupadas agrupadas por grupo)
+        # COMANDOS DE MODERACIÓN STAFF (Respondiendo a un mensaje)
+        # ==============================================================
+        if is_group and text.startswith(('/warn', '/mute', '/unmute', '/ban', '/expediente')):
+            if not _is_staff_id(user_id):
+                return
+            reply_msg = msg.get('reply_to_message')
+            if not reply_msg or not reply_msg.get('from'):
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="ℹ️ Responde al mensaje de un miembro para usar este comando de moderación.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            target = reply_msg['from']
+            t_uid = target.get('id')
+            t_name = f"@{target.get('username')}" if target.get('username') else target.get('first_name', str(t_uid))
+            arg_str = raw_text.split(None, 1)[1].strip() if len(raw_text.split(None, 1)) > 1 else ''
+
+            if text.startswith('/warn'):
+                dossier = store.add_warning(t_uid, arg_str or 'Incumplimiento de normas', handle_real)
+                wc = len(dossier['warnings'])
+                extra = ''
+                if wc >= 3 and mod_cfg.get('auto_mute_at_3_warns'):
+                    mins = int(mod_cfg.get('auto_mute_minutes', 120))
+                    restrict_chat_member(chat_id, t_uid, minutes=mins, can_send=False)
+                    store.record_sanction(t_uid, f"Auto-silencio {mins}m", arg_str, handle_real)
+                    extra = f"\n🔇 Se aplicó silencio automático de <b>{mins} min</b> por llegar a 3 advertencias."
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"⚠️ <b>Advertencia ({wc}/3) — Celestia</b>\n"
+                        f"👤 {py_html.escape(t_name)}\n"
+                        f"📝 {py_html.escape(arg_str or 'Incumplimiento de normas')}{extra}"
+                    ),
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if text.startswith('/mute'):
+                parts = arg_str.split(None, 1)
+                mins = int(parts[0]) if (parts and parts[0].isdigit()) else 60
+                reason = parts[1] if (len(parts) > 1 and parts[0].isdigit()) else arg_str
+                mins = max(5, min(43200, mins))
+                restrict_chat_member(chat_id, t_uid, minutes=mins, can_send=False)
+                store.record_sanction(t_uid, f"Silencio {mins}m", reason, handle_real)
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"🔇 <b>{py_html.escape(t_name)}</b> ha sido silenciado por <b>{mins} min</b>." + (f"\n📝 {py_html.escape(reason)}" if reason else ""),
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if text.startswith('/unmute'):
+                restrict_chat_member(chat_id, t_uid, minutes=0, can_send=True)
+                store.record_sanction(t_uid, "Silencio retirado", arg_str, handle_real)
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"🔊 Permisos de chat restaurados para <b>{py_html.escape(t_name)}</b>.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if text.startswith('/ban'):
+                ban_chat_member(chat_id, t_uid)
+                UserRole.objects.update_or_create(
+                    telegram_id=t_uid,
+                    defaults={'is_banned': True, 'ban_reason': arg_str or 'Expulsado por Staff de Celestia'}
+                )
+                store.record_sanction(t_uid, "Expulsión", arg_str, handle_real)
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"⛔ <b>{py_html.escape(t_name)}</b> ha sido expulsado de <b>Celestia</b>.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if text.startswith('/expediente'):
+                d = store.get_member_dossier(t_uid)
+                act = store.get_member_activity(t_uid)
+                send_telegram_msg(
+                    chat_id=user_id,
+                    text=(
+                        f"📁 <b>Expediente — {py_html.escape(t_name)}</b> (<code>{t_uid}</code>)\n"
+                        f"⚠️ Advertencias: <b>{len(d['warnings'])}/3</b>\n"
+                        f"💬 Mensajes semana/total: <b>{act.get('msg_week', 0)} / {act.get('msg_total', 0)}</b>\n"
+                        f"📝 Notas internas: <b>{len(d['notes'])}</b>"
+                    ),
+                    button_text="🛡️ Abrir Ficha Completa",
+                    button_url=f"https://kingdom-pleasure-app.onrender.com/celestia/staff/?tg_id={user_id}&tab=moderacion&inspect={t_uid}",
+                )
+                return
+
+        # ==============================================================
+        # COMANDO: /libre <nombre> (Consulta instantánea de disponibilidad)
+        # ==============================================================
+        if text.startswith('/libre'):
+            parts = raw_text.split(None, 1)
+            if len(parts) < 2 or not parts[1].strip():
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="ℹ️ Uso: <code>/libre Karina</code> para comprobar si esa Idol está disponible en Celestia.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            query = parts[1].strip()
+            matches = list(IdolProfile.objects.filter(stage_name__icontains=query)[:5])
+            if not matches:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"✅ <b>{py_html.escape(query)}</b> está <b>LIBRE</b> en Celestia. Puedes registrarla desde la Lista de Idols.",
+                    button_text="✨ Registrar en Celestia",
+                    button_url="https://t.me/KingdomPleasure_bot?start=idols" if is_group else f"https://kingdom-pleasure-app.onrender.com/celestia/idols/?tg_id={user_id}",
+                    message_thread_id=message_thread_id,
+                )
+            else:
+                lines = [f"🎀 <b>Resultados en Celestia para «{py_html.escape(query)}»:</b>\n"]
+                for m in matches:
+                    grp = f" ({py_html.escape(m.group)})" if m.group else ""
+                    lines.append(f"  • <b>{py_html.escape(m.stage_name)}</b>{grp} — ocupada por {py_html.escape(m.get_display_owner())}")
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="\n".join(lines),
+                    message_thread_id=message_thread_id,
+                )
+            return
+
+        # ==============================================================
+        # COMANDO: /hiatus <dias> [motivo]
+        # ==============================================================
+        if text.startswith('/hiatus'):
+            parts = raw_text.split(None, 2)
+            days = int(parts[1]) if (len(parts) >= 2 and parts[1].isdigit()) else 7
+            days = max(1, min(30, days))
+            reason = parts[2].strip() if len(parts) >= 3 else 'Registrado desde chat'
+            store.set_member_hiatus(user_id, days, reason)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=f"🌙 <b>Permiso de ausencia activado</b> para {py_html.escape(handle_real)} por <b>{days} días</b>.",
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        # ==============================================================
+        # COMANDO: /reglas o /guia
+        # ==============================================================
+        if text.startswith(('/reglas', '/guia', '/normas')):
+            rules = guide_cfg.get('rules') or []
+            rules_lines = [f"  {idx+1}. {py_html.escape(r)}" for idx, r in enumerate(rules[:8])]
+            msg_txt = (
+                f"📖 <b>Normas Oficiales — Celestia</b>\n\n"
+                + ("\n".join(rules_lines) if rules_lines else "Consulta la guía completa en el Portal.")
+            )
+            btn_url = "https://t.me/KingdomPleasure_bot?start=guia" if is_group else f"https://kingdom-pleasure-app.onrender.com/celestia/portal/?tg_id={user_id}&tab=guia"
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=msg_txt,
+                button_text="📖 Abrir Guía Interactiva",
+                button_url=btn_url,
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        # ==============================================================
+        # COMANDO: /ticket <mensaje> (Solo privado para proteger privacidad)
+        # ==============================================================
+        if text.startswith('/ticket'):
+            if is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="📩 Para enviar un reporte o sugerencia privada al Staff de Celestia, abre el Portal en el botón inferior.",
+                    button_text="📩 Abrir Buzón de Tickets",
+                    button_url="https://t.me/KingdomPleasure_bot?start=tickets",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            parts = raw_text.split(None, 1)
+            if len(parts) < 2 or len(parts[1].strip()) < 5:
+                send_telegram_msg(chat_id=chat_id, text="ℹ️ Uso: <code>/ticket Tu mensaje para el Staff de Celestia</code>")
+                return
+            t = store.create_ticket(user_id, handle_real, 'duda', parts[1].strip(), is_anonymous=False)
+            _notify_staff_tg(
+                text=f"📩 <b>Nuevo Ticket #{t['id']} (vía chat)</b>\n👤 {py_html.escape(handle_real)}\n💬 <i>«{py_html.escape(parts[1].strip())}»</i>",
+                button_text="🛡️ Atender Ticket",
+                button_url="https://kingdom-pleasure-app.onrender.com/celestia/staff/?tg_id={tg_id}&tab=tickets",
+            )
+            send_telegram_msg(chat_id=chat_id, text=f"✅ Ticket <b>#{t['id']}</b> enviado al Staff de Celestia.")
+            return
+
+        # ==============================================================
+        # COMANDO: /ocupadas (Lista de Idols registradas en Celestia)
         # ==============================================================
         is_idols_cmd = (
             text.startswith(('/ocupadas', '/idols_ocupadas', '/idols', '/reparto', '/elenco', '/lista_idols', '/ocupados', '!ocupadas', '.ocupadas'))
             or text in ('ocupadas', 'idols ocupadas', 'lista idols', 'elenco', 'reparto')
         )
         if is_idols_cmd:
-            is_group = False
-            try:
-                is_group = int(chat_id) < 0
-            except (ValueError, TypeError):
-                is_group = str(chat_id).startswith('-')
-
-            if is_group:
-                app_link = "https://t.me/KingdomPleasure_bot?start=idols"
-            else:
-                app_link = f"https://kingdom-pleasure-app.onrender.com/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+            app_link = (
+                "https://t.me/KingdomPleasure_bot?start=idols"
+                if is_group
+                else f"https://kingdom-pleasure-app.onrender.com/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+            )
 
             idols_qs = IdolProfile.objects.all().order_by('group', 'stage_name')
             total_idols = idols_qs.count()
 
             if total_idols == 0:
-                empty_msg = (
-                    "👑 <b>ELENCO REAL — MUSAS OCUPADAS</b> 👑\n\n"
-                    "<i>Actualmente no hay ninguna Musa registrada u ocupada en el Reino.</i>\n\n"
-                    "✨ ¡Sé la primera persona en reclamar a tu Idol favorita!"
-                )
                 send_telegram_msg(
                     chat_id=chat_id,
-                    text=empty_msg,
-                    button_text="🌹 Registrar Mi Idol",
+                    text=(
+                        "✨ <b>CELESTIA — LISTA OFICIAL DE IDOLS</b> ✨\n\n"
+                        "<i>Todavía no hay Idols registradas en Celestia.</i>"
+                    ),
+                    button_text="🎀 Abrir Lista de Idols",
                     button_url=app_link,
                     message_thread_id=message_thread_id
                 )
                 return
-
-            from collections import defaultdict
-            import html as py_html
 
             grouped = defaultdict(list)
             for idol in idols_qs:
@@ -771,17 +1126,12 @@ def _process_telegram_update(data):
                 grp_title = raw_group.upper() if raw_group else "SOLISTAS / INDEPENDIENTES"
                 grouped[grp_title].append(idol)
 
-            # Ordenar grupos alfabéticamente dejando SOLISTAS al final
-            sorted_groups = sorted(
-                grouped.keys(),
-                key=lambda g: ('ZZZ_' if 'SOLISTAS' in g else g)
-            )
+            sorted_groups = sorted(grouped.keys(), key=lambda g: ('ZZZ_' if 'SOLISTAS' in g else g))
 
             chunks = []
             current_chunk = [
-                "👑 <b>ELENCO REAL — MUSAS OCUPADAS</b> 👑\n",
-                "<i>Catálogo oficial de Idols y sus respectivos dueños</i>\n",
-                f"📊 <b>Total Ocupadas:</b> {total_idols} Musas\n",
+                "✨ <b>CELESTIA — IDOLS REGISTRADAS</b> ✨\n",
+                f"📊 <b>Total registradas:</b> {total_idols}\n",
                 "━━━━━━━━━━━━━━━━━━━━\n"
             ]
             current_len = sum(len(s) for s in current_chunk)
@@ -789,32 +1139,21 @@ def _process_telegram_update(data):
             for grp in sorted_groups:
                 idols_in_grp = grouped[grp]
                 grp_icon = "🌟" if "SOLISTAS" in grp else "🎀"
-                grp_header = f"\n{grp_icon} <b>{py_html.escape(grp)}</b> ({len(idols_in_grp)})\n"
-                lines_grp = [grp_header]
+                lines_grp = [f"\n{grp_icon} <b>{py_html.escape(grp)}</b> ({len(idols_in_grp)})\n"]
                 for idol in sorted(idols_in_grp, key=lambda x: x.stage_name.lower()):
                     owner = idol.get_display_owner()
-                    status_dot = "🟢" if idol.status == 'online' else ("🔥" if idol.status == 'antojos' else "🌙")
-                    rp_badge = " 🎭" if idol.is_roleplay_open else ""
-                    lines_grp.append(f"  • {status_dot} <b>{py_html.escape(idol.stage_name)}</b> — {py_html.escape(owner)}{rp_badge}\n")
+                    lines_grp.append(f"  • <b>{py_html.escape(idol.stage_name)}</b> — {py_html.escape(owner)}\n")
 
                 group_text = "".join(lines_grp)
                 if current_len + len(group_text) > 3500:
                     chunks.append("".join(current_chunk))
-                    current_chunk = [
-                        "👑 <b>ELENCO REAL (Continuación)</b>\n",
-                        "━━━━━━━━━━━━━━━━━━━━\n",
-                        group_text
-                    ]
+                    current_chunk = ["✨ <b>CELESTIA — IDOLS (Continuación)</b>\n━━━━━━━━━━━━━━━━━━━━\n", group_text]
                     current_len = sum(len(s) for s in current_chunk)
                 else:
                     current_chunk.append(group_text)
                     current_len += len(group_text)
 
-            footer = (
-                "\n━━━━━━━━━━━━━━━━━━━━\n"
-                "💡 <i>¿Deseas consultar sus perfiles o solicitar sesiones de rol? Pulsa el botón dorado abajo.</i>"
-            )
-            current_chunk.append(footer)
+            current_chunk.append("\n━━━━━━━━━━━━━━━━━━━━\n💡 <i>Usa /libre Nombre para consultar disponibilidad o abre el directorio abajo.</i>")
             chunks.append("".join(current_chunk))
 
             for idx, chunk_text in enumerate(chunks):
@@ -822,58 +1161,64 @@ def _process_telegram_update(data):
                 send_telegram_msg(
                     chat_id=chat_id,
                     text=chunk_text,
-                    button_text="🌹 Abrir Galería en la App" if is_last else None,
+                    button_text="🎀 Abrir Directorio Celestia" if is_last else None,
                     button_url=app_link if is_last else None,
                     message_thread_id=message_thread_id
                 )
             return
 
+        # ==============================================================
+        # COMANDOS: /start, /id, /menu, /app
+        # ==============================================================
         if text.startswith(('/start', '/id', '/menu', '/app', 'entrar')):
-            is_group = int(chat_id) < 0
             interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
 
             if not is_group and str(user_id) != ADMIN_TG_ID and not is_user_in_group(user_id):
-                texto_bloqueo = (
-                    f"⛔ <b>Acceso Restringido al Reino</b>\n\n"
-                    f"Saludos, {first_name}. <b>Kingdom of Pleasure</b> es un círculo nobiliario privado y exclusivo.\n\n"
-                    f"Para obtener tu pasaporte, debes ingresar primero a nuestra <b>Corte de Entrevistas</b> para ser evaluado por la administración."
-                )
                 send_telegram_msg(
                     chat_id=chat_id,
-                    text=texto_bloqueo,
-                    button_text="🏰 Ir al Grupo de Entrevistas",
+                    text=(
+                        f"⛔ <b>Acceso Restringido — Celestia</b>\n\n"
+                        f"Hola, {py_html.escape(first_name)}. Esta Mini App es exclusiva para miembros activos de <b>Celestia</b>."
+                    ),
+                    button_text="🚪 Solicitar Acceso a Celestia",
                     button_url=interview_link
                 )
                 return
 
+            start_arg = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ''
             if is_group:
                 app_link = "https://t.me/KingdomPleasure_bot?start=entrar"
+            elif start_arg == 'idols':
+                app_link = f"https://kingdom-pleasure-app.onrender.com/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+            elif start_arg == 'guia':
+                app_link = f"https://kingdom-pleasure-app.onrender.com/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=guia"
+            elif start_arg == 'tickets':
+                app_link = f"https://kingdom-pleasure-app.onrender.com/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=tickets"
             else:
                 app_link = f"https://kingdom-pleasure-app.onrender.com/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
-            
+
             if text.startswith('/id'):
                 texto = (
-                    f"🆔 <b>Identificación Nobiliaria</b>\n\n"
-                    f"👤 <b>Nombre:</b> {first_name}\n"
-                    f"🏷️ <b>Usuario:</b> {handle_real}\n"
+                    f"🆔 <b>Identificación — Celestia</b>\n\n"
+                    f"👤 <b>Nombre:</b> {py_html.escape(first_name)}\n"
+                    f"🏷️ <b>Usuario:</b> {py_html.escape(handle_real)}\n"
                     f"🔢 <b>Telegram ID:</b> <code>{user_id}</code>\n"
-                    f"🏰 <b>Grupo ID:</b> <code>{chat_id}</code>"
+                    f"💬 <b>Chat ID:</b> <code>{chat_id}</code>"
                 )
-                btn_txt = "🌹 Abrir Mi Reino"
+                btn_txt = "✨ Abrir Celestia"
             else:
                 texto = (
-                    f"👑 <b>¡Saludos, {first_name}!</b>\n\n"
-                    f"Las puertas de <b>Kingdom of Pleasure</b> están abiertas para los miembros de este círculo.\n\n"
-                    f"Pulsa el botón dorado para cruzar el umbral con tu propia cuenta."
+                    f"✨ <b>¡Bienvenida/o a Celestia, {py_html.escape(first_name)}!</b>\n\n"
+                    f"Desde la Mini App puedes consultar las reglas, ver la lista oficial de Idols, gestionar tu permiso de ausencia, abrir cajas de Photocards o entrar al Casino."
                 )
-                btn_txt = "✨ Entrar al Kingdom"
-            
+                btn_txt = "✨ Abrir Portal Celestia"
+
             send_telegram_msg(
-                chat_id=chat_id, 
-                text=texto, 
-                button_text=btn_txt, 
+                chat_id=chat_id,
+                text=texto,
+                button_text=btn_txt,
                 button_url=app_link,
-                message_thread_id=message_thread_id
+                message_thread_id=message_thread_id,
             )
     except Exception as e:
         print(f"⚠️ Error procesando update de webhook: {e}")

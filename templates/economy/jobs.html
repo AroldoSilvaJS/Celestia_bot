@@ -29,13 +29,13 @@
             <div>
                 <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full {% if is_idol %}bg-fuchsia-900/60 text-fuchsia-300 border border-fuchsia-700/50{% else %}bg-amber-900/60 text-amber-300 border border-amber-700/50{% endif %} mb-2">
                     {% if is_idol %}
-                        <i class="fa-solid fa-gem text-fuchsia-400"></i> Eres Musa / Idol 🌹
+                        <i class="fa-solid fa-gem text-fuchsia-400"></i> Perfil Idol ✨
                     {% else %}
-                        <i class="fa-solid fa-crown text-amber-400"></i> Eres Noble / Cliente 🥂
+                        <i class="fa-solid fa-crown text-amber-400"></i> Miembro de Celestia ✦
                     {% endif %}
                 </span>
                 <h1 class="text-2xl font-black tracking-tight text-neutral-50 flex items-center gap-2">
-                    Labores de la Corte <span class="text-xl">🪔</span>
+                    Actividades de Celestia <span class="text-xl">🪔</span>
                 </h1>
                 <p class="text-xs text-neutral-400 mt-1 leading-relaxed">
                     Satisface los deseos clandestinos del palacio. Emprende tareas de placer y prestigio para cosechar oro y gloria.
@@ -83,7 +83,7 @@
                 <input type="hidden" name="tg_id" value="{{ tg_id }}">
                 <input type="hidden" name="job_id" value="{{ active_job.id }}">
                 <button type="submit" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-sm shadow-lg shadow-emerald-950/50 transition-all flex items-center justify-center gap-2 animate-bounce">
-                    <i class="fa-solid fa-gift"></i> ¡Reclamar Placer y Recompensas!
+                    <i class="fa-solid fa-gift"></i> ¡Reclamar Recompensas!
                 </button>
             </form>
             {% else %}
@@ -104,16 +104,16 @@
     <div class="flex border-b border-neutral-800 mb-4 text-xs font-bold">
         <button id="tab-my-role" onclick="switchTab('my_role')" class="py-2.5 px-4 border-b-2 border-rose-500 text-rose-400 flex items-center gap-1.5 transition-colors">
             {% if is_idol %}
-                <i class="fa-solid fa-gem"></i> Labores de Musas (Tus Labores)
+                <i class="fa-solid fa-gem"></i> Actividades Idol (Tus Labores)
             {% else %}
-                <i class="fa-solid fa-crown"></i> Labores de Nobles (Tus Labores)
+                <i class="fa-solid fa-crown"></i> Actividades Generales (Tus Labores)
             {% endif %}
         </button>
         <button id="tab-other-role" onclick="switchTab('other_role')" class="py-2.5 px-4 border-b-2 border-transparent text-neutral-400 hover:text-neutral-200 flex items-center gap-1.5 transition-colors">
             {% if is_idol %}
-                <i class="fa-solid fa-crown"></i> Labores de Nobles
+                <i class="fa-solid fa-crown"></i> Actividades Generales
             {% else %}
-                <i class="fa-solid fa-gem"></i> Labores de Musas
+                <i class="fa-solid fa-gem"></i> Actividades Idol
             {% endif %}
         </button>
     </div>

@@ -3,24 +3,23 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Acceso Restringido | Kingdom of Pleasure</title>
-    
+    <title>Acceso Restringido — Celestia</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
-
     <style>
         body {
-            background: radial-gradient(circle at 50% -20%, #200E38 0%, #08040E 60%, #030106 100%);
+            background: radial-gradient(circle at 50% -18%, #1d1338 0%, #090613 58%, #040208 100%);
             color: #EAE6F0;
             min-height: 100vh;
+            font-family: "Plus Jakarta Sans", system-ui, sans-serif;
         }
         .vip-panel {
-            background: linear-gradient(135deg, rgba(21, 10, 36, 0.95) 0%, rgba(13, 6, 22, 0.98) 100%);
-            border: 1px solid rgba(239, 68, 68, 0.4);
+            background: linear-gradient(145deg, rgba(22, 14, 40, 0.94) 0%, rgba(11, 7, 22, 0.98) 100%);
+            border: 1px solid rgba(244, 63, 94, 0.38);
             border-radius: 24px;
-            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.9), 0 0 25px rgba(239, 68, 68, 0.15);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.9);
         }
         .btn-gold {
             background: linear-gradient(135deg, #ECC440 0%, #D4AF37 50%, #9A7B1C 100%);
@@ -29,41 +28,39 @@
             text-transform: uppercase;
             box-shadow: 0 4px 15px rgba(212, 175, 55, 0.35);
         }
+        .font-serif-celestia {
+            font-family: "Cinzel", serif;
+        }
     </style>
 </head>
-<body class="font-sans antialiased flex flex-col items-center justify-center min-h-screen p-4">
-
-    <!-- Tarjeta Hermética de Bloqueo Imperial (Sin barras ni menú) -->
-    <div class="vip-panel p-7 max-w-sm w-full text-center flex flex-col items-center relative overflow-hidden">
-        
-        <!-- Logo del Reino -->
-        <div class="w-24 h-24 mb-2 flex items-center justify-center">
-            <img src="/media/logo.png" alt="Kingdom of Pleasure" class="w-full h-full object-contain filter drop-shadow">
+<body class="antialiased flex flex-col items-center justify-center min-h-screen p-4">
+    <div class="vip-panel p-7 max-w-sm w-full text-center flex flex-col items-center">
+        <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-950 via-[#1b0f35] to-black border border-yellow-500/45 flex items-center justify-center mb-3 shadow-lg">
+            <span class="font-serif-celestia text-3xl font-black text-yellow-300">✦</span>
         </div>
 
-        <span class="text-5xl my-2 filter drop-shadow-[0_0_15px_rgba(239,68,68,0.6)]">⛔</span>
-        
-        <h1 class="font-serif text-lg font-black text-rose-400 uppercase tracking-widest mt-1">
+        <p class="font-serif-celestia text-xs font-black tracking-[0.22em] text-yellow-300 uppercase">
+            Celestia
+        </p>
+
+        <h1 class="font-serif-celestia text-lg font-black text-rose-300 uppercase tracking-wider mt-3">
             Acceso Restringido
         </h1>
 
         <p class="text-xs text-stone-300 mt-2 leading-relaxed">
-            <strong>Kingdom of Pleasure</strong> es un círculo privado y aristocrático. 
-            Las puertas del Reino están reservadas exclusivamente a los miembros de la Corte Oficial.
+            La Mini App de <strong>Celestia</strong> es exclusiva para miembros activos dentro del grupo oficial de Telegram.
         </p>
 
-        <div class="my-4 p-3 bg-rose-950/40 border border-rose-500/30 rounded-2xl text-[11px] text-rose-200">
-            ¿Deseas pertenecer al Reino? Preséntate en nuestro grupo de admisiones para ser evaluado por la Corona.
+        <div class="my-4 p-3 bg-rose-950/35 border border-rose-500/30 rounded-2xl text-[11px] text-rose-200 leading-relaxed">
+            ¿Quieres unirte a Celestia? Solicita tu ingreso desde el enlace oficial y el Staff revisará tu solicitud.
         </div>
 
-        <!-- Botón Único de Salida hacia Entrevistas -->
-        <a href="{{ interview_url|default:'https://t.me/KingdomOfPleasureOf' }}" target="_blank"
+        <a href="{{ interview_url|default:'https://t.me/' }}" target="_blank" rel="noopener noreferrer"
            class="w-full btn-gold py-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all">
-            <span>🏰</span> Solicitar Entrada en Entrevistas
+            <span>✦</span> Solicitar Ingreso a Celestia
         </a>
 
-        <span class="text-[9.5px] font-mono text-stone-500 mt-4 block">ID: {{ tg_id }} • No Admitido</span>
+        <span class="text-[10px] font-mono text-stone-500 mt-4 block">ID: {{ tg_id }} • Fuera del grupo</span>
     </div>
-
 </body>
 </html>

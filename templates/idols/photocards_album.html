@@ -325,7 +325,7 @@
                 <!-- CARA TRASERA: SELLO NOBILIARIO DE AUTENTICIDAD -->
                 <div class="flip-card-back absolute inset-0 rounded-2xl border-2 border-vip-gold/60 p-3 bg-gradient-to-br from-[#2a0e44] via-[#12041f] to-black flex flex-col items-center justify-between text-center shadow-2xl">
                     <div class="w-full flex items-center justify-between border-b border-vip-gold/30 pb-1">
-                        <span class="text-[8px] font-mono uppercase text-vip-gold">Reino del Placer</span>
+                        <span class="text-[8px] font-mono uppercase text-vip-gold">Celestia</span>
                         <span class="text-xs">⚜️</span>
                     </div>
 
@@ -338,7 +338,7 @@
                     </div>
 
                     <div class="w-full bg-black/50 p-1.5 rounded-lg border border-vip-gold/20 text-[7.5px] font-mono text-stone-300">
-                        Autenticada por la Corte Imperial • Intransferible sin contrato
+                        Autenticada por Celestia • Intransferible sin contrato
                     </div>
                 </div>
 
@@ -396,7 +396,7 @@
                     <select name="target_user" required 
                             class="flex-1 bg-black/80 border border-purple-500/30 rounded-xl px-2 py-1 text-xs text-white focus:outline-none focus:border-purple-400">
                         <option value="">Selecciona destinatario...</option>
-                        <option value="open">📢 Tablón Público (Cualquier Noble)</option>
+                        <option value="open">📢 Tablón Público (Cualquier Miembro)</option>
                         {% for m in members %}
                             <option value="{{ m.telegram_user_id }}">
                                 {{ m.username|default:m.telegram_user_id }} (Nvl {{ m.level }})

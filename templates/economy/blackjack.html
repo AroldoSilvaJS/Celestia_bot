@@ -1,3 +1,4 @@
+
 {% extends 'base.html' %}
 
 {% block content %}
@@ -23,7 +24,7 @@
 
         <div class="flex flex-col items-center z-10">
             <h2 class="font-serif text-lg font-black text-gold-gradient uppercase tracking-widest text-center drop-shadow-md">
-                Blackjack Imperial
+                Blackjack Celestia
             </h2>
             <span class="text-[9px] text-emerald-300/80 font-bold uppercase tracking-widest bg-black/40 px-2.5 py-0.5 rounded-full border border-emerald-500/30 mt-0.5">
                 El Croupier pide carta hasta 17
@@ -34,7 +35,7 @@
         <div class="w-full flex flex-col items-center bg-black/45 p-3 rounded-2xl border border-emerald-500/30 my-3 relative shadow-inner">
             <div class="flex justify-between w-full px-2 text-[11px] font-bold text-emerald-400 mb-2">
                 <span class="flex items-center gap-1">
-                    <span>🤵</span> <span>Croupier Imperial</span>
+                    <span>🤵</span> <span>Croupier Celestia</span>
                 </span>
                 <span id="dealer-score-badge" class="font-mono text-emerald-200 bg-emerald-950/80 border border-emerald-500/40 px-2 py-0.5 rounded-full shadow">
                     {% if not in_game and dealer_score > 0 %}{{ dealer_score }} pts{% else %}? pts{% endif %}
@@ -265,7 +266,7 @@
 
             if (!data.success) {
                 if (window.showVipAlert) {
-                    showVipAlert(data.error, "Regla de la Corte", "⚠️");
+                    showVipAlert(data.error, "Regla de Celestia", "⚠️");
                 } else {
                     alert(data.error);
                 }
@@ -314,7 +315,7 @@
                     try { window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch(e) {}
                     resultBox.innerHTML = `
                     <div class="p-2.5 bg-emerald-950/90 border-2 border-emerald-500 text-emerald-200 text-xs font-bold rounded-xl text-center shadow-[0_0_15px_rgba(16,185,129,0.5)]">
-                        🎉 ¡Victoria Noble! Superaste al Croupier (+${data.ganancia} 🪙).
+                        🎉 ¡Victoria! Superaste al Croupier (+${data.ganancia} 🪙).
                     </div>`;
                 } else if (data.resultado === 'wolf_saved') {
                     playCoins();

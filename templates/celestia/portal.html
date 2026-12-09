@@ -1,0 +1,255 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="flex flex-col gap-4 mt-1 pb-32 max-w-md mx-auto">
+
+    <!-- Encabezado -->
+    <div class="flex items-center justify-between px-1">
+        <div>
+            <p class="text-[11px] text-amber-300/80 font-medium">Comunidad Celestia</p>
+            <h1 class="font-serif text-xl font-bold text-white tracking-wide">Portal del Miembro</h1>
+        </div>
+        {% if is_mod %}
+        <button type="button" onclick="universalNav('/celestia/staff/')"
+                class="min-h-[40px] px-3.5 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow active:scale-95 transition-transform">
+            Panel Staff
+        </button>
+        {% endif %}
+    </div>
+
+    <!-- Selector de pestañas -->
+    <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
+        <button type="button" onclick="switchPortalTab('guia')" id="ptab-btn-guia"
+                class="min-h-[42px] rounded-xl text-xs font-semibold transition-colors {% if active_tab == 'guia' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            Guía y Reglas
+        </button>
+        <button type="button" onclick="switchPortalTab('hiatus')" id="ptab-btn-hiatus"
+                class="min-h-[42px] rounded-xl text-xs font-semibold transition-colors {% if active_tab == 'hiatus' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            Actividad
+        </button>
+        <button type="button" onclick="switchPortalTab('tickets')" id="ptab-btn-tickets"
+                class="min-h-[42px] rounded-xl text-xs font-semibold transition-colors {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            Tickets ({{ my_tickets|length }})
+        </button>
+    </div>
+
+    <!-- PESTAÑA 1: GUÍA Y REGLAS -->
+    <section id="ptab-guia" class="flex flex-col gap-4 {% if active_tab != 'guia' %}hidden{% endif %}">
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10">
+            <h2 class="font-serif text-base font-bold text-amber-200">{{ guide.group_name|default:"Celestia" }}</h2>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">{{ guide.tagline }}</p>
+            <div class="mt-4 pt-3 border-t border-white/10 flex flex-col gap-3">
+                <h3 class="text-xs font-semibold text-slate-400">Primeros pasos en el grupo</h3>
+                {% for step in guide.steps %}
+                <div class="flex items-start gap-3 text-xs text-slate-200 leading-relaxed">
+                    <span class="font-mono text-amber-300 font-bold tabular-nums shrink-0">0{{ forloop.counter }}.</span>
+                    <span>{{ step }}</span>
+                </div>
+                {% empty %}
+                <p class="text-xs text-slate-400">El Staff aún no ha añadido pasos de bienvenida.</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">Normas de Convivencia</h3>
+                <span class="text-[11px] text-slate-400 tabular-nums">{{ guide.rules|length }} reglas</span>
+            </div>
+            <div class="flex flex-col divide-y divide-white/10">
+                {% for rule in guide.rules %}
+                <div class="py-2.5 flex items-start gap-2.5 text-xs text-slate-200 leading-relaxed">
+                    <span class="font-mono text-amber-300/90 font-semibold tabular-nums">{{ forloop.counter }}.</span>
+                    <span>{{ rule }}</span>
+                </div>
+                {% empty %}
+                <p class="text-xs text-slate-400 py-2">No hay reglas configuradas todavía.</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2">
+            <h3 class="text-xs font-semibold text-slate-300">Comandos rápidos en el chat</h3>
+            <div class="grid grid-cols-2 gap-2 text-xs text-slate-300 font-mono">
+                <div class="py-1.5 border-b border-white/5"><span class="text-amber-300">/ocupadas</span> · Lista Idols</div>
+                <div class="py-1.5 border-b border-white/5"><span class="text-amber-300">/libre</span> · Consultar cupo</div>
+                <div class="py-1.5 border-b border-white/5"><span class="text-amber-300">/reglas</span> · Ver normas</div>
+                <div class="py-1.5 border-b border-white/5"><span class="text-amber-300">/hiatus</span> · Pedir ausencia</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- PESTAÑA 2: MI ACTIVIDAD Y PERMISO DE AUSENCIA (HIATUS) -->
+    <section id="ptab-hiatus" class="flex flex-col gap-4 {% if active_tab != 'hiatus' %}hidden{% endif %}">
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-slate-400">Tu cuenta</p>
+                    <h2 class="text-base font-bold text-white">{{ tg_username }}</h2>
+                </div>
+                <div class="text-right">
+                    <p class="text-[11px] text-slate-400">Estado actual</p>
+                    <p class="text-xs font-semibold {% if user_profile.is_shield_active %}text-indigo-300{% else %}text-emerald-300{% endif %}">
+                        {% if user_profile.is_shield_active %}
+                            En Hiatus ({{ user_profile.days_of_shield_remaining }} días restantes)
+                        {% else %}
+                            Miembro Activo
+                        {% endif %}
+                    </p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 pt-3 border-t border-white/10 text-center">
+                <div>
+                    <p class="font-mono text-lg font-bold text-white tabular-nums">{{ my_activity.msg_week|default:0 }}</p>
+                    <p class="text-[11px] text-slate-400">Msgs semana</p>
+                </div>
+                <div class="border-x border-white/10">
+                    <p class="font-mono text-lg font-bold text-white tabular-nums">{{ my_activity.msg_total|default:0 }}</p>
+                    <p class="text-[11px] text-slate-400">Msgs totales</p>
+                </div>
+                <div>
+                    <p class="font-mono text-lg font-bold text-amber-300 tabular-nums">{{ my_idols|length }}/2</p>
+                    <p class="text-[11px] text-slate-400">Mis Idols</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div>
+                <h3 class="text-sm font-semibold text-white">Permiso de Ausencia (Hiatus)</h3>
+                <p class="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                    Si vas a estar ocupada/o por estudios, trabajo o viaje, avisa aquí para proteger tus Idols registradas ante limpiezas de inactividad.
+                </p>
+            </div>
+
+            {% if user_profile.is_shield_active %}
+            <div class="p-3 rounded-xl bg-indigo-950/50 border border-indigo-400/30 flex flex-col gap-2">
+                <p class="text-xs text-indigo-200 font-medium">
+                    Tienes un permiso activo por <strong class="tabular-nums">{{ user_profile.days_of_shield_remaining }} días</strong>.
+                </p>
+                {% if my_activity.hiatus_reason %}
+                <p class="text-xs text-slate-300">Motivo: {{ my_activity.hiatus_reason }}</p>
+                {% endif %}
+                <form method="POST" action="/celestia/portal/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="cancel_hiatus">
+                    <button type="submit" class="w-full min-h-[44px] mt-1 rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-white hover:bg-slate-800">
+                        Finalizar Hiatus (Ya volví)
+                    </button>
+                </form>
+            </div>
+            {% endif %}
+
+            <form method="POST" action="/celestia/portal/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-3">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="action" value="set_hiatus">
+
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Duración del permiso (1 a 30 días)</label>
+                    <input type="number" name="days" min="1" max="30" value="7" required
+                           class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-amber-400">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Motivo breve (visible solo para el Staff)</label>
+                    <input type="text" name="reason" maxlength="140" placeholder="Ej: Semana de exámenes / viaje"
+                           class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+                </div>
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow active:scale-[0.98] transition-transform">
+                    {% if user_profile.is_shield_active %}Extender o actualizar Hiatus{% else %}Activar Permiso de Ausencia{% endif %}
+                </button>
+            </form>
+        </div>
+    </section>
+
+    <!-- PESTAÑA 3: BUZÓN DE TICKETS -->
+    <section id="ptab-tickets" class="flex flex-col gap-4 {% if active_tab != 'tickets' %}hidden{% endif %}">
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div>
+                <h3 class="text-sm font-semibold text-white">Enviar Reporte o Sugerencia</h3>
+                <p class="text-xs text-slate-400 mt-0.5">El mensaje llega directo al Staff de Celestia y te respondemos por el bot.</p>
+            </div>
+
+            <form method="POST" action="/celestia/portal/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-3">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="action" value="create_ticket">
+
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Categoría</label>
+                    <select name="category" class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-amber-400">
+                        <option value="duda">Consulta / Ayuda</option>
+                        <option value="reporte">Reporte de miembro o problema</option>
+                        <option value="sugerencia">Sugerencia para Celestia</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Detalle</label>
+                    <textarea name="message" rows="3" maxlength="600" required placeholder="Describe lo ocurrido o tu propuesta..."
+                              class="w-full rounded-xl bg-slate-950 border border-white/15 p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"></textarea>
+                </div>
+
+                <label class="flex items-center gap-2.5 min-h-[40px] text-xs text-slate-300 cursor-pointer">
+                    <input type="checkbox" name="is_anonymous" value="1" class="w-4 h-4 rounded border-white/20 bg-slate-950 accent-amber-400">
+                    <span>Enviar de forma anónima (ocultar mi @usuario al Staff)</span>
+                </label>
+
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow active:scale-[0.98] transition-transform">
+                    Enviar Ticket al Staff
+                </button>
+            </form>
+        </div>
+
+        <div class="flex flex-col gap-2.5">
+            <h3 class="text-xs font-semibold text-slate-400 px-1">Tus tickets enviados</h3>
+            {% for t in my_tickets %}
+            <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-mono text-slate-400">#{{ t.id }} · {{ t.category|capfirst }}</span>
+                    <span class="font-semibold {% if t.status == 'resolved' %}text-emerald-300{% elif t.status == 'in_progress' %}text-amber-300{% else %}text-indigo-300{% endif %}">
+                        {% if t.status == 'resolved' %}Resuelto{% elif t.status == 'in_progress' %}En seguimiento{% else %}Pendiente{% endif %}
+                    </span>
+                </div>
+                <p class="text-xs text-slate-200 leading-relaxed">{{ t.message }}</p>
+                {% if t.replies %}
+                <div class="pt-2 border-t border-white/10 flex flex-col gap-1.5">
+                    {% for r in t.replies %}
+                    <div class="text-xs text-amber-100/90 bg-slate-950/70 p-2.5 rounded-xl">
+                        <span class="text-[11px] text-amber-300 font-semibold block mb-0.5">Respuesta del Staff</span>
+                        {{ r.text }}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+            {% empty %}
+            <div class="p-6 rounded-2xl bg-[#100d1c] border border-white/10 text-center text-xs text-slate-400">
+                No tienes tickets registrados todavía.
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+</div>
+
+<script>
+function switchPortalTab(tab) {
+    ['guia', 'hiatus', 'tickets'].forEach(t => {
+        const panel = document.getElementById('ptab-' + t);
+        const btn = document.getElementById('ptab-btn-' + t);
+        if (!panel || !btn) return;
+        const active = (t === tab);
+        panel.classList.toggle('hidden', !active);
+        btn.className = active
+            ? 'min-h-[42px] rounded-xl text-xs font-semibold transition-colors bg-amber-400 text-slate-950'
+            : 'min-h-[42px] rounded-xl text-xs font-semibold transition-colors text-slate-400 hover:text-white';
+    });
+}
+</script>
+{% endblock %}

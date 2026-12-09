@@ -10,7 +10,7 @@
 
         <div class="flex justify-between items-start relative z-10">
             <div>
-                <span class="text-[9.5px] uppercase tracking-[0.25em] text-vip-gold font-bold">Bóveda Imperial VIP</span>
+                <span class="text-[9.5px] uppercase tracking-[0.25em] text-vip-gold font-bold">Bóveda Celestia</span>
                 <p class="text-[11px] text-stone-400 font-mono mt-0.5">Titular: <span>{{ wallet.telegram_user_id }}</span></p>
             </div>
             <div class="w-10 h-7 rounded-lg bg-gradient-to-br from-yellow-300 via-amber-500 to-yellow-600 border border-yellow-200/60 shadow flex items-center justify-center text-xs">
@@ -118,28 +118,28 @@
     <div class="flex flex-col gap-2.5">
         <div class="flex justify-between items-center px-1">
             <h3 class="text-xs font-black text-vip-gold uppercase tracking-wider flex items-center gap-1.5">
-                <span>🎲</span> Juegos de Azar Clandestinos
+                <span>🎲</span> Casino de Celestia
             </h3>
             <span class="text-[10px] text-stone-400 font-mono">100% Interactivos</span>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
-            <!-- 1. Ruleta Real -->
+            <!-- 1. Ruleta Celestia -->
             <button type="button" onclick="universalNav('/economy/casino/')" 
                class="vip-panel p-3.5 rounded-2xl border border-vip-gold/30 flex flex-col items-center justify-between text-center hover:border-yellow-400 active:scale-95 transition-all aspect-video">
                 <span class="text-3xl">🎡</span>
                 <div>
-                    <h4 class="font-bold text-white text-xs uppercase tracking-wider">Ruleta Real</h4>
+                    <h4 class="font-bold text-white text-xs uppercase tracking-wider">Ruleta Celestia</h4>
                     <span class="text-[9.5px] text-yellow-400/90 font-mono font-bold">x2.0 / x30</span>
                 </div>
             </button>
 
-            <!-- 2. Minas VIP -->
+            <!-- 2. Minas Celestia -->
             <button type="button" onclick="universalNav('/economy/mines/')" 
                class="vip-panel p-3.5 rounded-2xl border border-yellow-500/50 flex flex-col items-center justify-between text-center hover:border-yellow-400 active:scale-95 transition-all aspect-video shadow-[0_0_15px_rgba(212,175,55,0.2)]">
                 <span class="text-3xl">💣</span>
                 <div>
-                    <h4 class="font-bold text-yellow-300 text-xs uppercase tracking-wider">Minas VIP</h4>
+                    <h4 class="font-bold text-yellow-300 text-xs uppercase tracking-wider">Minas Celestia</h4>
                     <span class="text-[9.5px] text-yellow-400/90 font-mono font-bold">Multiplicador</span>
                 </div>
             </button>
@@ -160,7 +160,7 @@
                 <span class="text-3xl">🃏</span>
                 <div>
                     <h4 class="font-bold text-white text-xs uppercase tracking-wider">Blackjack</h4>
-                    <span class="text-[9.5px] text-yellow-400 font-mono font-bold">21 Real</span>
+                    <span class="text-[9.5px] text-yellow-400 font-mono font-bold">21 Clásico</span>
                 </div>
             </button>
 
@@ -171,7 +171,7 @@
                     <span class="text-3xl animate-bounce">🎟️</span>
                     <div>
                         <div class="flex items-center gap-1.5">
-                            <h4 class="font-bold text-yellow-300 text-xs uppercase tracking-wider">El Raspe de la Corona</h4>
+                            <h4 class="font-bold text-yellow-300 text-xs uppercase tracking-wider">Rasca y Gana Celestia</h4>
                             <span class="bg-yellow-400 text-black text-[8px] font-black uppercase px-1.5 py-0.2 rounded font-mono">¡Nuevo!</span>
                         </div>
                         <span class="text-[9.5px] text-stone-300 font-mono">Raspa con el dedo y gana hasta x20 + Photocards</span>
@@ -182,11 +182,17 @@
         </div>
     </div>
 
-    <!-- 🏛️ BOTÓN DIRECTO AL BAZAR DE LA CORONA -->
-    <button type="button" onclick="universalNav('/economy/bazar/')" 
-            class="w-full btn-gold py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider shadow-[0_0_20px_rgba(212,175,55,0.35)] flex items-center justify-center gap-2 active:scale-95 transition-all">
-        <span>🏛️</span> <span>Ir al Bazar de la Corona (Gastar Oro)</span>
-    </button>
+    <!-- ACCESOS RÁPIDOS DE ECONOMÍA CELESTIA -->
+    <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="universalNav('/economy/jobs/')" 
+                class="vip-panel py-3 px-3 rounded-2xl border border-yellow-500/40 text-xs font-black text-yellow-200 uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all">
+            <span>💼</span> <span>Ganar Monedas</span>
+        </button>
+        <button type="button" onclick="universalNav('/idols/photocards/')" 
+                class="btn-gold py-3 px-3 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all">
+            <span>🎁</span> <span>Abrir Cajas</span>
+        </button>
+    </div>
 
 </div>
 

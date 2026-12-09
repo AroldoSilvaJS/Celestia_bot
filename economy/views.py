@@ -184,7 +184,7 @@ def casino_game(request):
                     xp_gain = 1
                     request.session['roulette_streak'] = roulette_streak + 1
 
-                grant_user_xp(request, tg_id, xp_gain, reason="Ruleta Imperial")
+                grant_user_xp(request, tg_id, xp_gain, reason="Ruleta Celestia")
 
                 if is_ajax:
                     return JsonResponse({
@@ -235,7 +235,7 @@ def claim_bonus(request):
             
             grant_user_xp(request, tg_id, 25, reason="Ruleta de la Fortuna")
             extra_msg = f" (¡+{int((multiplier-1)*100)}% por tu Zorro Kitsune!)" if multiplier > 1.0 else ""
-            relief_msg = " 🛡️ ¡Subsidio Imperial: +25 🪙 extra por auxilio de bancarrota!" if relief_extra > 0 else ""
+            relief_msg = " 🛡️ ¡Subsidio Celestia: +25 🪙 extra por auxilio de bancarrota!" if relief_extra > 0 else ""
             messages.success(request, f"🎡 ¡La Ruleta te ha otorgado +{bonus_amount} 🪙 de oro{extra_msg}{relief_msg} y +25 EXP!")
         else:
             messages.error(request, "Ya has reclamado tu ofrenda de hoy. La Ruleta se reinicia cada día a las 12:00 PM.")
@@ -355,7 +355,7 @@ def slots_game(request):
                     xp_gain = 1
                     request.session['slots_losses'] = slots_losses + 1
 
-                grant_user_xp(request, tg_id, xp_gain, reason="Tragaperras Imperial")
+                grant_user_xp(request, tg_id, xp_gain, reason="Tragaperras Celestia")
 
                 if is_ajax:
                     return JsonResponse({
@@ -497,7 +497,7 @@ def mines_game(request):
                         session_mines['in_game'] = False
                         all_mines = session_mines['mines']
                         request.session['mines_state'] = None
-                        grant_user_xp(request, tg_id, 1, reason="Minas del Reino")
+                        grant_user_xp(request, tg_id, 1, reason="Minas Celestia")
 
                         if is_ajax:
                             return JsonResponse({
@@ -1509,7 +1509,7 @@ def court_jobs_view(request):
     except Exception as e:
         # Fallback a prueba de fallos: la página carga aún si la base de datos tuviera algún problema
         tg_id = get_safe_tg_id(request)
-        messages.warning(request, f"Aviso de la Corte: {str(e)}")
+        messages.warning(request, f"Aviso de Celestia: {str(e)}")
         fallback_role_jobs = [j for j in JOBS_CATALOG if j['role_type'] == 'cliente']
         fallback_other_jobs = [j for j in JOBS_CATALOG if j['role_type'] == 'idol']
         return render(request, 'economy/jobs.html', {
@@ -1635,7 +1635,7 @@ def claim_court_job(request):
 
     # ✨ 2. Acreditación de XP
     try:
-        grant_user_xp(request, tg_id, job.xp_reward, reason=f"Labor de la Corte: {job.title}")
+        grant_user_xp(request, tg_id, job.xp_reward, reason=f"Actividad Celestia: {job.title}")
     except Exception:
         try:
             profile = UserProfile.objects.filter(telegram_user_id=tg_id).first()
@@ -2039,7 +2039,7 @@ SCRATCH_TIERS = {
         'accent': 'from-neutral-800/40 to-neutral-900 border-neutral-500/40'
     },
     'gold': {
-        'name': 'Cartón de Oro Imperial',
+        'name': 'Cartón de Oro Celestia',
         'cost': 150,
         'badge': 'bg-yellow-900/60 text-yellow-300 border-yellow-600/60',
         'max_prize': 2000,
@@ -2053,7 +2053,7 @@ SCRATCH_SYMBOLS = {
     'cherry': {'symbol': '🍒', 'name': 'Cerezas del Placer', 'mult': 3, 'weight': 28},
     'coin': {'symbol': '🪙', 'name': 'Moneda Real', 'mult': 5, 'weight': 18},
     'star': {'symbol': '⭐', 'name': 'Estrella de Venus', 'mult': 8, 'weight': 10},
-    'diamond': {'symbol': '💎', 'name': 'Diamante Imperial', 'mult': 15, 'weight': 5},
+    'diamond': {'symbol': '💎', 'name': 'Diamante Celestia', 'mult': 15, 'weight': 5},
     'crown': {'symbol': '👑', 'name': 'Corona Soberana', 'mult': 35, 'weight': 1},
 }
 

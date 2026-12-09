@@ -1,3 +1,4 @@
+
 {% extends 'base.html' %}
 
 {% block content %}
@@ -19,7 +20,7 @@
     <!-- TÍTULO Y DESCRIPCIÓN -->
     <div class="text-center">
         <h2 class="font-serif text-lg font-black text-gold-gradient uppercase tracking-widest flex items-center justify-center gap-2">
-            <span>🎟️</span> El Raspe de la Corona <span>⚜️</span>
+            <span>🎟️</span> Rasca y Gana Celestia <span>⚜️</span>
         </h2>
         <p class="text-[11px] text-stone-400">Raspa la cera dorada con tu dedo. ¡3 iguales ganan el botín!</p>
     </div>
@@ -152,7 +153,7 @@
 <script>
     const userLevel = {{ profile.level|default:1 }};
     const tierCosts = { 'bronze': 25, 'silver': 60, 'gold': 150 };
-    const tierNames = { 'bronze': 'Cartón de Bronce', 'silver': 'Cartón de Plata', 'gold': 'Cartón Imperial de Oro' };
+    const tierNames = { 'bronze': 'Cartón de Bronce', 'silver': 'Cartón de Plata', 'gold': 'Cartón Celestia de Oro' };
     
     // Seleccionar automáticamente el tier más alto que el usuario puede jugar
     let activeTier = (userLevel >= 5) ? 'gold' : ((userLevel >= 3) ? 'silver' : 'bronze');

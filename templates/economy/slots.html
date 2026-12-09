@@ -19,7 +19,7 @@
     <div class="vip-panel p-5 text-center relative overflow-hidden flex flex-col items-center border border-vip-gold/40 shadow-2xl">
         
         <h2 class="font-serif text-lg font-black text-gold-gradient uppercase tracking-wider">
-            Tragaperras Imperial
+            Tragaperras Celestia
         </h2>
         <p class="text-[11px] text-vip-text/60 mb-2">Alinea las gemas y desata el Jackpot</p>
 
@@ -78,7 +78,7 @@
         <!-- TABLA DE PREMIOS REBALANCEADA -->
         <div class="w-full mt-4 bg-black/50 border border-vip-gold/30 p-3.5 rounded-2xl text-left shadow-inner">
             <h4 class="text-[10px] font-black text-vip-gold uppercase tracking-wider mb-2 flex items-center justify-between border-b border-white/5 pb-1">
-                <span>📜 Tabla de Pagos Imperial</span>
+                <span>📜 Tabla de Pagos</span>
                 <span class="text-[9px] text-yellow-300 font-mono">RTP Equilibrado</span>
             </h4>
             <div class="grid grid-cols-2 gap-2 text-[10px] text-stone-300 font-medium">
@@ -87,7 +87,7 @@
                 <span class="flex items-center justify-between">⭐⭐⭐ Triplete Estrella: <strong class="text-amber-300 font-mono font-bold">x18</strong></span>
                 <span class="flex items-center justify-between">🪙🪙🪙 Monedas de Oro: <strong class="text-yellow-300 font-mono font-bold">x12</strong></span>
                 <span class="flex items-center justify-between">🍇/🍒 Trío de Frutas: <strong class="text-white font-mono font-bold">x7</strong></span>
-                <span class="flex items-center justify-between">👑/💎/⭐ Par Noble: <strong class="text-emerald-300 font-mono font-bold">x2.5</strong></span>
+                <span class="flex items-center justify-between">👑/💎/⭐ Par Estelar: <strong class="text-emerald-300 font-mono font-bold">x2.5</strong></span>
             </div>
             <div class="text-[9px] text-stone-500 font-mono mt-2 text-center pt-1 border-t border-white/5">
                 Cualquier Par Básico (Fruta o Moneda) otorga ganancia neta: <strong class="text-yellow-300 font-bold">x1.5</strong>
@@ -288,7 +288,7 @@
                     playCoins();
                     resultBox.innerHTML = `
                         <div class="p-2.5 bg-emerald-950/80 border border-emerald-500 rounded-xl text-emerald-200 text-xs font-bold w-full">
-                            💎 ¡Par Noble! Ganancia neta (+${data.ganancia} 🪙).
+                            💎 ¡Par Estelar! Ganancia neta (+${data.ganancia} 🪙).
                         </div>`;
                 } else if (data.resultado === 'pair') {
                     resultBox.innerHTML = `
@@ -298,7 +298,7 @@
                 } else if (data.resultado === 'cushion') {
                     resultBox.innerHTML = `
                         <div class="p-2.5 bg-sky-950/80 border border-sky-500/60 rounded-xl text-sky-200 text-xs font-bold w-full">
-                            🛡️ ¡Amortiguación Imperial! Conservas ${data.ganancia} 🪙 de tu apuesta.
+                            🛡️ ¡Reembolso Celestia! Conservas ${data.ganancia} 🪙 de tu apuesta.
                         </div>`;
                 } else {
                     try { window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('error'); } catch(e) {}

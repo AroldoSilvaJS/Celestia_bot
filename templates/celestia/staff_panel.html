@@ -1,0 +1,583 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="flex flex-col gap-4 mt-1 pb-32 max-w-md mx-auto">
+
+    <!-- Encabezado Staff -->
+    <div class="flex items-center justify-between px-1">
+        <div>
+            <p class="text-[11px] text-amber-300/80 font-medium">Administración · Celestia</p>
+            <h1 class="font-serif text-xl font-bold text-white tracking-wide">Centro de Control</h1>
+        </div>
+        <button type="button" onclick="universalNav('/celestia/portal/')"
+                class="min-h-[40px] px-3 rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-slate-200">
+            Portal
+        </button>
+    </div>
+
+    {% if not has_group_id %}
+    <div class="p-3 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 leading-relaxed">
+        Recuerda configurar <strong>TELEGRAM_GROUP_ID</strong> en Render y poner el bot como administrador en Celestia para habilitar sanciones, enlaces y envíos directos al grupo.
+    </div>
+    {% endif %}
+
+    <!-- Navegación Staff -->
+    <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
+        <button type="button" onclick="switchStaffTab('actividad')" id="stab-btn-actividad"
+                class="min-h-[42px] rounded-xl text-[11px] font-semibold {% if active_tab == 'actividad' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            Actividad
+        </button>
+        <button type="button" onclick="switchStaffTab('tickets')" id="stab-btn-tickets"
+                class="min-h-[42px] rounded-xl text-[11px] font-semibold {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            Tickets{% if open_tickets_count > 0 %} ({{ open_tickets_count }}){% endif %}
+        </button>
+        <button type="button" onclick="switchStaffTab('moderacion')" id="stab-btn-moderacion"
+                class="min-h-[42px] rounded-xl text-[11px] font-semibold {% if active_tab == 'moderacion' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            Mod
+        </button>
+        <button type="button" onclick="switchStaffTab('herramientas')" id="stab-btn-herramientas"
+                class="min-h-[42px] rounded-xl text-[11px] font-semibold {% if active_tab == 'herramientas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            Grupo
+        </button>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- TAB 1: ACTIVIDAD, ANALÍTICAS Y SEMÁFORO DE INACTIVOS       -->
+    <!-- ========================================================= -->
+    <section id="stab-actividad" class="flex flex-col gap-4 {% if active_tab != 'actividad' %}hidden{% endif %}">
+
+        <!-- KPIs -->
+        <div class="grid grid-cols-4 gap-2 p-3.5 rounded-2xl bg-[#100d1c] border border-white/10 text-center">
+            <div>
+                <p class="font-mono text-lg font-bold text-white tabular-nums">{{ members|length }}</p>
+                <p class="text-[10px] text-slate-400">Miembros</p>
+            </div>
+            <div>
+                <p class="font-mono text-lg font-bold text-amber-300 tabular-nums">{{ analytics.total_7d }}</p>
+                <p class="text-[10px] text-slate-400">Msgs 7d</p>
+            </div>
+            <div>
+                <p class="font-mono text-lg font-bold text-rose-300 tabular-nums">{{ inactive_count }}</p>
+                <p class="text-[10px] text-slate-400">Inactivos</p>
+            </div>
+            <div>
+                <p class="font-mono text-lg font-bold text-indigo-300 tabular-nums">{{ hiatus_count }}</p>
+                <p class="text-[10px] text-slate-400">Hiatus</p>
+            </div>
+        </div>
+
+        <!-- Gráfica 7 días + Métricas -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between text-xs">
+                <h2 class="font-semibold text-white">Actividad semanal</h2>
+                <span class="text-slate-400">Hora pico: <strong class="text-amber-300 font-mono">{{ analytics.peak_hour }}</strong></span>
+            </div>
+            <div class="grid grid-cols-7 gap-1.5 items-end h-24 pt-2">
+                {% for d in analytics.days_series %}
+                <div class="flex flex-col items-center gap-1 h-full justify-end">
+                    <span class="text-[9px] font-mono text-slate-400 tabular-nums">{{ d.count }}</span>
+                    <div class="w-full rounded-t-md bg-amber-400/80" style="height: {{ d.pct }}%;"></div>
+                    <span class="text-[9px] font-mono text-slate-500">{{ d.label }}</span>
+                </div>
+                {% endfor %}
+            </div>
+            <div class="flex justify-between text-[11px] text-slate-400 pt-2 border-t border-white/10">
+                <span>Ingresos (7d): <strong class="text-emerald-300 tabular-nums">+{{ analytics.joins_7d }}</strong></span>
+                <span>Salidas (7d): <strong class="text-rose-300 tabular-nums">-{{ analytics.leaves_7d }}</strong></span>
+                <span>Idols: <strong class="text-white tabular-nums">{{ total_idols }}</strong></span>
+            </div>
+        </div>
+
+        <!-- Semáforo de Inactividad -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-white">Semáforo de Miembros</h2>
+                <input type="text" id="staffMemberFilter" oninput="filterStaffMembers()" placeholder="Filtrar..."
+                       class="w-32 min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-xs text-white">
+            </div>
+
+            <div class="flex flex-col divide-y divide-white/10 max-h-[420px] overflow-y-auto">
+                {% for m in members %}
+                <div class="staff-member-row py-2.5 flex items-center justify-between gap-2"
+                     data-search="{{ m.username|lower }} {{ m.tg_id }}">
+                    <div class="min-w-0">
+                        <p class="text-xs font-semibold text-white truncate">{{ m.username }}</p>
+                        <p class="text-[11px] text-slate-400">
+                            <span class="font-semibold {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-indigo-300{% else %}text-emerald-300{% endif %}">
+                                {{ m.status_label }}
+                            </span>
+                            · {{ m.msg_week }} msgs/sem
+                            {% if m.idols %}· {{ m.idols|length }} Idol{% endif %}
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        {% if m.status == 'inactive' or m.status == 'warning' %}
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="actividad">
+                            <input type="hidden" name="action" value="ping_inactive">
+                            <input type="hidden" name="target_tg_id" value="{{ m.tg_id }}">
+                            <button type="submit" class="min-h-[34px] px-2.5 rounded-lg bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-200">
+                                Avisar
+                            </button>
+                        </form>
+                        {% endif %}
+                        <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ m.tg_id }}')"
+                                class="min-h-[34px] px-2.5 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200">
+                            Ficha
+                        </button>
+                    </div>
+                </div>
+                {% empty %}
+                <p class="text-xs text-slate-400 py-4 text-center">Sin miembros registrados todavía.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 2: TICKETS Y SOLICITUDES DE INGRESO                    -->
+    <!-- ========================================================= -->
+    <section id="stab-tickets" class="flex flex-col gap-4 {% if active_tab != 'tickets' %}hidden{% endif %}">
+
+        <!-- Solicitudes de Ingreso -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-white">Solicitudes de Ingreso</h2>
+                <span class="text-xs font-mono text-amber-300 tabular-nums">{{ join_requests|length }} pendientes</span>
+            </div>
+            {% for jr in join_requests %}
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-white/10 flex flex-col gap-2">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-semibold text-white">{{ jr.first_name }} {% if jr.username %}(@{{ jr.username }}){% endif %}</span>
+                    <span class="font-mono text-slate-500">{{ jr.tg_id }}</span>
+                </div>
+                {% if jr.bio %}<p class="text-xs text-slate-400">{{ jr.bio }}</p>{% endif %}
+                <div class="grid grid-cols-2 gap-2">
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="tickets">
+                        <input type="hidden" name="action" value="approve_join">
+                        <input type="hidden" name="target_tg_id" value="{{ jr.tg_id }}">
+                        <input type="hidden" name="target_chat_id" value="{{ jr.chat_id }}">
+                        <button type="submit" class="w-full min-h-[40px] rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs">
+                            Aprobar
+                        </button>
+                    </form>
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="tickets">
+                        <input type="hidden" name="action" value="decline_join">
+                        <input type="hidden" name="target_tg_id" value="{{ jr.tg_id }}">
+                        <input type="hidden" name="target_chat_id" value="{{ jr.chat_id }}">
+                        <button type="submit" class="w-full min-h-[40px] rounded-xl bg-rose-950 border border-rose-500/40 text-rose-200 font-bold text-xs">
+                            Rechazar
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-xs text-slate-400">No hay solicitudes de unión pendientes.</p>
+            {% endfor %}
+        </div>
+
+        <!-- Buzón de Tickets -->
+        <div class="flex flex-col gap-3">
+            <h2 class="text-sm font-semibold text-white px-1">Buzón de Tickets ({{ open_tickets_count }} abiertos)</h2>
+            {% for t in tickets %}
+            <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-semibold text-white">
+                        #{{ t.id }} · {% if t.is_anonymous %}Anónimo{% else %}{{ t.username }}{% endif %}
+                    </span>
+                    <span class="text-[11px] font-semibold {% if t.status == 'resolved' %}text-emerald-300{% else %}text-amber-300{% endif %}">
+                        {{ t.category|capfirst }} · {% if t.status == 'resolved' %}Resuelto{% else %}Abierto{% endif %}
+                    </span>
+                </div>
+                <p class="text-xs text-slate-200 bg-slate-950/70 p-3 rounded-xl leading-relaxed">{{ t.message }}</p>
+
+                {% if t.replies %}
+                <div class="flex flex-col gap-1">
+                    {% for r in t.replies %}
+                    <p class="text-[11px] text-amber-200/90 px-1"><strong>{{ r.by }}:</strong> {{ r.text }}</p>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                {% if t.status != 'resolved' %}
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2 pt-1">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="tickets">
+                    <input type="hidden" name="action" value="reply_ticket">
+                    <input type="hidden" name="ticket_id" value="{{ t.id }}">
+                    <textarea name="reply_text" rows="2" required placeholder="Responder al usuario vía bot (como Staff de Celestia)..."
+                              class="w-full rounded-xl bg-slate-950 border border-white/15 p-2.5 text-xs text-white"></textarea>
+                    <div class="grid grid-cols-2 gap-2">
+                        <select name="new_status" class="min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white">
+                            <option value="resolved">Responder y cerrar</option>
+                            <option value="in_progress">Responder y dejar abierto</option>
+                        </select>
+                        <button type="submit" class="min-h-[40px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs">
+                            Enviar Respuesta
+                        </button>
+                    </div>
+                </form>
+                {% endif %}
+            </div>
+            {% empty %}
+            <div class="p-6 rounded-2xl bg-[#100d1c] border border-white/10 text-center text-xs text-slate-400">
+                No hay tickets recibidos todavía.
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 3: EXPEDIENTE DE MIEMBRO Y FILTROS DE MODERACIÓN       -->
+    <!-- ========================================================= -->
+    <section id="stab-moderacion" class="flex flex-col gap-4 {% if active_tab != 'moderacion' %}hidden{% endif %}">
+
+        <!-- Selector de expediente -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <h2 class="text-sm font-semibold text-white">Expediente y Sanciones</h2>
+            <form method="GET" action="/celestia/staff/" class="flex gap-2">
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="tab" value="moderacion">
+                <select name="inspect" class="flex-1 min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                    <option value="">Selecciona un miembro...</option>
+                    {% for m in members %}
+                    <option value="{{ m.tg_id }}" {% if inspected_member and inspected_member.tg_id == m.tg_id %}selected{% endif %}>
+                        {{ m.username }} ({{ m.status_label }})
+                    </option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="min-h-[44px] px-4 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shrink-0">
+                    Abrir
+                </button>
+            </form>
+
+            {% if inspected_member and inspected_dossier %}
+            <div class="pt-3 border-t border-white/10 flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm font-bold text-white">{{ inspected_member.username }}</p>
+                        <p class="text-[11px] text-slate-400 font-mono">ID {{ inspected_member.tg_id }} · {{ inspected_member.status_label }}</p>
+                    </div>
+                    <div class="text-right">
+                        <p class="font-mono text-base font-bold {% if inspected_dossier.warnings|length >= 3 %}text-rose-400{% elif inspected_dossier.warnings|length > 0 %}text-amber-300{% else %}text-emerald-300{% endif %} tabular-nums">
+                            {{ inspected_dossier.warnings|length }}/3
+                        </p>
+                        <p class="text-[10px] text-slate-400">Advertencias</p>
+                    </div>
+                </div>
+
+                {% if inspected_member.idols %}
+                <div class="text-xs text-slate-300">
+                    Idols registradas:
+                    {% for idl in inspected_member.idols %}
+                    <span class="text-amber-200 font-semibold">{{ idl.stage_name }}</span>{% if not forloop.last %}, {% endif %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <!-- Acciones de moderación -->
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="moderacion">
+                    <input type="hidden" name="inspect" value="{{ inspected_member.tg_id }}">
+                    <input type="hidden" name="target_tg_id" value="{{ inspected_member.tg_id }}">
+
+                    <input type="text" name="reason" maxlength="200" placeholder="Motivo o nota interna..."
+                           class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="submit" name="action" value="warn_member"
+                                class="min-h-[42px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs">
+                            Advertir (+1)
+                        </button>
+                        <button type="submit" name="action" value="add_note"
+                                class="min-h-[42px] rounded-xl bg-slate-800 text-white font-semibold text-xs border border-white/15">
+                            Guardar Nota
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <input type="hidden" name="minutes" value="60">
+                        <button type="submit" name="action" value="mute_member"
+                                class="min-h-[40px] rounded-xl bg-indigo-950 border border-indigo-400/40 text-indigo-200 font-semibold text-[11px]">
+                            Silenciar 1h
+                        </button>
+                        <button type="submit" name="action" value="unmute_member"
+                                class="min-h-[40px] rounded-xl bg-emerald-950 border border-emerald-500/40 text-emerald-200 font-semibold text-[11px]">
+                            Quitar Mute
+                        </button>
+                        <button type="submit" name="action" value="ban_member"
+                                class="min-h-[40px] rounded-xl bg-rose-950 border border-rose-500/40 text-rose-200 font-semibold text-[11px]">
+                            Expulsar
+                        </button>
+                    </div>
+                    {% if inspected_dossier.warnings %}
+                    <button type="submit" name="action" value="clear_warns"
+                            class="min-h-[36px] text-xs text-slate-400 hover:text-white underline">
+                        Limpiar advertencias
+                    </button>
+                    {% endif %}
+                </form>
+
+                <!-- Historial de advertencias y notas -->
+                {% if inspected_dossier.warnings %}
+                <div class="pt-2 border-t border-white/10 flex flex-col gap-1.5">
+                    <p class="text-[11px] font-semibold text-amber-300">Historial de advertencias</p>
+                    {% for w in inspected_dossier.warnings %}
+                    <p class="text-xs text-slate-300">· {{ w.reason }} <span class="text-slate-500">({{ w.by }})</span></p>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                {% if inspected_dossier.notes %}
+                <div class="pt-2 border-t border-white/10 flex flex-col gap-1.5">
+                    <p class="text-[11px] font-semibold text-slate-400">Notas internas del Staff</p>
+                    {% for n in inspected_dossier.notes %}
+                    <p class="text-xs text-slate-300">· {{ n.text }} <span class="text-slate-500">({{ n.by }})</span></p>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Filtros Automáticos y Modo Nocturno -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-white">Filtros Automáticos</h2>
+                {% if night_mode_now %}
+                <span class="text-[11px] font-semibold text-indigo-300">Modo Nocturno activo ahora</span>
+                {% endif %}
+            </div>
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-3">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="moderacion">
+                <input type="hidden" name="action" value="save_mod_config">
+
+                <label class="flex items-center justify-between min-h-[40px] text-xs text-slate-200 cursor-pointer">
+                    <span>Borrar avisos de "se unió / salió"</span>
+                    <input type="checkbox" name="delete_service_msgs" value="1" {% if mod_config.delete_service_msgs %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                </label>
+                <label class="flex items-center justify-between min-h-[40px] text-xs text-slate-200 cursor-pointer">
+                    <span>Anti-enlaces (borra links de no-admins)</span>
+                    <input type="checkbox" name="anti_links" value="1" {% if mod_config.anti_links %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                </label>
+                <label class="flex items-center justify-between min-h-[40px] text-xs text-slate-200 cursor-pointer">
+                    <span>Auto-silencio al llegar a 3 advertencias</span>
+                    <input type="checkbox" name="auto_mute_at_3_warns" value="1" {% if mod_config.auto_mute_at_3_warns %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                </label>
+                <label class="flex items-center justify-between min-h-[40px] text-xs text-slate-200 cursor-pointer">
+                    <span>Modo Nocturno (bloquea mensajes de no-admins)</span>
+                    <input type="checkbox" name="night_mode_enabled" value="1" {% if mod_config.night_mode_enabled %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                </label>
+
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">Inicio nocturno (0-23h)</label>
+                        <input type="number" name="night_start_hour" min="0" max="23" value="{{ mod_config.night_start_hour }}"
+                               class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">Fin nocturno (0-23h)</label>
+                        <input type="number" name="night_end_hour" min="0" max="23" value="{{ mod_config.night_end_hour }}"
+                               class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">Aviso inactividad (días)</label>
+                        <input type="number" name="inactive_warn_days" min="1" max="30" value="{{ mod_config.inactive_warn_days }}"
+                               class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">Crítico inactivo (días)</label>
+                        <input type="number" name="inactive_critical_days" min="2" max="60" value="{{ mod_config.inactive_critical_days }}"
+                               class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    </div>
+                </div>
+                <input type="hidden" name="auto_mute_minutes" value="{{ mod_config.auto_mute_minutes|default:120 }}">
+
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs">
+                    Guardar Filtros
+                </button>
+            </form>
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 4: GUÍA, ENLACES DE INVITACIÓN Y ANUNCIOS              -->
+    <!-- ========================================================= -->
+    <section id="stab-herramientas" class="flex flex-col gap-4 {% if active_tab != 'herramientas' %}hidden{% endif %}">
+
+        <!-- Editor de Bienvenida y Reglas -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <h2 class="text-sm font-semibold text-white">Bienvenida y Reglas de Celestia</h2>
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-3">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="save_guide">
+
+                <label class="flex items-center justify-between min-h-[40px] text-xs text-slate-200 cursor-pointer">
+                    <span>Enviar bienvenida automática al entrar alguien</span>
+                    <input type="checkbox" name="welcome_enabled" value="1" {% if guide_config.welcome_enabled %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                </label>
+
+                <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">Subtítulo del grupo</label>
+                    <input type="text" name="tagline" value="{{ guide_config.tagline }}"
+                           class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                </div>
+                <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">Mensaje de bienvenida (usa {name} para el nombre)</label>
+                    <textarea name="welcome_message" rows="2" class="w-full rounded-xl bg-slate-950 border border-white/15 p-2.5 text-xs text-white">{{ guide_config.welcome_message }}</textarea>
+                </div>
+                <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">Pasos para nuevos (uno por línea)</label>
+                    <textarea name="steps_text" rows="3" class="w-full rounded-xl bg-slate-950 border border-white/15 p-2.5 text-xs text-white">{{ guide_steps_text }}</textarea>
+                </div>
+                <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">Reglas oficiales (una por línea)</label>
+                    <textarea name="rules_text" rows="4" class="w-full rounded-xl bg-slate-950 border border-white/15 p-2.5 text-xs text-white">{{ guide_rules_text }}</textarea>
+                </div>
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs">
+                    Guardar Guía y Reglas
+                </button>
+            </form>
+        </div>
+
+        <!-- Rastreador de Enlaces de Invitación -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <div>
+                <h2 class="text-sm font-semibold text-white">Enlaces de Invitación (Campañas)</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Crea un enlace por cada canal donde promociones Celestia para medir cuál trae gente.</p>
+            </div>
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2.5">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="create_invite">
+
+                <input type="text" name="label" maxlength="50" required placeholder="Nombre de campaña (ej: Canal Alianzas Kpop)"
+                       class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                <label class="flex items-center gap-2 text-xs text-slate-300">
+                    <input type="checkbox" name="creates_join_request" value="1" checked class="w-4 h-4 accent-amber-400">
+                    <span>Requiere aprobación del Staff</span>
+                </label>
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-slate-800 border border-amber-400/40 text-amber-200 font-bold text-xs">
+                    Generar Enlace en Telegram
+                </button>
+            </form>
+
+            {% if invites %}
+            <div class="flex flex-col divide-y divide-white/10 pt-1">
+                {% for inv in invites %}
+                <div class="py-2.5 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-xs font-semibold text-white truncate">{{ inv.label }}</p>
+                        <p class="text-[11px] font-mono text-amber-300 truncate">{{ inv.url }}</p>
+                        <p class="text-[11px] text-slate-400 tabular-nums">{{ inv.joins }} ingresos registrados</p>
+                    </div>
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="herramientas">
+                        <input type="hidden" name="action" value="delete_invite">
+                        <input type="hidden" name="invite_id" value="{{ inv.id }}">
+                        <button type="submit" class="min-h-[34px] px-2.5 rounded-lg text-[11px] text-rose-300 hover:text-rose-200">Quitar</button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Publicador de Anuncios al Grupo -->
+        <div class="p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-3">
+            <h2 class="text-sm font-semibold text-white">Publicar Anuncio en Celestia</h2>
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2.5">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="send_announcement">
+
+                <input type="text" name="title" maxlength="80" placeholder="Título del anuncio"
+                       class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                <textarea name="body" rows="3" required placeholder="Escribe el comunicado para el grupo..."
+                          class="w-full rounded-xl bg-slate-950 border border-white/15 p-2.5 text-xs text-white"></textarea>
+                <input type="url" name="image_url" placeholder="URL de imagen opcional (https://...)"
+                       class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                <label class="flex items-center gap-2 text-xs text-slate-300">
+                    <input type="checkbox" name="also_banner" value="1" class="w-4 h-4 accent-amber-400">
+                    <span>Fijar también como aviso superior dentro de la Mini App</span>
+                </label>
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs">
+                    Enviar Anuncio al Grupo
+                </button>
+            </form>
+            {% if broadcast_active %}
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="clear_banner">
+                <button type="submit" class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-white/15 text-xs text-slate-300">
+                    Retirar aviso fijado de la Mini App
+                </button>
+            </form>
+            {% endif %}
+        </div>
+
+        {% if is_admin %}
+        <button type="button" onclick="universalNav('/admin-panel/')"
+                class="w-full min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-slate-300">
+            Abrir Ajustes Avanzados (Economía y Roles)
+        </button>
+        {% endif %}
+    </section>
+
+</div>
+
+<script>
+function switchStaffTab(tab) {
+    ['actividad', 'tickets', 'moderacion', 'herramientas'].forEach(t => {
+        const panel = document.getElementById('stab-' + t);
+        const btn = document.getElementById('stab-btn-' + t);
+        if (!panel || !btn) return;
+        const active = (t === tab);
+        panel.classList.toggle('hidden', !active);
+        btn.className = active
+            ? 'min-h-[42px] rounded-xl text-[11px] font-semibold bg-amber-400 text-slate-950'
+            : 'min-h-[42px] rounded-xl text-[11px] font-semibold text-slate-400 hover:text-white';
+    });
+}
+
+function filterStaffMembers() {
+    const q = (document.getElementById('staffMemberFilter')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('.staff-member-row').forEach(row => {
+        const hay = row.getAttribute('data-search') || '';
+        row.classList.toggle('hidden', !!q && !hay.includes(q));
+    });
+}
+</script>
+{% endblock %}

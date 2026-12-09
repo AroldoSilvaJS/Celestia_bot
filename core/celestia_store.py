@@ -1,0 +1,615 @@
+# core/celestia_store.py
+"""
+Capa de persistencia estructurada para el sistema de gestión de Celestia.
+Usa KingdomSetting con claves prefijadas por entidad para evitar colisiones
+y operar sin requerir migraciones adicionales en producción.
+"""
+import json
+import uuid
+from datetime import datetime, timedelta
+from django.utils import timezone
+from core.models import KingdomSetting, UserProfile, UserRole
+
+
+DEFAULT_GUIDE = {
+    'group_name': 'Celestia',
+    'tagline': 'Comunidad Oficial K-Pop & Rol en Telegram',
+    'welcome_enabled': True,
+    'welcome_message': (
+        '¡Bienvenida/o a Celestia, {name}! Consulta la guía rápida y las normas '
+        'desde el botón inferior para empezar en el grupo.'
+    ),
+    'steps': [
+        'Lee las normas básicas de convivencia y respeto del grupo.',
+        'Revisa la Lista Oficial de Idols (/ocupadas) para ver qué personajes están disponibles.',
+        'Si vas a ausentarte varios días, registra un Permiso de Ausencia (Hiatus) para conservar tu cupo.',
+    ],
+    'rules': [
+        'Respeto ante todo: cero acoso, doxxing o discusiones personales en el chat principal.',
+        'Cero spam, enlaces externos o promoción de otros grupos sin permiso del Staff.',
+        'Mantén actividad semanal en el grupo o activa un permiso de Hiatus si estarás ausente.',
+        'Máximo 2 Idols registradas por miembro; los cupos inactivos pueden ser liberados por el Staff.',
+        'Usa el Buzón de Tickets ante cualquier problema, queja o sugerencia.',
+    ],
+}
+
+DEFAULT_MOD_CONFIG = {
+    'anti_links': False,
+    'delete_service_msgs': True,
+    'night_mode_enabled': False,
+    'night_start_hour': 2,
+    'night_end_hour': 8,
+    'auto_mute_at_3_warns': True,
+    'auto_mute_minutes': 120,
+    'inactive_warn_days': 4,
+    'inactive_critical_days': 8,
+}
+
+
+def _get_json(key, default):
+    raw = KingdomSetting.get_val(key, '')
+    if not raw:
+        return json.loads(json.dumps(default))
+    try:
+        data = json.loads(raw)
+        if isinstance(default, dict) and isinstance(data, dict):
+            merged = json.loads(json.dumps(default))
+            merged.update(data)
+            return merged
+        return data
+    except Exception:
+        return json.loads(json.dumps(default))
+
+
+def _set_json(key, data):
+    KingdomSetting.set_val(key, json.dumps(data, ensure_ascii=False))
+
+
+def _now_iso():
+    return timezone.now().isoformat()
+
+
+def _parse_iso(val):
+    if not val:
+        return None
+    try:
+        dt = datetime.fromisoformat(val)
+        if timezone.is_naive(dt):
+            dt = timezone.make_aware(dt, timezone.get_current_timezone())
+        return dt
+    except Exception:
+        return None
+
+
+# ==============================================================================
+# 1. GUÍA, BIENVENIDA Y REGLAS DE CELESTIA
+# ==============================================================================
+
+def get_guide_config():
+    return _get_json('celestia_guide_v1', DEFAULT_GUIDE)
+
+
+def save_guide_config(data):
+    cfg = get_guide_config()
+    cfg.update(data)
+    _set_json('celestia_guide_v1', cfg)
+    return cfg
+
+
+# ==============================================================================
+# 2. CONFIGURACIÓN DE MODERACIÓN Y FILTROS
+# ==============================================================================
+
+def get_mod_config():
+    return _get_json('celestia_mod_v1', DEFAULT_MOD_CONFIG)
+
+
+def save_mod_config(data):
+    cfg = get_mod_config()
+    cfg.update(data)
+    _set_json('celestia_mod_v1', cfg)
+    return cfg
+
+
+def is_night_mode_active(cfg=None):
+    cfg = cfg or get_mod_config()
+    if not cfg.get('night_mode_enabled'):
+        return False
+    now_hour = timezone.localtime(timezone.now()).hour
+    start_h = int(cfg.get('night_start_hour', 2)) % 24
+    end_h = int(cfg.get('night_end_hour', 8)) % 24
+    if start_h == end_h:
+        return False
+    if start_h < end_h:
+        return start_h <= now_hour < end_h
+    return now_hour >= start_h or now_hour < end_h
+
+
+# ==============================================================================
+# 3. ACTIVIDAD DE MIEMBROS, SEMÁFORO DE INACTIVIDAD Y ESTADÍSTICAS
+# ==============================================================================
+
+def _current_week_key():
+    now = timezone.localtime(timezone.now())
+    iso = now.isocalendar()
+    return f"{iso[0]}-W{iso[1]:02d}"
+
+
+def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
+    if not tg_id:
+        return
+    tg_id = int(tg_id)
+    now = timezone.localtime(timezone.now())
+    week_key = _current_week_key()
+    key = f"activity:{tg_id}"
+    rec = _get_json(key, {
+        'tg_id': tg_id,
+        'username': '',
+        'first_name': '',
+        'msg_total': 0,
+        'msg_week': 0,
+        'week_key': week_key,
+        'last_seen': _now_iso(),
+        'hiatus_reason': '',
+    })
+    if username:
+        rec['username'] = username if username.startswith('@') else f"@{username}"
+    if first_name:
+        rec['first_name'] = first_name[:60]
+    if rec.get('week_key') != week_key:
+        rec['week_key'] = week_key
+        rec['msg_week'] = 0
+    if is_group_msg:
+        rec['msg_total'] = int(rec.get('msg_total', 0)) + 1
+        rec['msg_week'] = int(rec.get('msg_week', 0)) + 1
+    rec['last_seen'] = now.isoformat()
+    _set_json(key, rec)
+
+    if is_group_msg:
+        _increment_analytics(now)
+
+
+def _increment_analytics(now_dt):
+    day_key = now_dt.strftime('%Y-%m-%d')
+    hour_key = f"{now_dt.hour:02d}"
+    stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
+    days = stats.get('days', {})
+    days[day_key] = int(days.get(day_key, 0)) + 1
+    # Conservar últimos 30 días
+    if len(days) > 30:
+        for old_k in sorted(days.keys())[:-30]:
+            days.pop(old_k, None)
+    stats['days'] = days
+
+    hours = stats.get('hours', {})
+    hours[hour_key] = int(hours.get(hour_key, 0)) + 1
+    stats['hours'] = hours
+    _set_json('celestia_stats_v1', stats)
+
+
+def record_membership_event(event_type='join'):
+    now_dt = timezone.localtime(timezone.now())
+    day_key = now_dt.strftime('%Y-%m-%d')
+    stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
+    bucket_name = 'joins' if event_type == 'join' else 'leaves'
+    bucket = stats.get(bucket_name, {})
+    bucket[day_key] = int(bucket.get(day_key, 0)) + 1
+    if len(bucket) > 30:
+        for old_k in sorted(bucket.keys())[:-30]:
+            bucket.pop(old_k, None)
+    stats[bucket_name] = bucket
+    _set_json('celestia_stats_v1', stats)
+
+
+def set_member_hiatus(tg_id, days, reason=''):
+    tg_id = int(tg_id)
+    profile, _ = UserProfile.objects.get_or_create(telegram_user_id=tg_id)
+    if days <= 0:
+        profile.inactivity_shield_until = None
+        profile.save(update_fields=['inactivity_shield_until'])
+        key = f"activity:{tg_id}"
+        rec = _get_json(key, {'tg_id': tg_id})
+        rec['hiatus_reason'] = ''
+        _set_json(key, rec)
+        return None
+    until_dt = timezone.now() + timedelta(days=min(30, int(days)))
+    profile.inactivity_shield_until = until_dt
+    profile.save(update_fields=['inactivity_shield_until'])
+    key = f"activity:{tg_id}"
+    rec = _get_json(key, {
+        'tg_id': tg_id,
+        'username': profile.username or f"Miembro_{tg_id}",
+        'first_name': '',
+        'msg_total': 0,
+        'msg_week': 0,
+        'week_key': _current_week_key(),
+        'last_seen': _now_iso(),
+    })
+    rec['hiatus_reason'] = (reason or 'Ausencia registrada')[:140]
+    _set_json(key, rec)
+    return until_dt
+
+
+def get_member_activity(tg_id):
+    rec = _get_json(f"activity:{int(tg_id)}", {
+        'tg_id': int(tg_id),
+        'username': '',
+        'first_name': '',
+        'msg_total': 0,
+        'msg_week': 0,
+        'week_key': _current_week_key(),
+        'last_seen': None,
+        'hiatus_reason': '',
+    })
+    if rec.get('week_key') != _current_week_key():
+        rec['msg_week'] = 0
+    return rec
+
+
+def get_all_member_activities(idols_by_tg=None):
+    cfg = get_mod_config()
+    warn_days = int(cfg.get('inactive_warn_days', 4))
+    crit_days = int(cfg.get('inactive_critical_days', 8))
+    now = timezone.now()
+    week_key = _current_week_key()
+
+    profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.all()}
+    roles_map = {r.telegram_id: r for r in UserRole.objects.all()}
+
+    activity_map = {}
+    for row in KingdomSetting.objects.filter(key__startswith='activity:'):
+        try:
+            rec = json.loads(row.value)
+            uid = int(rec.get('tg_id'))
+            activity_map[uid] = rec
+        except Exception:
+            continue
+
+    all_ids = set(activity_map.keys()) | set(profiles_map.keys()) | set(roles_map.keys())
+    if idols_by_tg:
+        all_ids |= set(idols_by_tg.keys())
+
+    members = []
+    for uid in all_ids:
+        rec = activity_map.get(uid, {})
+        prof = profiles_map.get(uid)
+        role = roles_map.get(uid)
+
+        last_dt = _parse_iso(rec.get('last_seen'))
+        if not last_dt and role and role.created_at:
+            last_dt = role.created_at
+        days_inactive = max(0, (now - last_dt).days) if last_dt else 999
+
+        is_hiatus = bool(prof and prof.is_shield_active)
+        hiatus_days = prof.days_of_shield_remaining if is_hiatus else 0
+        hiatus_reason = rec.get('hiatus_reason', '') if is_hiatus else ''
+
+        if is_hiatus:
+            status = 'hiatus'
+            status_label = f'Hiatus ({hiatus_days}d)'
+        elif days_inactive <= warn_days:
+            status = 'active'
+            status_label = 'Activo'
+        elif days_inactive < crit_days:
+            status = 'warning'
+            status_label = f'{days_inactive}d inactivo'
+        else:
+            status = 'inactive'
+            status_label = f'{days_inactive}d inactivo' if days_inactive < 999 else 'Sin actividad'
+
+        msg_week = int(rec.get('msg_week', 0)) if rec.get('week_key') == week_key else 0
+        username = rec.get('username') or (prof.username if prof and prof.username else f"Miembro_{uid}")
+        if not username.startswith('@') and not username.startswith('Miembro_') and not username.startswith('Noble_'):
+            username = f"@{username}"
+
+        members.append({
+            'tg_id': uid,
+            'username': username,
+            'first_name': rec.get('first_name', ''),
+            'msg_total': int(rec.get('msg_total', 0)),
+            'msg_week': msg_week,
+            'days_inactive': days_inactive,
+            'last_seen': last_dt,
+            'status': status,
+            'status_label': status_label,
+            'is_hiatus': is_hiatus,
+            'hiatus_days': hiatus_days,
+            'hiatus_reason': hiatus_reason,
+            'is_banned': bool(role and role.is_banned),
+            'staff_role': getattr(role, 'staff_role', 'none') if role else 'none',
+            'idols': (idols_by_tg or {}).get(uid, []),
+        })
+
+    order_weight = {'inactive': 0, 'warning': 1, 'hiatus': 2, 'active': 3}
+    members.sort(key=lambda m: (order_weight.get(m['status'], 4), -m['days_inactive'], -m['msg_week']))
+    return members
+
+
+def get_group_analytics():
+    stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
+    now = timezone.localtime(timezone.now())
+    days_series = []
+    max_day = 1
+    joins_7d = 0
+    leaves_7d = 0
+    total_7d = 0
+    for i in range(6, -1, -1):
+        d = now - timedelta(days=i)
+        dk = d.strftime('%Y-%m-%d')
+        cnt = int(stats.get('days', {}).get(dk, 0))
+        joins_7d += int(stats.get('joins', {}).get(dk, 0))
+        leaves_7d += int(stats.get('leaves', {}).get(dk, 0))
+        total_7d += cnt
+        if cnt > max_day:
+            max_day = cnt
+        days_series.append({
+            'label': d.strftime('%d/%m'),
+            'count': cnt,
+        })
+    for item in days_series:
+        item['pct'] = max(6, int((item['count'] / max_day) * 100)) if item['count'] > 0 else 4
+
+    hours = stats.get('hours', {})
+    peak_hour = max(hours.items(), key=lambda x: x[1])[0] + ':00' if hours else 'Sin datos'
+    return {
+        'days_series': days_series,
+        'total_7d': total_7d,
+        'joins_7d': joins_7d,
+        'leaves_7d': leaves_7d,
+        'peak_hour': peak_hour,
+    }
+
+
+# ==============================================================================
+# 4. BUZÓN DE TICKETS (REPORTES, QUEJAS Y SUGERENCIAS)
+# ==============================================================================
+
+def create_ticket(tg_id, username, category, message, is_anonymous=False):
+    tid = uuid.uuid4().hex[:8]
+    data = {
+        'id': tid,
+        'tg_id': int(tg_id),
+        'username': username or f"Miembro_{tg_id}",
+        'category': category if category in ['reporte', 'sugerencia', 'duda', 'hiatus'] else 'duda',
+        'message': message.strip()[:600],
+        'is_anonymous': bool(is_anonymous),
+        'status': 'open',
+        'replies': [],
+        'created_at': _now_iso(),
+    }
+    _set_json(f"ticket:{tid}", data)
+    return data
+
+
+def get_ticket(tid):
+    raw = KingdomSetting.get_val(f"ticket:{tid}", '')
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        return None
+
+
+def list_tickets(only_tg_id=None):
+    items = []
+    for row in KingdomSetting.objects.filter(key__startswith='ticket:'):
+        try:
+            t = json.loads(row.value)
+            if only_tg_id is not None and int(t.get('tg_id', 0)) != int(only_tg_id):
+                continue
+            items.append(t)
+        except Exception:
+            continue
+    status_order = {'open': 0, 'in_progress': 1, 'resolved': 2}
+    items.sort(key=lambda x: (status_order.get(x.get('status', 'open'), 3), x.get('created_at', '')), reverse=False)
+    # Within same status, newest first
+    open_list = sorted([x for x in items if x.get('status') != 'resolved'], key=lambda x: x.get('created_at', ''), reverse=True)
+    closed_list = sorted([x for x in items if x.get('status') == 'resolved'], key=lambda x: x.get('created_at', ''), reverse=True)
+    return open_list + closed_list
+
+
+def reply_ticket(tid, staff_name, reply_text, new_status='in_progress'):
+    t = get_ticket(tid)
+    if not t:
+        return None
+    t.setdefault('replies', []).append({
+        'by': staff_name,
+        'text': reply_text.strip()[:500],
+        'at': _now_iso(),
+    })
+    if new_status in ['open', 'in_progress', 'resolved']:
+        t['status'] = new_status
+    _set_json(f"ticket:{tid}", t)
+    return t
+
+
+def update_ticket_status(tid, new_status):
+    t = get_ticket(tid)
+    if not t or new_status not in ['open', 'in_progress', 'resolved']:
+        return None
+    t['status'] = new_status
+    _set_json(f"ticket:{tid}", t)
+    return t
+
+
+# ==============================================================================
+# 5. EXPEDIENTE DE MIEMBROS (ADVERTENCIAS, NOTAS Y SANCIONES)
+# ==============================================================================
+
+def get_member_dossier(tg_id):
+    return _get_json(f"dossier:{int(tg_id)}", {
+        'tg_id': int(tg_id),
+        'warnings': [],
+        'notes': [],
+        'sanctions': [],
+    })
+
+
+def add_warning(tg_id, reason, staff_label):
+    d = get_member_dossier(tg_id)
+    d['warnings'].append({
+        'id': uuid.uuid4().hex[:6],
+        'reason': (reason or 'Incumplimiento de normas')[:200],
+        'by': staff_label,
+        'at': _now_iso(),
+    })
+    _set_json(f"dossier:{int(tg_id)}", d)
+    return d
+
+
+def clear_warnings(tg_id):
+    d = get_member_dossier(tg_id)
+    d['warnings'] = []
+    _set_json(f"dossier:{int(tg_id)}", d)
+    return d
+
+
+def add_staff_note(tg_id, text, staff_label):
+    d = get_member_dossier(tg_id)
+    d['notes'].insert(0, {
+        'text': text.strip()[:250],
+        'by': staff_label,
+        'at': _now_iso(),
+    })
+    d['notes'] = d['notes'][:25]
+    _set_json(f"dossier:{int(tg_id)}", d)
+    return d
+
+
+def record_sanction(tg_id, action, reason, staff_label):
+    d = get_member_dossier(tg_id)
+    d['sanctions'].insert(0, {
+        'action': action,
+        'reason': (reason or '')[:200],
+        'by': staff_label,
+        'at': _now_iso(),
+    })
+    d['sanctions'] = d['sanctions'][:30]
+    _set_json(f"dossier:{int(tg_id)}", d)
+    return d
+
+
+# ==============================================================================
+# 6. SOLICITUDES DE INGRESO (JOIN REQUESTS)
+# ==============================================================================
+
+def save_join_request(tg_id, chat_id, username='', first_name='', bio='', invite_link=''):
+    data = {
+        'tg_id': int(tg_id),
+        'chat_id': int(chat_id),
+        'username': username or '',
+        'first_name': first_name or f"Usuario_{tg_id}",
+        'bio': (bio or '')[:200],
+        'invite_link': invite_link or '',
+        'status': 'pending',
+        'created_at': _now_iso(),
+    }
+    _set_json(f"joinreq:{int(tg_id)}", data)
+    return data
+
+
+def list_join_requests(only_pending=True):
+    items = []
+    for row in KingdomSetting.objects.filter(key__startswith='joinreq:'):
+        try:
+            jr = json.loads(row.value)
+            if only_pending and jr.get('status') != 'pending':
+                continue
+            items.append(jr)
+        except Exception:
+            continue
+    items.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+    return items
+
+
+def resolve_join_request(tg_id, new_status):
+    key = f"joinreq:{int(tg_id)}"
+    raw = KingdomSetting.get_val(key, '')
+    if not raw:
+        return None
+    try:
+        jr = json.loads(raw)
+        jr['status'] = new_status
+        jr['resolved_at'] = _now_iso()
+        _set_json(key, jr)
+        return jr
+    except Exception:
+        return None
+
+
+# ==============================================================================
+# 7. RASTREO DE ENLACES DE INVITACIÓN Y ANUNCIOS
+# ==============================================================================
+
+def save_invite_record(label, invite_url, creates_join_request=True):
+    iid = uuid.uuid4().hex[:8]
+    data = {
+        'id': iid,
+        'label': label.strip()[:50],
+        'url': invite_url,
+        'creates_join_request': bool(creates_join_request),
+        'joins': 0,
+        'created_at': _now_iso(),
+    }
+    _set_json(f"invite:{iid}", data)
+    return data
+
+
+def list_invites():
+    items = []
+    for row in KingdomSetting.objects.filter(key__startswith='invite:'):
+        try:
+            items.append(json.loads(row.value))
+        except Exception:
+            continue
+    items.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+    return items
+
+
+def increment_invite_join(invite_url):
+    if not invite_url:
+        return
+    for row in KingdomSetting.objects.filter(key__startswith='invite:'):
+        try:
+            inv = json.loads(row.value)
+            if inv.get('url') == invite_url:
+                inv['joins'] = int(inv.get('joins', 0)) + 1
+                _set_json(row.key, inv)
+                return
+        except Exception:
+            continue
+
+
+def delete_invite_record(iid):
+    KingdomSetting.objects.filter(key=f"invite:{iid}").delete()
+
+
+def save_announcement_record(title, text, image_url='', sent_now=True, scheduled_for=''):
+    aid = uuid.uuid4().hex[:8]
+    data = {
+        'id': aid,
+        'title': title.strip()[:80],
+        'text': text.strip()[:1200],
+        'image_url': image_url.strip()[:300],
+        'status': 'sent' if sent_now else 'scheduled',
+        'scheduled_for': scheduled_for,
+        'created_at': _now_iso(),
+    }
+    _set_json(f"ann:{aid}", data)
+    return data
+
+
+def list_announcements():
+    items = []
+    for row in KingdomSetting.objects.filter(key__startswith='ann:'):
+        try:
+            items.append(json.loads(row.value))
+        except Exception:
+            continue
+    items.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+    return items[:20]
+
+
+def delete_announcement_record(aid):
+    KingdomSetting.objects.filter(key=f"ann:{aid}").delete()

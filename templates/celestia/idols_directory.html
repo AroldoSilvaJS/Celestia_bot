@@ -1,0 +1,164 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="flex flex-col gap-4 mt-1 pb-32 max-w-md mx-auto">
+
+    <!-- Encabezado -->
+    <div class="flex items-center justify-between px-1">
+        <div>
+            <p class="text-[11px] text-amber-300/80 font-medium">Registro Oficial · Celestia</p>
+            <h1 class="font-serif text-xl font-bold text-white tracking-wide">Lista de Idols</h1>
+        </div>
+        <div class="text-right">
+            <p class="font-mono text-lg font-bold text-amber-300 tabular-nums leading-none">{{ total_idols }}</p>
+            <p class="text-[11px] text-slate-400">Registradas</p>
+        </div>
+    </div>
+
+    <!-- Buscador instantáneo y verificador de cupo -->
+    <div class="p-3.5 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2.5">
+        <input type="text" id="idolSearchInput" oninput="filterIdolDirectory()"
+               placeholder="Buscar Idol, grupo K-Pop o @usuario..."
+               class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+        <div id="availabilityHint" class="hidden text-xs text-emerald-300 px-1"></div>
+
+        {% if can_register_more %}
+        <button type="button" onclick="toggleRegisterForm()"
+                class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs active:scale-[0.98] transition-transform">
+            + Registrar nueva Idol ({{ my_idols|length }}/2)
+        </button>
+        {% else %}
+        <p class="text-xs text-slate-400 px-1">Ya tienes 2 Idols registradas. Libera una si deseas cambiar de personaje.</p>
+        {% endif %}
+    </div>
+
+    <!-- Formulario de registro rápido -->
+    <div id="registerIdolDrawer" class="hidden p-4 rounded-2xl bg-[#120e20] border border-amber-400/40 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-white">Registrar Idol en Celestia</h2>
+            <button type="button" onclick="toggleRegisterForm()" class="min-w-[36px] min-h-[36px] text-slate-400 hover:text-white text-sm">✕</button>
+        </div>
+        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" class="flex flex-col gap-3">
+            {% csrf_token %}
+            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+            <input type="hidden" name="action" value="register_idol">
+
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Nombre artístico de la Idol *</label>
+                <input type="text" name="stage_name" maxlength="60" required placeholder="Ej: Karina, Wonyoung, Momo..."
+                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-amber-400">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Grupo K-Pop (dejar vacío si es solista)</label>
+                <input type="text" name="group" maxlength="60" placeholder="Ej: aespa, IVE, TWICE, BLACKPINK..."
+                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-amber-400">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Foto de referencia (opcional)</label>
+                <input type="file" name="photo" accept="image/*"
+                       class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:text-xs">
+            </div>
+            <button type="submit" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow">
+                Confirmar Registro
+            </button>
+        </form>
+    </div>
+
+    <!-- Directorio agrupado -->
+    <div id="idolGroupsContainer" class="flex flex-col gap-3.5">
+        {% for grp in grouped_list %}
+        <div class="idol-group-block p-4 rounded-2xl bg-[#100d1c] border border-white/10 flex flex-col gap-2" data-group="{{ grp.name|lower }}">
+            <div class="flex items-center justify-between pb-2 border-b border-white/10">
+                <h2 class="text-xs font-bold text-amber-200 tracking-wide">{{ grp.name }}</h2>
+                <span class="text-[11px] font-mono text-slate-400 tabular-nums">{{ grp.items|length }}</span>
+            </div>
+
+            <div class="flex flex-col divide-y divide-white/5">
+                {% for item in grp.items %}
+                <div class="idol-row py-2.5 flex items-center justify-between gap-3"
+                     data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }}">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-10 h-10 rounded-xl bg-slate-900 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center text-xs font-bold text-amber-300">
+                            {% if item.photo_url %}
+                                <img src="{{ item.photo_url }}" alt="{{ item.stage_name }}" class="w-full h-full object-cover object-top">
+                            {% else %}
+                                {{ item.stage_name|slice:":2"|upper }}
+                            {% endif %}
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold text-white truncate">{{ item.stage_name }}</p>
+                            <p class="text-[11px] text-slate-400 truncate">
+                                {{ item.owner }} ·
+                                <span class="{% if item.activity_status == 'inactive' %}text-rose-300{% elif item.activity_status == 'warning' %}text-amber-300{% elif item.activity_status == 'hiatus' %}text-indigo-300{% else %}text-emerald-300{% endif %}">
+                                    {{ item.activity_label }}
+                                </span>
+                            </p>
+                        </div>
+                    </div>
+
+                    {% if item.can_release %}
+                    <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="shrink-0">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="action" value="release_idol">
+                        <input type="hidden" name="idol_id" value="{{ item.id }}">
+                        <button type="submit"
+                                class="min-h-[36px] px-2.5 rounded-lg bg-rose-950/60 border border-rose-500/30 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/70">
+                            Liberar
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% empty %}
+        <div class="p-8 rounded-2xl bg-[#100d1c] border border-white/10 text-center flex flex-col gap-2">
+            <p class="text-sm font-semibold text-white">Aún no hay Idols registradas en Celestia</p>
+            <p class="text-xs text-slate-400">Usa el botón superior para registrar el primer personaje del grupo.</p>
+        </div>
+        {% endfor %}
+    </div>
+
+</div>
+
+<script>
+function toggleRegisterForm() {
+    const d = document.getElementById('registerIdolDrawer');
+    if (d) d.classList.toggle('hidden');
+}
+
+function filterIdolDirectory() {
+    const q = (document.getElementById('idolSearchInput')?.value || '').trim().toLowerCase();
+    const groups = document.querySelectorAll('.idol-group-block');
+    let visibleCount = 0;
+
+    groups.forEach(grp => {
+        const rows = grp.querySelectorAll('.idol-row');
+        let groupVisible = 0;
+        rows.forEach(row => {
+            const hay = row.getAttribute('data-search') || '';
+            const match = !q || hay.includes(q);
+            row.classList.toggle('hidden', !match);
+            if (match) {
+                groupVisible++;
+                visibleCount++;
+            }
+        });
+        grp.classList.toggle('hidden', groupVisible === 0);
+    });
+
+    const hint = document.getElementById('availabilityHint');
+    if (hint) {
+        if (q.length >= 2 && visibleCount === 0) {
+            hint.textContent = `«${q}» aparece disponible (no figura en la lista actual).`;
+            hint.classList.remove('hidden');
+        } else {
+            hint.classList.add('hidden');
+        }
+    }
+}
+</script>
+{% endblock %}

@@ -1,3 +1,4 @@
+
 {% extends 'base.html' %}
 
 {% block content %}
@@ -123,7 +124,7 @@
             <!-- BOTÓN DE GIRO -->
             <button type="button" id="roulette-spin-btn" onclick="startRouletteSpin()" 
                     class="btn-gold py-4 rounded-2xl text-xs font-black uppercase tracking-wider shadow-[0_0_20px_rgba(212,175,55,0.4)] mt-1 flex items-center justify-center gap-2 active:scale-95 transition-all">
-                <span>🎡</span> Girar Ruleta Imperial
+                <span>🎡</span> Girar Ruleta Celestia
             </button>
         </div>
 
@@ -308,7 +309,7 @@
                 isSpinning = false;
                 btn.disabled = false;
                 btn.classList.remove('opacity-50');
-                btn.innerHTML = '<span>🎡</span> Girar Ruleta Imperial';
+                btn.innerHTML = '<span>🎡</span> Girar Ruleta Celestia';
                 resultBox.innerHTML = `<span class="text-xs text-rose-400 font-bold">❌ ${data.error}</span>`;
                 return;
             }
@@ -341,7 +342,7 @@
                 isSpinning = false;
                 btn.disabled = false;
                 btn.classList.remove('opacity-50');
-                btn.innerHTML = '<span>🎡</span> Girar Ruleta Imperial';
+                btn.innerHTML = '<span>🎡</span> Girar Ruleta Celestia';
 
                 centerNum.innerText = winningNum;
                 if (data.color_ganador === 'red') {
@@ -378,7 +379,7 @@
             isSpinning = false;
             btn.disabled = false;
             btn.classList.remove('opacity-50');
-            btn.innerHTML = '<span>🎡</span> Girar Ruleta Imperial';
+            btn.innerHTML = '<span>🎡</span> Girar Ruleta Celestia';
             resultBox.innerHTML = '<span class="text-xs text-rose-400 font-bold">⚠️ Error de conexión al girar</span>';
         }
     }

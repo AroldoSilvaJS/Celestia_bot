@@ -474,6 +474,131 @@ class KingdomMasterTestSuite(TestCase):
         self.assertEqual(Wallet.objects.count(), 2)
         self.assertEqual(UserProfile.objects.count(), 1)
 
+    # --- BLOQUE CELESTIA: SUITE DE GESTIÓN DEL GRUPO ---
+    def test_celestia_group_management_suite(self):
+        import json
+        from unittest.mock import patch
+        from core import celestia_store as store
 
+        # 1. Portal del miembro: GET + activar hiatus + crear ticket
+        with patch('core.views.is_user_in_group', return_value=True), \
+             patch('core.celestia_views.is_user_in_group', return_value=True), \
+             patch('core.celestia_views.send_telegram_msg', return_value={'ok': True}):
+            res_home = self.client.get(f"/?tg_id={self.user_id}")
+            self.assertEqual(res_home.status_code, 200)
+            self.assertContains(res_home, "Celestia")
 
+            res_portal = self.client.get(f"/celestia/portal/?tg_id={self.user_id}")
+            self.assertEqual(res_portal.status_code, 200)
+
+            res_hiatus = self.client.post(f"/celestia/portal/?tg_id={self.user_id}", {
+                'tg_id': self.user_id,
+                'action': 'set_hiatus',
+                'days': '7',
+                'reason': 'Exámenes finales'
+            })
+            self.assertEqual(res_hiatus.status_code, 302)
+            act = store.get_member_activity(self.user_id)
+            self.assertTrue(act.get('in_hiatus'))
+
+            res_ticket = self.client.post(f"/celestia/portal/?tg_id={self.user_id}", {
+                'tg_id': self.user_id,
+                'action': 'create_ticket',
+                'category': 'sugerencia',
+                'message': 'Hacer dinámica nocturna los viernes',
+                'is_anonymous': '1'
+            })
+            self.assertEqual(res_ticket.status_code, 302)
+            tickets = store.list_tickets()
+            self.assertEqual(len(tickets), 1)
+            self.assertTrue(tickets[0]['is_anonymous'])
+            ticket_id = tickets[0]['id']
+
+            # 2. Lista de Idols: registrar, bloquear duplicado y liberar
+            res_dir = self.client.get(f"/celestia/idols/?tg_id={self.user_id}")
+            self.assertEqual(res_dir.status_code, 200)
+
+            self.client.post(f"/celestia/idols/?tg_id={self.user_id}", {
+                'tg_id': self.user_id,
+                'action': 'register_idol',
+                'stage_name': 'Karina',
+                'group': 'aespa'
+            })
+            self.assertEqual(IdolProfile.objects.filter(stage_name__iexact='Karina').count(), 1)
+
+            # Duplicado por otro usuario bloqueado
+            self.client.post(f"/celestia/idols/?tg_id={self.other_user_id}", {
+                'tg_id': self.other_user_id,
+                'action': 'register_idol',
+                'stage_name': 'karina',
+                'group': 'aespa'
+            })
+            self.assertEqual(IdolProfile.objects.filter(stage_name__iexact='Karina').count(), 1)
+
+            idol_obj = IdolProfile.objects.get(stage_name__iexact='Karina')
+            self.client.post(f"/celestia/idols/?tg_id={self.user_id}", {
+                'tg_id': self.user_id,
+                'action': 'release_idol',
+                'idol_id': str(idol_obj.id)
+            })
+            self.assertEqual(IdolProfile.objects.filter(stage_name__iexact='Karina').count(), 0)
+
+            # 3. Panel Staff: responder ticket, advertencias, notas y configuración
+            res_staff_denied = self.client.get(f"/celestia/staff/?tg_id={self.user_id}")
+            self.assertEqual(res_staff_denied.status_code, 302)
+
+            res_staff = self.client.get(f"/celestia/staff/?tg_id={self.admin_id}")
+            self.assertEqual(res_staff.status_code, 200)
+
+            self.client.post(f"/celestia/staff/?tg_id={self.admin_id}", {
+                'tg_id': self.admin_id,
+                'action': 'reply_ticket',
+                'ticket_id': ticket_id,
+                'reply_text': 'Excelente idea, lo anunciaremos hoy.',
+                'new_status': 'resolved'
+            })
+            updated_ticket = [t for t in store.list_tickets() if t['id'] == ticket_id][0]
+            self.assertEqual(updated_ticket['status'], 'resolved')
+            self.assertIn('Excelente idea', updated_ticket['staff_reply'])
+
+            self.client.post(f"/celestia/staff/?tg_id={self.admin_id}", {
+                'tg_id': self.admin_id,
+                'action': 'warn_member',
+                'target_tg_id': str(self.other_user_id),
+                'reason': 'Spam de enlaces'
+            })
+            dossier = store.get_dossier(self.other_user_id)
+            self.assertEqual(len(dossier.get('warnings', [])), 1)
+
+            self.client.post(f"/celestia/staff/?tg_id={self.admin_id}", {
+                'tg_id': self.admin_id,
+                'action': 'save_mod_config',
+                'anti_links': '1',
+                'delete_service_msgs': '1',
+                'night_mode_enabled': '1',
+                'night_start_hour': '2',
+                'night_end_hour': '8',
+                'auto_mute_at_3_warns': '1',
+                'auto_mute_minutes': '120',
+                'inactive_warn_days': '4',
+                'inactive_critical_days': '8'
+            })
+            mod_cfg = store.get_mod_config()
+            self.assertTrue(mod_cfg['anti_links'])
+            self.assertTrue(mod_cfg['night_mode_enabled'])
+
+            # 4. Webhook Celestia: comandos /libre, /hiatus, /reglas
+            with patch('core.views.send_telegram_msg', return_value={'ok': True}) as mock_send:
+                payload = {
+                    'update_id': 9001,
+                    'message': {
+                        'message_id': 55,
+                        'chat': {'id': -100123456, 'type': 'supergroup'},
+                        'from': {'id': self.user_id, 'username': 'alex_celestia', 'first_name': 'Alex'},
+                        'text': '/libre Wonyoung'
+                    }
+                }
+                res_wh = self.client.post('/telegram/webhook/', data=json.dumps(payload), content_type='application/json')
+                self.assertEqual(res_wh.status_code, 200)
+                self.assertTrue(mock_send.called)
 
