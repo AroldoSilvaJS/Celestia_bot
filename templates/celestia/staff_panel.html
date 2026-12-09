@@ -750,6 +750,26 @@
         </div>
 
         {% if is_admin %}
+        <!-- 🔗 Conectar Webhook y Comandos del Bot (1 clic) -->
+        <div class="p-4 rounded-2xl bg-[#091529] border border-sky-400/35 flex flex-col gap-2.5">
+            <div>
+                <h2 class="text-sm font-semibold text-sky-200">🔗 Conexión del Bot (Webhook y Comandos)</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5">
+                    Activa el webhook para que <code>/start</code>, <code>/perfil</code>, <code>/idols</code> y los demás comandos respondan al instante en el chat y en el grupo.
+                </p>
+            </div>
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="sync_bot_webhook">
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 text-xs font-bold active:scale-[0.98] transition-all">
+                    ⚡ Activar Webhook y Menú de Comandos (/)
+                </button>
+            </form>
+        </div>
+
         <button type="button" onclick="universalNav('/admin-panel/')"
                 class="w-full min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-slate-300">
             Abrir Ajustes Avanzados (Censo, Roles y Borrar Usuarios)

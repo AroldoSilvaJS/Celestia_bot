@@ -90,7 +90,9 @@ def _do_send_telegram_msg(
 
         payload['reply_markup'] = {'inline_keyboard': [[btn_dict]]}
 
-    res = tg_api_call('sendMessage', payload, timeout=5)
+    res = tg_api_call('sendMessage', payload, timeout=8)
+    if not res.get('ok'):
+        print(f"⚠️ Telegram sendMessage falló (chat={chat_id}): {res}")
     return bool(res.get('ok'))
 
 
@@ -214,3 +216,45 @@ def send_telegram_photo(chat_id, photo_url, caption='', button_text=None, button
     if button_text and button_url:
         payload['reply_markup'] = {'inline_keyboard': [[{'text': button_text, 'url': button_url}]]}
     return tg_api_call('sendPhoto', payload)
+
+
+def setup_bot_webhook_and_commands(base_url):
+    """Registra el webhook en Telegram y configura la lista oficial de comandos (/)."""
+    clean_base = (base_url or '').strip().rstrip('/')
+    if not clean_base.startswith('https://'):
+        clean_base = clean_base.replace('http://', 'https://', 1)
+    webhook_url = f"{clean_base}/telegram-webhook/"
+
+    me = tg_api_call('getMe', {}, timeout=8)
+    if not me.get('ok'):
+        return {'ok': False, 'error': f"Token inválido o sin conexión (getMe): {me.get('error', 'desconocido')}"}
+
+    bot_user = (me.get('result') or {}).get('username') or ''
+    wh = tg_api_call('setWebhook', {
+        'url': webhook_url,
+        'allowed_updates': ['message', 'edited_message', 'channel_post', 'callback_query', 'chat_join_request'],
+    }, timeout=10)
+
+    commands = [
+        {'command': 'start', 'description': 'Abrir Portal Celestia'},
+        {'command': 'perfil', 'description': 'Ver perfil, posts y radar musical'},
+        {'command': 'idols', 'description': 'Ver lista oficial de Idols'},
+        {'command': 'libre', 'description': 'Comprobar si una Idol está libre'},
+        {'command': 'hiatus', 'description': 'Activar permiso de ausencia'},
+        {'command': 'cumples', 'description': 'Ver próximos cumpleaños'},
+        {'command': 'reglas', 'description': 'Ver normas de Celestia'},
+        {'command': 'ticket', 'description': 'Enviar consulta privada al Staff'},
+        {'command': 'id', 'description': 'Ver tu ID y diagnóstico del chat'},
+    ]
+    cmd_res = tg_api_call('setMyCommands', {'commands': commands}, timeout=8)
+    info = tg_api_call('getWebhookInfo', {}, timeout=8)
+
+    return {
+        'ok': bool(wh.get('ok')),
+        'bot_username': bot_user,
+        'webhook_url': webhook_url,
+        'webhook_result': wh,
+        'commands_ok': bool(cmd_res.get('ok')),
+        'info': info.get('result') if info.get('ok') else {},
+        'error': '' if wh.get('ok') else str(wh.get('error') or 'No se pudo configurar el webhook'),
+    }

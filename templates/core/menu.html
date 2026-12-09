@@ -37,7 +37,7 @@
             </div>
             <div class="bg-black/35 rounded-xl p-2.5 border border-white/5">
                 <p class="text-[9.5px] uppercase tracking-wider text-stone-400 font-semibold">Rol</p>
-                <p class="text-base font-black text-yellow-300 mt-0.5">{% if is_admin %}Admin{% elif is_mod %}Staff{% elif role == 'idol' %}Idol{% else %}Cliente{% endif %}</p>
+                <p class="text-sm font-black text-yellow-300 mt-0.5 leading-tight">{% if is_admin %}{% if role == 'idol' or my_idols_count > 0 %}Admin · Idol{% else %}Admin{% endif %}{% elif is_mod %}{% if role == 'idol' or my_idols_count > 0 %}Staff · Idol{% else %}Staff{% endif %}{% elif role == 'idol' or my_idols_count > 0 %}Idol{% else %}Cliente{% endif %}</p>
             </div>
         </div>
     </section>

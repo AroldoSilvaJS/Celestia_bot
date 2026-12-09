@@ -21,6 +21,7 @@ from core.telegram_notify import (
     approve_chat_join_request,
     decline_chat_join_request,
     create_chat_invite_link,
+    setup_bot_webhook_and_commands,
 )
 from core import celestia_store as store
 
@@ -279,6 +280,23 @@ def idols_directory(request):
                 bio=f"Idol registrada en Celestia por {tg_username}",
                 photo=photo_file if photo_file else None,
             )
+            # Asegura rol de juego 'idol' preservando su cargo de Staff (Admin/Mod + Idol)
+            ur = UserRole.objects.filter(telegram_id=tg_id).first()
+            if ur:
+                preserved_staff = ur.staff_role
+                if str(tg_id) == ADMIN_TG_ID or ur.role == 'admin':
+                    preserved_staff = 'admin'
+                elif ur.role == 'moderador' and preserved_staff == 'none':
+                    preserved_staff = 'moderador'
+                ur.role = 'idol'
+                ur.staff_role = preserved_staff
+                ur.save(update_fields=['role', 'staff_role'])
+            else:
+                UserRole.objects.create(
+                    telegram_id=tg_id,
+                    role='idol',
+                    staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+                )
             messages.success(request, f"¡{new_idol.stage_name} quedó registrada a tu nombre en Celestia!")
 
             gid = _group_id_or_none()
@@ -775,6 +793,29 @@ def staff_panel(request):
             messages.success(request, "🎂 ¡Felicitación de cumpleaños enviada al grupo!")
             return redirect(base_redirect)
 
+        # --- K. RECONECTAR WEBHOOK Y COMANDOS DEL BOT (1 CLIC) ---
+        elif action == 'sync_bot_webhook':
+            if not is_admin:
+                messages.error(request, "Solo el Admin puede reconectar el webhook del bot.")
+                return redirect(base_redirect)
+            import os as _os
+            req_base = (
+                _os.environ.get('APP_BASE_URL')
+                or getattr(settings, 'APP_BASE_URL', '')
+                or _os.environ.get('RENDER_EXTERNAL_URL')
+                or request.build_absolute_uri('/').rstrip('/')
+            ).strip().rstrip('/')
+            res_wh = setup_bot_webhook_and_commands(req_base)
+            if res_wh.get('ok'):
+                b_uname = res_wh.get('bot_username') or 'bot'
+                messages.success(
+                    request,
+                    f"🔗 ¡Webhook y comandos activados para @{b_uname}! ({res_wh.get('webhook_url')})"
+                )
+            else:
+                messages.error(request, f"❌ Error activando webhook: {res_wh.get('error')}")
+            return redirect(base_redirect)
+
     # ---- GET: cargar datos del panel ----
     idols_by_tg = defaultdict(list)
     for idol in IdolProfile.objects.all().order_by('stage_name'):
@@ -886,13 +927,18 @@ def interview_view(request):
 
             existing_r = UserRole.objects.filter(telegram_id=tg_id).first()
             if existing_r:
-                if existing_r.role not in ('admin', 'moderador'):
-                    existing_r.role = 'idol' if role_choice == 'idol' else 'cliente'
-                    existing_r.save(update_fields=['role'])
+                preserved_staff = existing_r.staff_role
+                if str(tg_id) == ADMIN_TG_ID or existing_r.role == 'admin':
+                    preserved_staff = 'admin'
+                elif existing_r.role == 'moderador' and preserved_staff == 'none':
+                    preserved_staff = 'moderador'
+                existing_r.role = 'idol' if role_choice == 'idol' else 'cliente'
+                existing_r.staff_role = preserved_staff
+                existing_r.save(update_fields=['role', 'staff_role'])
             else:
                 UserRole.objects.create(
                     telegram_id=tg_id,
-                    role='admin' if str(tg_id) == ADMIN_TG_ID else ('idol' if role_choice == 'idol' else 'cliente'),
+                    role='idol' if role_choice == 'idol' else 'cliente',
                     staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
                 )
 

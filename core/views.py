@@ -363,7 +363,12 @@ def admin_panel(request, admin_tg_id):
         elif accion == 'change_staff_role':
             target_id = int(request.POST.get('target_id'))
             new_staff = request.POST.get('new_staff')
-            UserRole.objects.filter(telegram_id=target_id).update(staff_role=new_staff)
+            r_obj = UserRole.objects.filter(telegram_id=target_id).first()
+            if r_obj:
+                r_obj.staff_role = new_staff
+                if r_obj.role in ('admin', 'moderador'):
+                    r_obj.role = 'idol' if IdolProfile.objects.filter(telegram_user_id=target_id).exists() else 'cliente'
+                r_obj.save(update_fields=['staff_role', 'role'])
             AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='staff_role_change', target_tg_id=target_id, details=f"Cargo de staff: {new_staff}")
             
             if is_ajax:
@@ -595,6 +600,8 @@ def admin_panel(request, admin_tg_id):
 
 
 def _process_telegram_update(data):
+    from django.db import close_old_connections
+    close_old_connections()
     import html as py_html
     import re
     from collections import defaultdict
@@ -1039,16 +1046,21 @@ def _process_telegram_update(data):
             t_role = UserRole.objects.filter(telegram_id=target_uid).first()
             t_idols = list(IdolProfile.objects.filter(telegram_user_id=target_uid).order_by('stage_name'))
 
-            if str(target_uid) == ADMIN_TG_ID or (t_role and t_role.is_admin):
-                role_label = "👑 Admin"
-            elif t_role and t_role.is_moderator:
-                role_label = "🛡️ Staff"
-            elif t_role and t_role.role == 'idol':
-                role_label = "🎀 Idol"
-            elif t_role and t_role.role == 'client':
-                role_label = "💎 Cliente"
-            else:
-                role_label = "✨ Miembro"
+            is_t_admin = (str(target_uid) == ADMIN_TG_ID) or (t_role and t_role.is_admin)
+            is_t_mod = (t_role and t_role.is_moderator) and not is_t_admin
+            is_t_idol = bool(t_idols) or (t_role and t_role.role == 'idol')
+            is_t_client = (t_role and t_role.role in ('cliente', 'client')) and not is_t_idol
+
+            role_parts = []
+            if is_t_admin:
+                role_parts.append("👑 Admin")
+            elif is_t_mod:
+                role_parts.append("🛡️ Staff")
+            if is_t_idol:
+                role_parts.append("🎀 Idol")
+            elif is_t_client:
+                role_parts.append("💎 Cliente")
+            role_label = " · ".join(role_parts) if role_parts else "✨ Miembro"
 
             pt = summary['posts_total']
             pw = summary['posts_week']
@@ -1323,7 +1335,11 @@ def _process_telegram_update(data):
                 message_thread_id=message_thread_id,
             )
     except Exception as e:
+        import traceback
         print(f"⚠️ Error procesando update de webhook: {e}")
+        traceback.print_exc()
+    finally:
+        close_old_connections()
 
 
 @csrf_exempt
@@ -1595,7 +1611,13 @@ def _bot_url(start_param=''):
 
 
 def _app_url(path=''):
+    import os as _os
     from django.conf import settings as _s
-    base = getattr(_s, 'APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')
+    base = (
+        _os.environ.get('APP_BASE_URL')
+        or getattr(_s, 'APP_BASE_URL', '')
+        or _os.environ.get('RENDER_EXTERNAL_URL')
+        or 'https://kingdom-pleasure-app.onrender.com'
+    ).strip().rstrip('/')
     return f"{base}{path}"
 
