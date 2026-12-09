@@ -598,7 +598,7 @@ class KingdomMasterTestSuite(TestCase):
                         'text': '/libre Wonyoung'
                     }
                 }
-                res_wh = self.client.post('/telegram/webhook/', data=json.dumps(payload), content_type='application/json')
+                res_wh = self.client.post('/telegram-webhook/', data=json.dumps(payload), content_type='application/json')
                 self.assertEqual(res_wh.status_code, 200)
                 self.assertTrue(mock_send.called)
 

@@ -75,10 +75,12 @@ def main_menu(request):
             'interview_url': interview_link
         })
 
-    role_obj, _ = UserRole.objects.get_or_create(
-        telegram_id=tg_id,
-        defaults={'role': 'cliente', 'staff_role': 'none'}
-    )
+    role_obj = UserRole.objects.filter(telegram_id=tg_id).first()
+    if not role_obj and str(tg_id) != ADMIN_TG_ID:
+        raw_u = (request.GET.get('tg_username') or '').strip()
+        return redirect(f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(raw_u)}")
+    if not role_obj:
+        role_obj = UserRole.objects.create(telegram_id=tg_id, role='admin', staff_role='admin')
     role = role_obj.role
     is_admin = (str(tg_id) == ADMIN_TG_ID) or (getattr(role_obj, 'staff_role', 'none') == 'admin') or (role == 'admin')
     is_mod = is_admin or (getattr(role_obj, 'staff_role', 'none') == 'moderador') or (role == 'moderador')
@@ -518,7 +520,7 @@ def admin_panel(request, admin_tg_id):
                     chat_id=settings.TELEGRAM_GROUP_ID,
                     text=f"👑 <b>DECRETO DE LA CORONA IMPERIAL</b>\n\n{text}",
                     button_text="✨ Abrir el Reino",
-                    button_url="https://t.me/KingdomPleasure_bot?start=entrar"
+                    button_url=_bot_url("entrar")
                 )
                 AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='telegram_broadcast', details=f"Broadcast: {text[:50]}")
                 messages.success(request, "📢 Mensaje enviado exitosamente al grupo oficial de Telegram.")
@@ -532,69 +534,12 @@ def admin_panel(request, admin_tg_id):
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'purge_test_data':
-            UserInventoryItem.objects.all().delete()
-            PhotocardTrade.objects.all().delete()
-            IdolTribute.objects.all().delete()
-            UserPhotocard.objects.all().delete()
-            Photocard.objects.all().delete()
-            PhotocardBox.objects.all().delete()
-
-            PostComment.objects.all().delete()
-            PostUnlock.objects.all().delete()
-            PostLike.objects.all().delete()
-            CustomRequest.objects.all().delete()
-            Review.objects.all().delete()
-            Post.objects.all().delete()
-            IdolProfile.objects.all().delete()
-
-            Pet.objects.all().delete()
-            AdminAuditLog.objects.all().delete()
-
-            KingdomSetting.objects.all().delete()
-            KingdomSetting.set_val('upcoming_box_active', 'false')
-            KingdomSetting.set_val('upcoming_box_title', '')
-            KingdomSetting.set_val('upcoming_box_date', '')
-            KingdomSetting.set_val('upcoming_box_desc', '')
-            KingdomSetting.set_val('upcoming_box_image', '')
-
-            KingdomSetting.set_val('feed_theme_active', 'false')
-            KingdomSetting.set_val('feed_theme_title', '')
-            KingdomSetting.set_val('feed_theme_message', '')
-            KingdomSetting.set_val('feed_theme_banner', '')
-
-            KingdomSetting.set_val('broadcast_active', 'false')
-            KingdomSetting.set_val('broadcast_message', '')
-
-            UserRole.objects.all().delete()
-            UserProfile.objects.all().delete()
-            Wallet.objects.all().delete()
-
+            from core import celestia_store as store
+            store.full_reset_from_zero(admin_tg_id)
             request.session.flush()
             request.session['tg_id'] = int(admin_tg_id)
-
-            Wallet.objects.create(telegram_user_id=int(admin_tg_id), balance=100)
-
-            UserProfile.objects.create(
-                telegram_user_id=int(admin_tg_id),
-                username="@AdminCelestia",
-                level=1,
-                current_xp=0,
-                total_xp=0,
-                title='plebeyo',
-                motto='',
-                bio='',
-                profile_theme='velvet',
-                vip_badge='none',
-                avatar_frame='gold',
-                favorite_idol=None,
-                has_vip_badge=False,
-                has_custom_avatar_frame=False,
-                custom_title_text=None,
-                inactivity_shield_until=None
-            )
-
-            messages.success(request, "🧹 Purga total completada. Datos reseteados al 100%. Elige tu destino.")
-            return redirect(f"/choose-role/?tg_id={admin_tg_id}&force=1")
+            messages.success(request, "🔄 Reinicio total desde 0 completado. Todos los usuarios, idols, entrevistas y datos fueron borrados; todos deberán registrarse desde 0 (incluidos quienes ya están en el grupo).")
+            return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'save_feed_theme':
             title = request.POST.get('theme_title', '').strip()
@@ -900,7 +845,7 @@ def _process_telegram_update(data):
                         chat_id=chat_id,
                         text=f"✨ {w_text}",
                         button_text="📖 Abrir Guía de Celestia",
-                        button_url="https://t.me/KingdomPleasure_bot?start=guia",
+                        button_url=_bot_url("guia"),
                         message_thread_id=message_thread_id,
                     )
             return
@@ -1031,7 +976,7 @@ def _process_telegram_update(data):
                         f"📝 Notas internas: <b>{len(d['notes'])}</b>"
                     ),
                     button_text="🛡️ Abrir Ficha Completa",
-                    button_url=f"https://kingdom-pleasure-app.onrender.com/celestia/staff/?tg_id={user_id}&tab=moderacion&inspect={t_uid}",
+                    button_url=f"{_app_url()}/celestia/staff/?tg_id={user_id}&tab=moderacion&inspect={t_uid}",
                 )
                 return
 
@@ -1054,7 +999,7 @@ def _process_telegram_update(data):
                     chat_id=chat_id,
                     text=f"✅ <b>{py_html.escape(query)}</b> está <b>LIBRE</b> en Celestia. Puedes registrarla desde la Lista de Idols.",
                     button_text="✨ Registrar en Celestia",
-                    button_url="https://t.me/KingdomPleasure_bot?start=idols" if is_group else f"https://kingdom-pleasure-app.onrender.com/celestia/idols/?tg_id={user_id}",
+                    button_url=_bot_url("idols") if is_group else f"{_app_url()}/celestia/idols/?tg_id={user_id}",
                     message_thread_id=message_thread_id,
                 )
             else:
@@ -1095,7 +1040,7 @@ def _process_telegram_update(data):
                 f"📖 <b>Normas Oficiales — Celestia</b>\n\n"
                 + ("\n".join(rules_lines) if rules_lines else "Consulta la guía completa en el Portal.")
             )
-            btn_url = "https://t.me/KingdomPleasure_bot?start=guia" if is_group else f"https://kingdom-pleasure-app.onrender.com/celestia/portal/?tg_id={user_id}&tab=guia"
+            btn_url = _bot_url("guia") if is_group else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tab=guia"
             send_telegram_msg(
                 chat_id=chat_id,
                 text=msg_txt,
@@ -1114,7 +1059,7 @@ def _process_telegram_update(data):
                     chat_id=chat_id,
                     text="📩 Para enviar un reporte o sugerencia privada al Staff de Celestia, abre el Portal en el botón inferior.",
                     button_text="📩 Abrir Buzón de Tickets",
-                    button_url="https://t.me/KingdomPleasure_bot?start=tickets",
+                    button_url=_bot_url("tickets"),
                     message_thread_id=message_thread_id,
                 )
                 return
@@ -1126,7 +1071,7 @@ def _process_telegram_update(data):
             _notify_staff_tg(
                 text=f"📩 <b>Nuevo Ticket #{t['id']} (vía chat)</b>\n👤 {py_html.escape(handle_real)}\n💬 <i>«{py_html.escape(parts[1].strip())}»</i>",
                 button_text="🛡️ Atender Ticket",
-                button_url="https://kingdom-pleasure-app.onrender.com/celestia/staff/?tg_id={tg_id}&tab=tickets",
+                button_url=f"{_app_url()}/celestia/staff/?tg_id={{tg_id}}&tab=tickets",
             )
             send_telegram_msg(chat_id=chat_id, text=f"✅ Ticket <b>#{t['id']}</b> enviado al Staff de Celestia.")
             return
@@ -1140,9 +1085,9 @@ def _process_telegram_update(data):
         )
         if is_idols_cmd:
             app_link = (
-                "https://t.me/KingdomPleasure_bot?start=idols"
+                _bot_url("idols")
                 if is_group
-                else f"https://kingdom-pleasure-app.onrender.com/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+                else f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
             )
 
             idols_qs = IdolProfile.objects.all().order_by('group', 'stage_name')
@@ -1211,45 +1156,60 @@ def _process_telegram_update(data):
         # ==============================================================
         # COMANDOS: /start, /id, /menu, /app
         # ==============================================================
-        if text.startswith('/entrevista') or (text.startswith('/start') and 'entrevista' in text.lower()):
-            iv_url = f"https://kingdom-pleasure-app.onrender.com/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+        if text.startswith(('/entrevista', '/registro')) or (text.startswith('/start') and ('entrevista' in text.lower() or 'registro' in text.lower())):
+            iv_url = _bot_url("entrevista") if is_group else f"{_app_url()}/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
             send_telegram_msg(
                 chat_id=chat_id,
                 text=(
-                    f"📝 <b>Entrevista de Ingreso — Celestia</b>\n\n"
-                    f"Hola, {py_html.escape(first_name)}. Toca el botón de abajo para llenar tu entrevista (elegir Idol o Cliente, ver la lista de idols ocupadas y enviarla directo al Staff)."
+                    f"📝 <b>Registro y Entrevista — Celestia</b>\n\n"
+                    f"Hola, {py_html.escape(first_name)}. Toca el botón de abajo para completar tu registro (elegir Idol o Cliente, ver la lista de idols ocupadas y enviarlo directo al Staff)."
                 ),
-                button_text="📝 Abrir Entrevista Celestia",
+                button_text="📝 Abrir Registro / Entrevista",
                 button_url=iv_url,
                 message_thread_id=message_thread_id
             )
             return
 
         if text.startswith(('/start', '/id', '/menu', '/app', 'entrar')):
-            if not is_group and str(user_id) != ADMIN_TG_ID and not is_user_in_group(user_id):
-                iv_url = f"https://kingdom-pleasure-app.onrender.com/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text=(
-                        f"✦ <b>Bienvenid@ a Celestia, {py_html.escape(first_name)}</b>\n\n"
-                        f"Aún no apareces dentro del grupo oficial. Completa tu entrevista rápida para elegir rol (Idol o Cliente) y que el Staff revise tu ingreso."
-                    ),
-                    button_text="📝 Realizar Entrevista de Ingreso",
-                    button_url=iv_url
-                )
-                return
+            if not is_group and not text.startswith('/id') and str(user_id) != ADMIN_TG_ID:
+                in_grp = is_user_in_group(user_id)
+                has_role = UserRole.objects.filter(telegram_id=user_id).exists()
+                if not in_grp:
+                    iv_url = f"{_app_url()}/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=(
+                            f"✦ <b>Bienvenid@ a Celestia, {py_html.escape(first_name)}</b>\n\n"
+                            f"Aún no apareces dentro del grupo oficial. Completa tu entrevista rápida para elegir rol (Idol o Cliente) y que el Staff revise tu ingreso."
+                        ),
+                        button_text="📝 Realizar Entrevista de Ingreso",
+                        button_url=iv_url
+                    )
+                    return
+                elif not has_role:
+                    iv_url = f"{_app_url()}/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=(
+                            f"✦ <b>Nuevo Inicio en Celestia, {py_html.escape(first_name)}</b>\n\n"
+                            f"Aunque ya estás dentro del grupo, solo elige si eres <b>Idol</b> o <b>Cliente</b> para activar tu perfil al instante (sin esperar aprobación del Staff)."
+                        ),
+                        button_text="📝 Completar Registro desde 0",
+                        button_url=iv_url
+                    )
+                    return
 
             start_arg = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ''
             if is_group:
-                app_link = "https://t.me/KingdomPleasure_bot?start=entrar"
+                app_link = _bot_url("entrar")
             elif start_arg == 'idols':
-                app_link = f"https://kingdom-pleasure-app.onrender.com/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+                app_link = f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
             elif start_arg == 'guia':
-                app_link = f"https://kingdom-pleasure-app.onrender.com/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=guia"
+                app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=guia"
             elif start_arg == 'tickets':
-                app_link = f"https://kingdom-pleasure-app.onrender.com/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=tickets"
+                app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=tickets"
             else:
-                app_link = f"https://kingdom-pleasure-app.onrender.com/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+                app_link = f"{_app_url()}/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
 
             if text.startswith('/id'):
                 texto = (
@@ -1263,7 +1223,7 @@ def _process_telegram_update(data):
             else:
                 texto = (
                     f"✨ <b>¡Bienvenida/o a Celestia, {py_html.escape(first_name)}!</b>\n\n"
-                    f"Desde la Mini App puedes consultar las reglas, ver la lista oficial de Idols, gestionar tu permiso de ausencia, abrir cajas de Photocards o entrar al Casino."
+                    f"Desde la Mini App puedes consultar las reglas, ver la lista oficial de Idols, gestionar tu permiso de ausencia (Hiatus) y enviar tickets al Staff."
                 )
                 btn_txt = "✨ Abrir Portal Celestia"
 
@@ -1540,6 +1500,14 @@ def toggle_pin_item(request):
         'message': msg
     })
 
+def _bot_url(start_param=''):
+    from django.conf import settings as _s
+    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'KingdomPleasure_bot').lstrip('@')
+    return f"https://t.me/{uname}?start={start_param}" if start_param else f"https://t.me/{uname}"
 
 
+def _app_url(path=''):
+    from django.conf import settings as _s
+    base = getattr(_s, 'APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')
+    return f"{base}{path}"
 

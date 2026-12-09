@@ -634,7 +634,7 @@
             <div>
                 <h2 class="text-sm font-semibold text-rose-300">Reinicio Selectivo (Nueva Temporada)</h2>
                 <p class="text-[11px] text-slate-400 mt-0.5">
-                    Limpia solo lo que necesites al relanzar Celestia sin borrar tu cuenta Admin, tus cajas de Photocards ni las billeteras.
+                    Limpia solo lo que necesites al relanzar Celestia sin borrar tu cuenta Admin ni las billeteras.
                 </p>
             </div>
             <div class="grid grid-cols-1 gap-2">
@@ -673,6 +673,21 @@
                             class="w-full min-h-[40px] rounded-xl bg-rose-950/70 border border-rose-500/45 text-rose-200 text-xs font-bold">
                         Vaciar Lista de Idols Registradas
                     </button>
+                </form>
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="pt-2 border-t border-white/10">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="guia">
+                    <input type="hidden" name="action" value="selective_reset">
+                    <input type="hidden" name="reset_scope" value="full_zero">
+                    <button type="submit" onclick="return confirm('🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0?\n\nSe borrarán todos los usuarios, roles, idols, entrevistas, tickets y actividad (solo se conserva tu cuenta Admin y las reglas).\nTodos los miembros, incluidos quienes ya están en el grupo, deberán registrarse desde 0.')"
+                            class="w-full min-h-[44px] rounded-xl bg-rose-700 hover:bg-rose-600 border border-rose-400/70 text-white text-xs font-black uppercase tracking-wider shadow-lg">
+                        🔄 Borrar Todo y Empezar desde 0
+                    </button>
+                    <p class="text-[10px] text-rose-200/80 mt-1.5 leading-snug">
+                        Reinicia el censo completo: quienes ya están en el grupo eligen Idol o Cliente y entran al instante (sin aprobación del Staff); solo los nuevos pasan por entrevista.
+                    </p>
                 </form>
             </div>
         </div>

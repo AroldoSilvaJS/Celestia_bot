@@ -112,6 +112,9 @@ def member_portal(request):
     interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
         return render(request, 'core/access_denied.html', {'tg_id': tg_id, 'interview_url': interview_link})
+    if str(tg_id) != ADMIN_TG_ID and not UserRole.objects.filter(telegram_id=tg_id).exists():
+        raw_u = (request.GET.get('tg_username') or '').strip()
+        return redirect(f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(raw_u)}")
 
     tg_username = _resolve_username(request, tg_id)
     is_admin, is_mod, _ = _get_staff_flags(tg_id)
@@ -158,7 +161,7 @@ def member_portal(request):
                 f"👤 <b>Remitente:</b> {sender_label}\n"
                 f"💬 <i>«{py_html.escape(message_text)}»</i>",
                 button_text="🛡️ Atender en Panel Staff",
-                button_url="https://kingdom-pleasure-app.onrender.com/celestia/staff/?tg_id={tg_id}&tab=tickets",
+                button_url=f"{_app_url()}/celestia/staff/?tg_id={{tg_id}}&tab=tickets",
             )
             messages.success(request, f"Ticket #{t['id']} enviado al Staff de Celestia. Recibirás la respuesta por aquí y en Telegram.")
             return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=tickets")
@@ -192,6 +195,9 @@ def idols_directory(request):
     interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
         return render(request, 'core/access_denied.html', {'tg_id': tg_id, 'interview_url': interview_link})
+    if str(tg_id) != ADMIN_TG_ID and not UserRole.objects.filter(telegram_id=tg_id).exists():
+        raw_u = (request.GET.get('tg_username') or '').strip()
+        return redirect(f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(raw_u)}")
 
     tg_username = _resolve_username(request, tg_id)
     is_admin, is_mod, _ = _get_staff_flags(tg_id)
@@ -361,7 +367,7 @@ def staff_panel(request):
                         f"<i>Estado actual: {'Resuelto ✅' if new_status == 'resolved' else 'En seguimiento 🔄'}</i>"
                     ),
                     button_text="📩 Ver Mis Tickets",
-                    button_url=f"https://kingdom-pleasure-app.onrender.com/celestia/portal/?tg_id={t['tg_id']}&tab=tickets",
+                    button_url=f"{_app_url()}/celestia/portal/?tg_id={t['tg_id']}&tab=tickets",
                 )
                 AdminAuditLog.objects.create(
                     admin_tg_id=tg_id, action='REPLY_TICKET', target_tg_id=t['tg_id'],
@@ -387,7 +393,7 @@ def staff_panel(request):
                 KingdomSetting.objects.filter(key__startswith='interview:').delete()
                 KingdomSetting.objects.filter(key__startswith='joinreq:').delete()
                 AdminAuditLog.objects.create(admin_tg_id=tg_id, action='CELESTIA_RESET_QUEUE', details='Limpieza de entrevistas, tickets y solicitudes')
-                messages.success(request, 'Entrevistas, tickets y solicitudes limpiados. Tus miembros, monedas, idols y cajas siguen intactos.')
+                messages.success(request, 'Entrevistas, tickets y solicitudes limpiados. Tus miembros, monedas e idols siguen intactos.')
             elif scope == 'idols_list':
                 deleted_count, _ = IdolProfile.objects.all().delete()
                 AdminAuditLog.objects.create(admin_tg_id=tg_id, action='CELESTIA_RESET_IDOLS', details=f'Lista de idols reiniciada ({deleted_count} registros)')
@@ -397,6 +403,9 @@ def staff_panel(request):
                 KingdomSetting.objects.filter(key__startswith='activity:').delete()
                 AdminAuditLog.objects.create(admin_tg_id=tg_id, action='CELESTIA_RESET_ANALYTICS', details='Contadores de actividad y analítica reiniciados')
                 messages.success(request, 'Analítica de 7 días y contadores de mensajes reiniciados a cero.')
+            elif scope == 'full_zero':
+                store.full_reset_from_zero(tg_id)
+                messages.success(request, '🔄 Reinicio total desde 0 completado. Todos los miembros, idols, entrevistas, tickets y actividad fueron borrados; todos deberán registrarse desde 0 (incluidos quienes ya están en el grupo).')
             return redirect(base_redirect)
 
         elif action in ['approve_interview', 'reject_interview']:
@@ -454,7 +463,7 @@ def staff_panel(request):
                         f"desde el Portal para proteger tu cupo."
                     ),
                     button_text="🌙 Activar Hiatus / Entrar",
-                    button_url=f"https://kingdom-pleasure-app.onrender.com/celestia/portal/?tg_id={target_uid}&tab=hiatus",
+                    button_url=f"{_app_url()}/celestia/portal/?tg_id={target_uid}&tab=hiatus",
                 )
                 messages.success(request, f"Recordatorio de actividad enviado por Telegram al ID {target_uid}.")
             return redirect(base_redirect)
@@ -643,7 +652,7 @@ def staff_panel(request):
                         chat_id=gid,
                         text=formatted,
                         button_text="✨ Abrir Portal Celestia",
-                        button_url="https://t.me/KingdomPleasure_bot?start=entrar",
+                        button_url=_bot_url("entrar"),
                         sync=True,
                     )
             store.save_announcement_record(title, body, image_url=image_url, sent_now=True)
@@ -746,6 +755,65 @@ def interview_view(request):
         full_name = request.POST.get('full_name', '').strip()[:80] or tg_username
         redir = f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(tg_username)}"
 
+        if role_choice not in ('idol', 'cliente'):
+            role_choice = 'cliente'
+
+        # Miembros que YA están dentro del grupo: registro instantáneo desde 0 SIN aprobación del Staff
+        if already_member:
+            if role_choice == 'idol':
+                if not idol_name or not idol_group:
+                    messages.error(request, 'Si eliges ser Idol, debes escribir el nombre de la idol y su grupo.')
+                    return redirect(redir)
+                conflict = IdolProfile.objects.filter(stage_name__iexact=idol_name).exclude(telegram_user_id=tg_id).first()
+                if conflict:
+                    messages.error(
+                        request,
+                        f'«{conflict.stage_name}» ya está ocupada en Celestia. Elige otra idol que no esté en la lista.',
+                    )
+                    return redirect(redir)
+
+            existing_r = UserRole.objects.filter(telegram_id=tg_id).first()
+            if existing_r:
+                if existing_r.role not in ('admin', 'moderador'):
+                    existing_r.role = 'idol' if role_choice == 'idol' else 'cliente'
+                    existing_r.save(update_fields=['role'])
+            else:
+                UserRole.objects.create(
+                    telegram_id=tg_id,
+                    role='admin' if str(tg_id) == ADMIN_TG_ID else ('idol' if role_choice == 'idol' else 'cliente'),
+                    staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+                )
+
+            UserProfile.objects.get_or_create(
+                telegram_user_id=tg_id,
+                defaults={'username': tg_username},
+            )
+
+            if role_choice == 'idol':
+                IdolProfile.objects.get_or_create(
+                    telegram_user_id=tg_id,
+                    stage_name=idol_name,
+                    defaults={
+                        'group': idol_group,
+                        'bio': f'Idol registrada en Celestia ({idol_group}).',
+                        'owner_username': tg_username,
+                    },
+                )
+                messages.success(request, f'✦ ¡Registro completado! Quedaste como Idol con {idol_name} ({idol_group}).')
+            else:
+                messages.success(request, '✦ ¡Registro completado! Quedaste registrado/a como Cliente en Celestia.')
+
+            try:
+                AdminAuditLog.objects.create(
+                    admin_tg_id=tg_id,
+                    action='CELESTIA_MEMBER_SELF_REGISTER',
+                    target_tg_id=tg_id,
+                    details=f"Registro directo desde 0 (miembro en grupo): {role_choice} {idol_name}".strip(),
+                )
+            except Exception:
+                pass
+            return redirect(f"/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+
         if proof_image_data and not proof_image_data.startswith('data:image/'):
             proof_image_data = ''
 
@@ -793,9 +861,14 @@ def interview_view(request):
         if proof_image_data:
             proof_line += " (Captura adjunta visible en Panel Staff)"
 
+        iv_header = (
+            "🔄 <b>Registro desde 0 (Miembro ya en el grupo) — Celestia</b>"
+            if already_member
+            else "📝 <b>Nueva Entrevista de Ingreso — Celestia</b>"
+        )
         staff_msg = (
-            f"📝 <b>Nueva Entrevista de Ingreso — Celestia</b>\n\n"
-            f"👤 <b>Aspirante:</b> {py_html.escape(full_name)} ({py_html.escape(tg_username)})\n"
+            f"{iv_header}\n\n"
+            f"👤 <b>Usuario:</b> {py_html.escape(full_name)} ({py_html.escape(tg_username)})\n"
             f"🆔 <b>ID:</b> <code>{tg_id}</code>\n"
             f"🎂 <b>Edad:</b> {py_html.escape(age)}\n"
             f"{role_line}\n"
@@ -805,7 +878,7 @@ def interview_view(request):
             f"💬 <b>Presentación:</b>\n<i>{py_html.escape(presentation)}</i>"
         )
         kb = [[
-            {'text': '✅ Aprobar e Invitar', 'callback_data': f"iv_approve:{tg_id}"},
+            {'text': '✅ Aprobar Registro' if already_member else '✅ Aprobar e Invitar', 'callback_data': f"iv_approve:{tg_id}"},
             {'text': '❌ Rechazar', 'callback_data': f"iv_reject:{tg_id}"},
         ]]
         _notify_all_staff(staff_msg, inline_keyboard=kb)
@@ -824,4 +897,15 @@ def interview_view(request):
         'existing_interview': existing_interview,
         'reapply': request.GET.get('reapply') == '1',
     })
+
+def _bot_url(start_param=''):
+    from django.conf import settings as _s
+    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'KingdomPleasure_bot').lstrip('@')
+    return f"https://t.me/{uname}?start={start_param}" if start_param else f"https://t.me/{uname}"
+
+
+def _app_url(path=''):
+    from django.conf import settings as _s
+    base = getattr(_s, 'APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')
+    return f"{base}{path}"
 

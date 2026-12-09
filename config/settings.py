@@ -249,4 +249,6 @@ else:
         },
     }
 
-
+# Configuración dinámica de Bot y URL pública de Celestia (sobrescribible desde Render)
+TELEGRAM_BOT_USERNAME = os.environ.get('TELEGRAM_BOT_USERNAME', 'KingdomPleasure_bot').lstrip('@')
+APP_BASE_URL = os.environ.get('APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')

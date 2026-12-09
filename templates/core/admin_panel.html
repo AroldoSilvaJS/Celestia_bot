@@ -74,14 +74,10 @@
   </div>
 
   <!-- NAVEGACIÓN UNIFICADA CELESTIA -->
-  <div class="grid grid-cols-2 gap-2 mb-4">
+  <div class="mb-4">
     <button type="button" onclick="universalNav('/celestia/staff/')"
-            class="admin-card py-2.5 px-3 rounded-2xl border border-sky-400/40 text-xs font-extrabold text-sky-200 hover:text-white flex items-center justify-center gap-1.5 active:scale-95 transition-all">
-      <span>🛡️</span> <span>Centro de Control Staff</span>
-    </button>
-    <button type="button" onclick="universalNav('/idols/photocards/admin/')"
-            class="admin-card py-2.5 px-3 rounded-2xl border border-yellow-500/40 text-xs font-extrabold text-yellow-200 hover:text-white flex items-center justify-center gap-1.5 active:scale-95 transition-all">
-      <span>🎁</span> <span>Administrar Cajas PC</span>
+            class="w-full admin-card py-2.5 px-4 rounded-2xl border border-sky-400/40 text-xs font-extrabold text-sky-200 hover:text-white flex items-center justify-center gap-2 active:scale-95 transition-all">
+      <span>🛡️</span> <span>Volver al Centro de Control Staff — Celestia</span>
     </button>
   </div>
 
@@ -480,12 +476,12 @@
       <input type="hidden" name="accion" value="purge_test_data">
       <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
       <div>
-        <span class="text-xs font-black text-rose-400">🧹 Purga de Pruebas (Peligrosa)</span>
-        <p class="text-[10px] text-stone-400">Limpia registros de prueba. Solo se conserva tu cuenta Admin.</p>
+        <span class="text-xs font-black text-rose-300">🔄 Empezar desde 0 (Borrar Todo)</span>
+        <p class="text-[10px] text-stone-300">Borra todos los usuarios, idols, entrevistas y datos. Todos (incluso los del grupo) deberán registrarse desde 0. Conserva solo tu cuenta Admin y las reglas.</p>
       </div>
-      <button type="submit" onclick="return confirm('⚠️ ¿ELIMINAR TODOS los datos de prueba?')" 
-              class="px-3.5 py-2 bg-rose-950 border border-rose-500 text-rose-200 font-black text-xs rounded-xl uppercase">
-        Purgar Todo
+      <button type="submit" onclick="return confirm('🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0? Todos los miembros deberán registrarse nuevamente.')" 
+              class="px-3.5 py-2 bg-rose-700 border border-rose-400 text-white font-black text-xs rounded-xl uppercase shrink-0">
+        Empezar de 0
       </button>
     </form>
   </div>
@@ -747,7 +743,7 @@
     }
 
     async function ajaxDeleteUser(targetId, displayName) {
-      if (!confirm(`⚠️ ¿Eliminar COMPLETAMENTE a ${displayName || targetId} del sistema?\n\nSe borrarán su perfil, saldo, idols registradas, photocards y expediente.`)) return;
+      if (!confirm(`⚠️ ¿Eliminar COMPLETAMENTE a ${displayName || targetId} del sistema?\n\nSe borrarán su perfil, saldo, idols registradas y expediente.`)) return;
       const fd = new FormData();
       fd.append('accion', 'delete_user');
       fd.append('target_id', targetId);

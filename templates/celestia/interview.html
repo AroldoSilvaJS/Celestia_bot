@@ -6,11 +6,16 @@
     <!-- Cabecera Entrevista -->
     <section class="vip-panel p-5 border-vip-gold/35">
         <p class="text-[10px] font-mono uppercase tracking-[0.2em] text-amber-300 font-bold">
-            Admisiones Oficiales
+            {% if already_member %}Registro Rápido de Miembros{% else %}Admisiones Oficiales{% endif %}
         </p>
         <h2 class="font-serif text-xl font-black text-white mt-1">
-            Entrevista de Ingreso — Celestia
+            {% if already_member %}Registro desde 0 — Celestia{% else %}Entrevista de Ingreso — Celestia{% endif %}
         </h2>
+        {% if already_member %}
+        <div class="mt-2.5 p-3 rounded-xl bg-sky-950/75 border border-sky-400/45 text-[11px] text-sky-100 leading-relaxed">
+            ✦ <strong>Ya estás dentro del grupo Celestia.</strong> Solo elige si eres <strong>Idol</strong> o <strong>Cliente</strong> para activar tu perfil al instante (sin esperar aprobación del Staff).
+        </div>
+        {% else %}
         <p class="text-xs text-stone-300 mt-1.5 leading-relaxed">
             {{ config.welcome_text }}
         </p>
@@ -24,9 +29,10 @@
             </p>
             {% endfor %}
         </div>
+        {% endif %}
     </section>
 
-    {% if existing_interview and not reapply %}
+    {% if existing_interview and not reapply and not already_member %}
     <section class="vip-panel p-5 border {% if existing_interview.status == 'approved' %}border-emerald-500/50{% elif existing_interview.status == 'rejected' %}border-rose-500/50{% else %}border-amber-400/50{% endif %} space-y-3">
         <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-extrabold uppercase tracking-wider
@@ -166,6 +172,7 @@
             </div>
         </section>
 
+        {% if not already_member %}
         <!-- 2. Preguntas de Entrevista -->
         <section class="vip-panel p-4 space-y-3.5">
             <h3 class="text-xs font-extrabold uppercase tracking-wider text-sky-200">
@@ -216,10 +223,11 @@
                 <span>Confirmo que tengo foto de perfil pública, nombre legible y acepto las reglas de actividad de Celestia.</span>
             </label>
         </section>
+        {% endif %}
 
         <button type="submit" id="btn-submit-iv"
                 class="w-full btn-gold py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider shadow-xl">
-            Enviar Entrevista al Staff
+            {% if already_member %}Completar Registro y Entrar{% else %}Enviar Entrevista al Staff{% endif %}
         </button>
     </form>
     {% endif %}

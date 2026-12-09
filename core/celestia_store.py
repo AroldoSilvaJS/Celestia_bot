@@ -775,9 +775,16 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
         else:
             idol_registered_note = f"\n⚠️ Nota: <b>{stage_name}</b> fue registrada por otra persona mientras tanto; elige otra disponible en la Lista de Idols al entrar."
 
-    # Aprobar solicitud pendiente si existe + generar enlace personal de 1 uso
+    from core.telegram_auth import is_user_in_group
+    already_in_group = False
+    try:
+        already_in_group = is_user_in_group(uid)
+    except Exception:
+        already_in_group = False
+
+    # Si aún no está en el grupo, aprobar solicitud pendiente + enlace personal de 1 uso
     invite_url = ''
-    if group_id:
+    if group_id and not already_in_group:
         try:
             approve_chat_join_request(group_id, uid)
         except Exception:
@@ -809,17 +816,25 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
 
     note_block = f"\n📝 Nota del Staff: <i>{staff_note}</i>" if staff_note else ""
     link_block = f"\n\n🔗 <b>Tu enlace personal de acceso (1 solo uso):</b>\n{invite_url}" if invite_url else ""
-    msg = (
-        f"✦ <b>¡Tu entrevista en Celestia fue aprobada!</b> 🎉\n\n"
-        f"Rol asignado: <b>{'Idol' if role_choice == 'idol' else 'Cliente'}</b>"
-        f"{idol_registered_note}{note_block}{link_block}\n\n"
-        f"¡Bienvenid@ oficialmente a Celestia!"
-    )
+    if already_in_group:
+        msg = (
+            f"✦ <b>¡Tu registro en Celestia fue aprobado!</b> 🎉\n\n"
+            f"Rol asignado: <b>{'Idol' if role_choice == 'idol' else 'Cliente'}</b>"
+            f"{idol_registered_note}{note_block}\n\n"
+            f"Ya tienes acceso completo al Portal y al Directorio de Idols de Celestia."
+        )
+    else:
+        msg = (
+            f"✦ <b>¡Tu entrevista en Celestia fue aprobada!</b> 🎉\n\n"
+            f"Rol asignado: <b>{'Idol' if role_choice == 'idol' else 'Cliente'}</b>"
+            f"{idol_registered_note}{note_block}{link_block}\n\n"
+            f"¡Bienvenid@ oficialmente a Celestia!"
+        )
     send_telegram_msg(
         uid,
         msg,
         button_text="✦ Entrar a Celestia" if invite_url else "🧭 Abrir Portal Celestia",
-        button_url=invite_url if invite_url else "https://t.me/KingdomPleasure_bot",
+        button_url=invite_url if invite_url else _bot_url(),
     )
     return iv, True, 'Entrevista aprobada y notificación enviada al aspirante.'
 
@@ -895,4 +910,72 @@ def delete_user_completely(target_tg_id, actor_tg_id=0):
     except Exception:
         pass
     return True
+
+
+def full_reset_from_zero(actor_tg_id):
+    """Borra TODOS los miembros, idols, actividad, colas y datos antiguos para empezar desde 0.
+    Conserva únicamente la cuenta del Admin principal y la configuración de reglas/moderación de Celestia.
+    Todos los demás usuarios (incluidos quienes ya estén dentro del grupo) deberán registrarse desde 0."""
+    from core.models import UserRole, UserProfile, KingdomSetting, AdminAuditLog
+    from economy.models import Wallet, UserInventoryItem
+    from idols.models import (
+        IdolProfile, Post, PostComment, PostLike, PostUnlock,
+        CustomRequest, Review, UserPhotocard, Photocard,
+        PhotocardBox, PhotocardTrade, IdolTribute,
+    )
+    from pets.models import Pet
+
+    admin_id = int(actor_tg_id)
+
+    UserInventoryItem.objects.all().delete()
+    PhotocardTrade.objects.all().delete()
+    IdolTribute.objects.all().delete()
+    UserPhotocard.objects.all().delete()
+    Photocard.objects.all().delete()
+    PhotocardBox.objects.all().delete()
+    PostComment.objects.all().delete()
+    PostUnlock.objects.all().delete()
+    PostLike.objects.all().delete()
+    CustomRequest.objects.all().delete()
+    Review.objects.all().delete()
+    Post.objects.all().delete()
+    IdolProfile.objects.all().delete()
+    Pet.objects.all().delete()
+    AdminAuditLog.objects.all().delete()
+    UserRole.objects.all().delete()
+    UserProfile.objects.all().delete()
+    Wallet.objects.all().delete()
+
+    for prefix in ('ticket:', 'interview:', 'joinreq:', 'activity:', 'dossier:', 'invite:'):
+        KingdomSetting.objects.filter(key__startswith=prefix).delete()
+    KingdomSetting.objects.filter(key__in=[
+        'celestia_stats_v1',
+        'broadcast_active',
+        'broadcast_message',
+        'upcoming_box_active',
+        'feed_theme_active',
+    ]).delete()
+
+    UserRole.objects.create(telegram_id=admin_id, role='admin', staff_role='admin')
+    UserProfile.objects.create(telegram_user_id=admin_id, username='@AdminCelestia')
+    Wallet.objects.create(telegram_user_id=admin_id, balance=0)
+
+    AdminAuditLog.objects.create(
+        admin_tg_id=admin_id,
+        action='CELESTIA_FULL_RESET_ZERO',
+        details='Reinicio total desde 0 ejecutado: todos los miembros deben registrarse nuevamente.',
+    )
+    return True
+
+
+def _bot_url(start_param=''):
+    from django.conf import settings as _s
+    uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'KingdomPleasure_bot').lstrip('@')
+    return f"https://t.me/{uname}?start={start_param}" if start_param else f"https://t.me/{uname}"
+
+
+def _app_url(path=''):
+    from django.conf import settings as _s
+    base = getattr(_s, 'APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')
+    return f"{base}{path}"
 

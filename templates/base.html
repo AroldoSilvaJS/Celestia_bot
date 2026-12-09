@@ -269,11 +269,11 @@
         {% endblock %}
     </main>
 
-    <!-- Barra de Navegación Inferior (5 Pestañas Limpias) -->
+    <!-- Barra de Navegación Inferior (3 Pestañas Limpias) -->
     {% if not hide_bottom_nav %}
     <div class="fixed bottom-0 inset-x-0 z-[99999] pointer-events-none pb-[max(0.6rem,env(safe-area-inset-bottom))] px-3 pt-1.5">
         <nav class="max-w-md mx-auto pointer-events-auto bg-[#061326]/95 border border-vip-gold/35 backdrop-blur-xl rounded-2xl p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.95)]">
-            <div class="grid grid-cols-5 gap-1 items-center justify-items-stretch" id="bottom-nav-bar">
+            <div class="grid grid-cols-3 gap-1 items-center justify-items-stretch" id="bottom-nav-bar">
 
                 <button type="button" data-nav="/" onclick="universalNav('/')"
                         class="nav-tab w-full flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl">
@@ -285,18 +285,6 @@
                         class="nav-tab w-full flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl">
                     <span class="text-base leading-none">📋</span>
                     <span class="text-[9px] font-bold uppercase tracking-tight mt-1">Idols</span>
-                </button>
-
-                <button type="button" data-nav="/idols/photocards/" onclick="universalNav('/idols/photocards/')"
-                        class="nav-tab w-full flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-yellow-300 select-none rounded-xl">
-                    <span class="text-base leading-none">🎁</span>
-                    <span class="text-[9px] font-bold uppercase tracking-tight mt-1">Cajas</span>
-                </button>
-
-                <button type="button" data-nav="/economy/wallet/" onclick="universalNav('/economy/wallet/')"
-                        class="nav-tab w-full flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl">
-                    <span class="text-base leading-none">🎰</span>
-                    <span class="text-[9px] font-bold uppercase tracking-tight mt-1">Casino</span>
                 </button>
 
                 <button type="button" data-nav="/celestia/portal/" onclick="universalNav('/celestia/portal/')"
@@ -430,8 +418,7 @@
                     isActive = (path === '/');
                 } else if (tabPath === '/celestia/portal/') {
                     isActive = path.startsWith('/celestia/portal/') || path.startsWith('/celestia/staff/');
-                } else if (tabPath === '/economy/wallet/') {
-                    isActive = path.startsWith('/economy/');
+
                 } else {
                     isActive = path.startsWith(tabPath);
                 }

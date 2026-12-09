@@ -27,7 +27,7 @@ class TelegramSessionMiddleware:
                 pass
 
         # Rutas exentas (Admin, Webhooks, Archivos estáticos y Pago de Fianza)
-        exempt_paths = ['/admin/', '/telegram-webhook/', '/static/', '/media/', '/economy/bazar/buy/']
+        exempt_paths = ['/admin/', '/telegram-webhook/', '/static/', '/media/', '/economy/bazar/buy/', '/celestia/entrevista/']
         if any(request.path.startswith(p) for p in exempt_paths):
             return self.get_response(request)
 
