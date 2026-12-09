@@ -21,6 +21,14 @@
     </div>
     {% endif %}
 
+    {% if is_admin %}
+    <button type="button" onclick="universalNav('/admin-panel/')"
+            class="w-full min-h-[44px] px-4 rounded-2xl bg-gradient-to-r from-amber-500/20 to-sky-500/20 border border-amber-400/50 text-xs font-extrabold text-amber-200 flex items-center justify-between active:scale-[0.98] transition-all">
+        <span>👑 Gestionar Roles (Añadir / Editar / Quitar)</span>
+        <span class="text-amber-300">→</span>
+    </button>
+    {% endif %}
+
     <!-- Navegación Staff -->
     <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
         <button type="button" onclick="switchStaffTab('actividad')" id="stab-btn-actividad"
@@ -353,6 +361,36 @@
                     <span class="text-amber-200 font-semibold">{{ idl.stage_name }}</span>{% if not forloop.last %}, {% endif %}
                     {% endfor %}
                 </div>
+                {% endif %}
+
+                {% if is_admin and inspected_role %}
+                <!-- Editor rápido de roles del usuario -->
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                      class="p-3 rounded-xl bg-slate-950/80 border border-amber-400/30 flex flex-col gap-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="moderacion">
+                    <input type="hidden" name="inspect" value="{{ inspected_member.tg_id }}">
+                    <input type="hidden" name="target_tg_id" value="{{ inspected_member.tg_id }}">
+                    <input type="hidden" name="action" value="update_member_roles">
+                    <p class="text-[11px] font-bold text-amber-300">🎭 Roles del usuario</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <select name="new_role" class="min-h-[38px] rounded-xl bg-black border border-pink-500/40 px-2 text-xs font-bold text-pink-200">
+                            <option value="idol" {% if inspected_role.role == 'idol' %}selected{% endif %}>🎀 Idol</option>
+                            <option value="cliente" {% if inspected_role.role == 'cliente' %}selected{% endif %}>💎 Cliente</option>
+                            <option value="none" {% if inspected_role.role == 'none' %}selected{% endif %}>⚪ Quitar rol</option>
+                        </select>
+                        <select name="new_staff" class="min-h-[38px] rounded-xl bg-black border border-amber-500/40 px-2 text-xs font-bold text-amber-200">
+                            <option value="none" {% if inspected_role.staff_role == 'none' %}selected{% endif %}>👤 Sin Staff</option>
+                            <option value="moderador" {% if inspected_role.staff_role == 'moderador' %}selected{% endif %}>🛡️ Mod</option>
+                            <option value="admin" {% if inspected_role.staff_role == 'admin' %}selected{% endif %}>👑 Admin</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="min-h-[38px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs">
+                        Guardar Roles
+                    </button>
+                </form>
                 {% endif %}
 
                 <!-- Acciones de moderación -->

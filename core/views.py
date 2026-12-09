@@ -348,33 +348,176 @@ def admin_panel(request, admin_tg_id):
             messages.success(request, msg)
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
+        elif accion == 'add_user_role':
+            identifier = (request.POST.get('identifier') or '').strip()
+            username_label = (request.POST.get('username_label') or '').strip()
+            new_role = (request.POST.get('new_role') or 'cliente').strip().lower()
+            new_staff = (request.POST.get('new_staff') or 'none').strip().lower()
+            idol_stage = (request.POST.get('idol_stage_name') or '').strip()[:60]
+            idol_group = (request.POST.get('idol_group') or '').strip()[:60]
+
+            if new_role not in ('idol', 'cliente', 'none'):
+                new_role = 'cliente'
+            if new_staff not in ('none', 'moderador', 'admin'):
+                new_staff = 'none'
+
+            target_id = None
+            if identifier.isdigit():
+                target_id = int(identifier)
+            elif identifier:
+                clean_u = identifier.lstrip('@')
+                found_p = (
+                    UserProfile.objects.filter(username__iexact=f"@{clean_u}").first()
+                    or UserProfile.objects.filter(username__iexact=clean_u).first()
+                )
+                if found_p:
+                    target_id = int(found_p.telegram_user_id)
+
+            if not target_id:
+                messages.error(request, "No se encontró ese usuario. Ingresa su Telegram ID numérico (puede obtenerlo con /id) o un @usuario ya registrado.")
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
+
+            if str(target_id) == str(ADMIN_TG_ID):
+                new_staff = 'admin'
+            if idol_stage:
+                new_role = 'idol'
+
+            r_obj, _ = UserRole.objects.update_or_create(
+                telegram_id=target_id,
+                defaults={'role': new_role, 'staff_role': new_staff},
+            )
+            prof, _ = UserProfile.objects.get_or_create(
+                telegram_user_id=target_id,
+                defaults={'username': f"Miembro_{str(target_id)[-4:]}"},
+            )
+            if username_label:
+                clean_lbl = username_label if username_label.startswith('@') else f"@{username_label}"
+                prof.username = clean_lbl
+                prof.save(update_fields=['username'])
+                IdolProfile.objects.filter(telegram_user_id=target_id).update(owner_username=clean_lbl)
+
+            idol_note = ""
+            if idol_stage:
+                dup = IdolProfile.objects.filter(stage_name__iexact=idol_stage).exclude(telegram_user_id=target_id).first()
+                if dup:
+                    messages.warning(request, f"Rol guardado, pero la Idol «{dup.stage_name}» ya pertenece a {dup.get_display_owner()}.")
+                else:
+                    IdolProfile.objects.update_or_create(
+                        telegram_user_id=target_id,
+                        stage_name=idol_stage,
+                        defaults={
+                            'group': idol_group,
+                            'owner_username': prof.username or f"Miembro_{str(target_id)[-4:]}",
+                            'bio': f"Idol asignada en Celestia ({idol_group or 'K-Pop'}).",
+                        },
+                    )
+                    idol_note = f" + Idol {idol_stage}"
+
+            AdminAuditLog.objects.create(
+                admin_tg_id=admin_tg_id,
+                action='add_user_role',
+                target_tg_id=target_id,
+                details=f"Asignado rol={new_role}, staff={new_staff}{idol_note}",
+            )
+            messages.success(request, f"✦ Roles guardados para {prof.username or target_id}: Rol={new_role.upper()} · Staff={new_staff.upper()}{idol_note}.")
+            return redirect(f"{request.path}?tg_id={admin_tg_id}")
+
         elif accion == 'change_game_role':
             target_id = int(request.POST.get('target_id'))
-            new_role = request.POST.get('new_role')
-            UserRole.objects.filter(telegram_id=target_id).update(role=new_role)
+            new_role = (request.POST.get('new_role') or 'none').strip().lower()
+            if new_role not in ('idol', 'cliente', 'none'):
+                new_role = 'none'
+            r_obj, _ = UserRole.objects.get_or_create(telegram_id=target_id, defaults={'role': new_role, 'staff_role': 'none'})
+            r_obj.role = new_role
+            r_obj.save(update_fields=['role'])
             AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='game_role_change', target_tg_id=target_id, details=f"Rol de juego cambiado a {new_role}")
-            
-            if is_ajax:
-                return JsonResponse({'success': True, 'message': f"Rol cambiado a {new_role.upper()}"})
 
-            messages.success(request, f"🎭 Rol de juego de {target_id} actualizado a {new_role.upper()}.")
+            lbl = {'idol': '🎀 IDOL', 'cliente': '💎 CLIENTE', 'none': '⚪ SIN ROL'}[new_role]
+            if is_ajax:
+                return JsonResponse({'success': True, 'message': f"Rol actualizado a {lbl}", 'role': new_role})
+
+            messages.success(request, f"🎭 Rol de juego de {target_id} actualizado a {lbl}.")
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'change_staff_role':
             target_id = int(request.POST.get('target_id'))
-            new_staff = request.POST.get('new_staff')
-            r_obj = UserRole.objects.filter(telegram_id=target_id).first()
-            if r_obj:
-                r_obj.staff_role = new_staff
-                if r_obj.role in ('admin', 'moderador'):
-                    r_obj.role = 'idol' if IdolProfile.objects.filter(telegram_user_id=target_id).exists() else 'cliente'
-                r_obj.save(update_fields=['staff_role', 'role'])
-            AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='staff_role_change', target_tg_id=target_id, details=f"Cargo de staff: {new_staff}")
-            
-            if is_ajax:
-                return JsonResponse({'success': True, 'message': f"Cargo cambiado a {new_staff.upper()}"})
+            new_staff = (request.POST.get('new_staff') or 'none').strip().lower()
+            if new_staff not in ('none', 'moderador', 'admin'):
+                new_staff = 'none'
+            if str(target_id) == str(ADMIN_TG_ID) and new_staff != 'admin':
+                err = "No puedes quitar el cargo de Admin a la cuenta principal."
+                if is_ajax:
+                    return JsonResponse({'success': False, 'error': err})
+                messages.error(request, err)
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
-            messages.success(request, f"🛡️ Cargo de Staff de {target_id} actualizado a {new_staff.upper()}.")
+            r_obj, _ = UserRole.objects.get_or_create(telegram_id=target_id, defaults={'role': 'cliente', 'staff_role': new_staff})
+            r_obj.staff_role = new_staff
+            if r_obj.role in ('admin', 'moderador'):
+                r_obj.role = 'idol' if IdolProfile.objects.filter(telegram_user_id=target_id).exists() else 'cliente'
+            r_obj.save(update_fields=['staff_role', 'role'])
+            AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='staff_role_change', target_tg_id=target_id, details=f"Cargo de staff: {new_staff}")
+
+            lbl = {'admin': '👑 ADMIN', 'moderador': '🛡️ MOD', 'none': '👤 SIN CARGO'}[new_staff]
+            if is_ajax:
+                return JsonResponse({'success': True, 'message': f"Cargo actualizado a {lbl}", 'staff_role': new_staff})
+
+            messages.success(request, f"🛡️ Cargo de Staff de {target_id} actualizado a {lbl}.")
+            return redirect(f"{request.path}?tg_id={admin_tg_id}")
+
+        elif accion == 'clear_user_roles':
+            target_id = int(request.POST.get('target_id'))
+            r_obj, _ = UserRole.objects.get_or_create(telegram_id=target_id, defaults={'role': 'none', 'staff_role': 'none'})
+            r_obj.role = 'none'
+            r_obj.staff_role = 'admin' if str(target_id) == str(ADMIN_TG_ID) else 'none'
+            r_obj.save(update_fields=['role', 'staff_role'])
+            AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='clear_user_roles', target_tg_id=target_id, details="Roles retirados")
+            msg = "🚫 Roles retirados (se conserva Admin principal)." if str(target_id) == str(ADMIN_TG_ID) else "🚫 Todos los roles retirados del usuario."
+            if is_ajax:
+                return JsonResponse({'success': True, 'message': msg, 'role': r_obj.role, 'staff_role': r_obj.staff_role})
+            messages.success(request, msg)
+            return redirect(f"{request.path}?tg_id={admin_tg_id}")
+
+        elif accion == 'assign_idol_to_user':
+            target_id = int(request.POST.get('target_id'))
+            stage_name = (request.POST.get('stage_name') or '').strip()[:60]
+            group_name = (request.POST.get('group_name') or '').strip()[:60]
+            if not stage_name:
+                messages.error(request, "Escribe el nombre artístico de la Idol.")
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
+            dup = IdolProfile.objects.filter(stage_name__iexact=stage_name).exclude(telegram_user_id=target_id).first()
+            if dup:
+                messages.error(request, f"«{dup.stage_name}» ya pertenece a {dup.get_display_owner()}.")
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
+            prof, _ = UserProfile.objects.get_or_create(telegram_user_id=target_id)
+            IdolProfile.objects.update_or_create(
+                telegram_user_id=target_id,
+                stage_name=stage_name,
+                defaults={
+                    'group': group_name,
+                    'owner_username': prof.username or f"Miembro_{str(target_id)[-4:]}",
+                    'bio': f"Idol asignada por Staff ({group_name or 'K-Pop'}).",
+                },
+            )
+            r_obj, _ = UserRole.objects.get_or_create(telegram_id=target_id, defaults={'role': 'idol', 'staff_role': 'none'})
+            r_obj.role = 'idol'
+            if str(target_id) == str(ADMIN_TG_ID):
+                r_obj.staff_role = 'admin'
+            r_obj.save(update_fields=['role', 'staff_role'])
+            AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='assign_idol', target_tg_id=target_id, details=f"Idol asignada: {stage_name} ({group_name})")
+            messages.success(request, f"🎀 Idol «{stage_name}» asignada a {prof.username or target_id}.")
+            return redirect(f"{request.path}?tg_id={admin_tg_id}")
+
+        elif accion == 'remove_idol_from_user':
+            idol_id = request.POST.get('idol_id', '').strip()
+            if idol_id.isdigit():
+                idol_obj = IdolProfile.objects.filter(id=int(idol_id)).first()
+                if idol_obj:
+                    t_uid = idol_obj.telegram_user_id
+                    s_name = idol_obj.stage_name
+                    idol_obj.delete()
+                    AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='remove_idol', target_tg_id=t_uid, details=f"Idol retirada: {s_name}")
+                    messages.success(request, f"✕ Idol «{s_name}» retirada del usuario.")
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'delete_user':
@@ -523,39 +666,54 @@ def admin_panel(request, admin_tg_id):
         UserProfile.objects.get_or_create(telegram_user_id=m_id, defaults={'username': f'Miembro_{str(m_id)[-4:]}'})
 
     usuarios_roles = list(UserRole.objects.all().order_by('-id'))
-    user_ids = [u.telegram_user_id for u in usuarios_roles]
+    user_ids = [u.telegram_id for u in usuarios_roles]
 
     profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.filter(telegram_user_id__in=user_ids)}
     idols_map = {}
-    for i in IdolProfile.objects.filter(telegram_user_id__in=user_ids):
+    idols_objs_map = {}
+    for i in IdolProfile.objects.filter(telegram_user_id__in=user_ids).order_by('stage_name'):
         idols_map.setdefault(i.telegram_user_id, []).append(i.stage_name)
+        idols_objs_map.setdefault(i.telegram_user_id, []).append({'id': i.id, 'stage_name': i.stage_name, 'group': i.group or ''})
 
     total_oro = 0
     total_bans = 0
     total_inmunes = 0
+    total_staff = 0
+    total_idols_users = 0
+    total_clientes = 0
 
     for u in usuarios_roles:
-        prof = profiles_map.get(u.telegram_user_id)
+        prof = profiles_map.get(u.telegram_id)
         u.balance = 0
         u.profile = prof
-        u.display_name = prof.username if (prof and prof.username) else f"Noble_{str(u.telegram_id)[-4:]}"
+        u.display_name = prof.username if (prof and prof.username) else f"Miembro_{str(u.telegram_id)[-4:]}"
         u.display_username = f"@{prof.username.replace('@','')}" if (prof and prof.username and not str(prof.username).isdigit()) else "Sin @"
         u.user_level = prof.level if prof else 1
         u.idol_names = idols_map.get(u.telegram_id, [])
-        
-        staff = getattr(u, 'staff_role', 'none')
+        u.idol_objs = idols_objs_map.get(u.telegram_id, [])
+
+        staff = getattr(u, 'staff_role', 'none') or 'none'
         u.is_user_admin = (str(u.telegram_id) == ADMIN_TG_ID) or (staff == 'admin') or (u.role == 'admin')
-        u.is_user_mod = (staff == 'moderador') or (u.role == 'moderador')
+        u.is_user_mod = (not u.is_user_admin) and ((staff == 'moderador') or (u.role == 'moderador'))
         u.is_user_idol = (u.role == 'idol') or (len(u.idol_names) > 0)
-        
-        u.user_rank = prof.get_rank_name(is_idol=u.is_user_idol) if prof else "Curioso"
-        
+        u.is_user_client = (u.role in ('cliente', 'client', 'vip')) and not u.is_user_idol
+        u.effective_game_role = 'idol' if u.role == 'idol' else ('cliente' if u.role in ('cliente', 'client', 'vip') else 'none')
+        u.effective_staff_role = 'admin' if u.is_user_admin else ('moderador' if u.is_user_mod else 'none')
+
+        if u.is_user_admin or u.is_user_mod:
+            total_staff += 1
+        if u.is_user_idol:
+            total_idols_users += 1
+        elif u.is_user_client:
+            total_clientes += 1
+
+        u.user_rank = prof.get_rank_name(is_idol=u.is_user_idol) if prof else "Miembro"
+
         u.is_shield_active = prof.is_shield_active if prof else False
         u.shield_days = prof.days_of_shield_remaining if prof else 0
         if u.is_shield_active:
             total_inmunes += 1
 
-        total_oro += u.balance
         if u.is_banned:
             total_bans += 1
 
@@ -587,6 +745,9 @@ def admin_panel(request, admin_tg_id):
         'usuarios': usuarios_roles,
         'idols': idols,
         'total_usuarios': len(usuarios_roles),
+        'total_staff': total_staff,
+        'total_idols_users': total_idols_users,
+        'total_clientes': total_clientes,
         'total_oro': total_oro,
         'total_baneados': total_bans,
         'total_inmunes': total_inmunes,

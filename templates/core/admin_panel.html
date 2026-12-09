@@ -84,24 +84,24 @@
   <!-- 📊 CUADRO DE MANDO CELESTIA -->
   <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
     <div class="admin-card p-3 rounded-2xl border border-sky-400/40 text-center shadow">
-      <span class="text-[9.5px] text-sky-300 uppercase font-bold tracking-wider">Población</span>
+      <span class="text-[9.5px] text-sky-300 uppercase font-bold tracking-wider">Miembros</span>
       <p class="text-2xl font-black text-white mt-0.5">{{ total_usuarios }}</p>
-      <span class="text-[8.5px] text-stone-400 font-mono">Miembros Registrados</span>
+      <span class="text-[8.5px] text-stone-400 font-mono">Censo Celestia</span>
     </div>
     <div class="admin-card p-3 rounded-2xl border border-yellow-500/40 text-center shadow">
-      <span class="text-[9.5px] text-yellow-400 uppercase font-bold tracking-wider">Monedas Totales</span>
-      <p class="text-xl font-black text-yellow-300 mt-0.5" id="stat-total-oro">{{ total_oro }} 🪙</p>
-      <span class="text-[8.5px] text-stone-400 font-mono">En Bóvedas</span>
-    </div>
-    <div class="admin-card p-3 rounded-2xl border border-emerald-500/40 text-center shadow">
-      <span class="text-[9.5px] text-emerald-400 uppercase font-bold tracking-wider">Con Hiatus</span>
-      <p class="text-2xl font-black text-emerald-300 mt-0.5">{{ total_inmunes }} 🛡️</p>
-      <span class="text-[8.5px] text-emerald-400/70 font-mono">Protegidos</span>
+      <span class="text-[9.5px] text-yellow-400 uppercase font-bold tracking-wider">Staff / Admins</span>
+      <p class="text-2xl font-black text-yellow-300 mt-0.5">{{ total_staff }} 👑</p>
+      <span class="text-[8.5px] text-stone-400 font-mono">Administración</span>
     </div>
     <div class="admin-card p-3 rounded-2xl border border-rose-500/40 text-center shadow">
-      <span class="text-[9.5px] text-rose-400 uppercase font-bold tracking-wider">Restringidos</span>
-      <p class="text-2xl font-black text-rose-400 mt-0.5">{{ total_baneados }} ⛓️</p>
-      <span class="text-[8.5px] text-rose-400/70 font-mono">Sancionados</span>
+      <span class="text-[9.5px] text-rose-300 uppercase font-bold tracking-wider">Idols</span>
+      <p class="text-2xl font-black text-rose-300 mt-0.5">{{ total_idols_users }} 🎀</p>
+      <span class="text-[8.5px] text-rose-300/70 font-mono">Activas en Rol</span>
+    </div>
+    <div class="admin-card p-3 rounded-2xl border border-emerald-500/40 text-center shadow">
+      <span class="text-[9.5px] text-emerald-300 uppercase font-bold tracking-wider">Clientes</span>
+      <p class="text-2xl font-black text-emerald-300 mt-0.5">{{ total_clientes }} 💎</p>
+      <span class="text-[8.5px] text-emerald-300/70 font-mono">Miembros VIP</span>
     </div>
   </div>
 
@@ -125,144 +125,249 @@
     </button>
   </div>
 
-  <!-- 👥 PESTAÑA 1: CENSO DE SÚBDITOS -->
-  <div id="adm-panel-censo" class="admin-card p-4 rounded-3xl space-y-3.5 shadow-xl">
-    
-    <div class="flex flex-col sm:flex-row justify-between items-center gap-2 border-b border-white/10 pb-3">
-      <div>
-        <h2 class="text-sm font-black text-yellow-400 uppercase tracking-wider">
-          Censo de Miembros — Celestia ({{ total_usuarios }})
-        </h2>
-        <p class="text-[10px] text-stone-400">Edición rápida sin recargas de página</p>
+  <!-- 👥 PESTAÑA 1: CENSO Y GESTIÓN COMPLETA DE ROLES -->
+  <div id="adm-panel-censo" class="space-y-3.5">
+
+    <!-- ➕ AÑADIR O ASIGNAR ROL A UN USUARIO -->
+    <div class="admin-card p-4 rounded-3xl border border-yellow-500/35 shadow-xl space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xs font-black text-yellow-300 uppercase tracking-wider">
+            ➕ Añadir / Asignar Rol a Usuario
+          </h2>
+          <p class="text-[10px] text-stone-400 mt-0.5">
+            Agrega un usuario por Telegram ID (se obtiene con <code>/id</code>) o por <code>@usuario</code> y combina Staff + Rol de juego.
+          </p>
+        </div>
+        <button type="button" onclick="document.getElementById('addRoleFormBody').classList.toggle('hidden')"
+                class="px-3 py-1.5 rounded-xl bg-yellow-500/15 border border-yellow-500/40 text-yellow-300 text-[10px] font-extrabold uppercase shrink-0">
+          Mostrar / Ocultar
+        </button>
       </div>
 
-      <div class="relative w-full sm:w-64">
-        <span class="absolute inset-y-0 left-2.5 flex items-center text-xs opacity-50">🔍</span>
-        <input type="text" id="searchInput" onkeyup="filtrarUsuarios()" 
-               placeholder="Buscar por @usuario, nombre o ID..." 
-               class="w-full bg-[#07152b]/90 border border-yellow-500/40 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-yellow-400">
-      </div>
+      <form id="addRoleFormBody" method="POST" action="?tg_id={{ admin_tg_id }}" class="space-y-2.5 pt-2 border-t border-white/10">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="add_user_role">
+        <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input type="text" name="identifier" required placeholder="Telegram ID (ej: 7474444797) o @usuario"
+                 class="w-full bg-[#061224] border border-sky-400/35 rounded-xl px-3 py-2 text-xs text-white placeholder-stone-500">
+          <input type="text" name="username_label" placeholder="@usuario o apodo (opcional)"
+                 class="w-full bg-[#061224] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-stone-500">
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[9.5px] font-bold uppercase text-pink-300 mb-1">Rol de Juego</label>
+            <select name="new_role" class="w-full bg-[#061224] border border-pink-500/45 rounded-xl px-2.5 py-2 text-xs font-bold text-pink-200">
+              <option value="idol">🎀 Idol</option>
+              <option value="cliente">💎 Cliente</option>
+              <option value="none">⚪ Sin rol de juego</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[9.5px] font-bold uppercase text-yellow-300 mb-1">Cargo de Staff</label>
+            <select name="new_staff" class="w-full bg-[#061224] border border-yellow-500/45 rounded-xl px-2.5 py-2 text-xs font-bold text-yellow-200">
+              <option value="none">👤 Miembro (Sin Staff)</option>
+              <option value="moderador">🛡️ Moderador</option>
+              <option value="admin">👑 Admin</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <input type="text" name="idol_stage_name" maxlength="60" placeholder="Idol opcional (ej: Karina)"
+                 class="w-full bg-[#061224] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-stone-500">
+          <input type="text" name="idol_group" maxlength="60" placeholder="Grupo K-Pop (ej: aespa)"
+                 class="w-full bg-[#061224] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-stone-500">
+        </div>
+
+        <button type="submit" class="w-full btn-gold py-2.5 rounded-xl text-xs font-black shadow-lg active:scale-[0.98] transition-all">
+          ✦ Guardar / Asignar Rol
+        </button>
+      </form>
     </div>
 
-    <!-- Lista de Usuarios -->
-    <div class="flex flex-col gap-2.5" id="userListContainer">
-      {% for u in usuarios %}
-      <div id="user-row-{{ u.telegram_id }}" 
-           class="user-item bg-[#08172f]/80 border border-white/10 p-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow transition-all duration-300"
-           data-search="{{ u.display_name|lower }} {{ u.display_username|lower }} {{ u.telegram_id }} {{ u.role }} {{ u.staff_role }}">
-        
-        <div class="flex items-center gap-3">
-          <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-xl shadow flex-shrink-0
-            {% if u.is_user_admin and u.is_user_idol %}bg-gradient-to-br from-amber-900 to-purple-900 border-2 border-yellow-400 text-yellow-300
-            {% elif u.is_user_admin %}bg-amber-950/80 border border-amber-400 text-yellow-300
-            {% elif u.is_user_mod and u.is_user_idol %}bg-gradient-to-br from-sky-950 to-pink-900 border-2 border-purple-400 text-sky-200
-            {% elif u.is_user_mod %}bg-sky-950/80 border border-purple-400 text-sky-300
-            {% elif u.is_user_idol %}bg-rose-950/80 border border-rose-500 text-rose-300
-            {% else %}bg-neutral-900 border border-neutral-700 text-stone-300{% endif %}">
-            <span>
-              {% if u.is_user_admin %}👑{% elif u.is_user_mod %}🛡️{% elif u.is_user_idol %}🌹{% else %}🥂{% endif %}
-            </span>
+    <!-- LISTA DE USUARIOS Y EDICIÓN / RETIRO DE ROLES -->
+    <div class="admin-card p-4 rounded-3xl space-y-3 shadow-xl">
+      <div class="flex flex-col sm:flex-row justify-between items-center gap-2 border-b border-white/10 pb-3">
+        <div>
+          <h2 class="text-sm font-black text-yellow-400 uppercase tracking-wider">
+            Roles y Miembros — Celestia ({{ total_usuarios }})
+          </h2>
+          <p class="text-[10px] text-stone-400">Edita, combina o quita roles (Admin, Mod, Idol, Cliente) al instante</p>
+        </div>
+
+        <div class="relative w-full sm:w-64">
+          <span class="absolute inset-y-0 left-2.5 flex items-center text-xs opacity-50">🔍</span>
+          <input type="text" id="searchInput" onkeyup="filtrarUsuarios()"
+                 placeholder="Buscar por @usuario, idol o ID..."
+                 class="w-full bg-[#07152b]/90 border border-yellow-500/40 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-yellow-400">
+        </div>
+      </div>
+
+      <!-- Filtros por Rol -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button type="button" onclick="setRoleFilter('all', this)" class="role-filter-btn px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-yellow-500 text-black">Todos</button>
+        <button type="button" onclick="setRoleFilter('staff', this)" class="role-filter-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/5 text-amber-300 border border-amber-500/30">👑 Staff</button>
+        <button type="button" onclick="setRoleFilter('idol', this)" class="role-filter-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/5 text-rose-300 border border-rose-500/30">🎀 Idols</button>
+        <button type="button" onclick="setRoleFilter('cliente', this)" class="role-filter-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/5 text-sky-300 border border-sky-500/30">💎 Clientes</button>
+        <button type="button" onclick="setRoleFilter('none', this)" class="role-filter-btn px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/5 text-stone-300 border border-white/15">⚪ Sin rol</button>
+      </div>
+
+      <!-- Lista de Usuarios -->
+      <div class="flex flex-col gap-2.5" id="userListContainer">
+        {% for u in usuarios %}
+        <div id="user-row-{{ u.telegram_id }}"
+             class="user-item bg-[#08172f]/85 border border-white/10 p-3.5 rounded-2xl flex flex-col gap-3 shadow transition-all duration-300"
+             data-search="{{ u.display_name|lower }} {{ u.display_username|lower }} {{ u.telegram_id }} {{ u.effective_game_role }} {{ u.effective_staff_role }} {{ u.idol_names|join:' '|lower }}"
+             data-staff="{% if u.is_user_admin or u.is_user_mod %}1{% else %}0{% endif %}"
+             data-idol="{% if u.is_user_idol %}1{% else %}0{% endif %}"
+             data-cliente="{% if u.is_user_client %}1{% else %}0{% endif %}"
+             data-none="{% if not u.is_user_admin and not u.is_user_mod and not u.is_user_idol and not u.is_user_client %}1{% else %}0{% endif %}">
+
+          <div class="flex items-start justify-between gap-2.5">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-11 h-11 rounded-2xl flex items-center justify-center text-lg shadow shrink-0
+                {% if u.is_user_admin and u.is_user_idol %}bg-gradient-to-br from-amber-900 to-rose-900 border-2 border-yellow-400 text-yellow-300
+                {% elif u.is_user_admin %}bg-amber-950/80 border border-amber-400 text-yellow-300
+                {% elif u.is_user_mod and u.is_user_idol %}bg-gradient-to-br from-sky-950 to-rose-900 border-2 border-sky-400 text-sky-200
+                {% elif u.is_user_mod %}bg-sky-950/80 border border-sky-400 text-sky-300
+                {% elif u.is_user_idol %}bg-rose-950/80 border border-rose-500 text-rose-300
+                {% elif u.is_user_client %}bg-sky-950/60 border border-sky-500/40 text-sky-200
+                {% else %}bg-neutral-900 border border-neutral-700 text-stone-400{% endif %}">
+                <span>
+                  {% if u.is_user_admin %}👑{% elif u.is_user_mod %}🛡️{% elif u.is_user_idol %}🎀{% elif u.is_user_client %}💎{% else %}⚪{% endif %}
+                </span>
+              </div>
+
+              <div class="flex flex-col min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-black text-white truncate max-w-[140px]">{{ u.display_name }}</span>
+                  <span class="text-[10px] font-mono text-sky-300 font-bold bg-sky-950/70 px-1.5 py-0.5 rounded border border-sky-700/40">
+                    {{ u.display_username }}
+                  </span>
+                  <span class="font-mono text-stone-400 text-[9.5px]">ID {{ u.telegram_id }}</span>
+                </div>
+
+                <!-- Badges en vivo -->
+                <div class="flex items-center gap-1 flex-wrap mt-1" id="role-badges-{{ u.telegram_id }}">
+                  {% if u.is_user_admin %}
+                    <span class="text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/50 px-1.5 py-0.5 rounded font-black uppercase">👑 Admin</span>
+                  {% elif u.is_user_mod %}
+                    <span class="text-[9px] bg-sky-500/20 text-sky-300 border border-sky-400/45 px-1.5 py-0.5 rounded font-black uppercase">🛡️ Mod</span>
+                  {% endif %}
+
+                  {% if u.is_user_idol %}
+                    <span class="text-[9px] bg-rose-500/20 text-rose-300 border border-rose-500/50 px-1.5 py-0.5 rounded font-black uppercase">🎀 Idol</span>
+                  {% elif u.is_user_client %}
+                    <span class="text-[9px] bg-sky-500/15 text-sky-200 border border-sky-400/35 px-1.5 py-0.5 rounded font-bold uppercase">💎 Cliente</span>
+                  {% elif not u.is_user_admin and not u.is_user_mod %}
+                    <span class="text-[9px] bg-white/5 text-stone-400 border border-white/15 px-1.5 py-0.5 rounded font-bold uppercase">⚪ Sin rol</span>
+                  {% endif %}
+
+                  <span id="shield-badge-{{ u.telegram_id }}" class="{% if not u.is_shield_active %}hidden{% endif %} text-[9px] bg-emerald-950 text-emerald-300 border border-emerald-500 px-1.5 py-0.5 rounded font-black">
+                    🛡️ Hiatus (<span id="shield-days-{{ u.telegram_id }}">{{ u.shield_days }}</span>d)
+                  </span>
+
+                  <span id="ban-badge-{{ u.telegram_id }}" class="{% if not u.is_banned %}hidden{% endif %} text-[9px] bg-rose-950 text-rose-300 border border-rose-700 px-1.5 py-0.5 rounded font-black">
+                    BANEADO
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="flex flex-col min-w-0">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="text-xs font-black text-white truncate max-w-[130px]">{{ u.display_name }}</span>
-              <span class="text-[10px] font-mono text-sky-300 font-bold bg-sky-950/70 px-1.5 py-0.2 rounded border border-purple-800/40">
-                {{ u.display_username }}
-              </span>
+          <!-- Idols asignadas (con botón quitar ✕ y botón + Idol) -->
+          <div class="flex items-center gap-1.5 flex-wrap">
+            {% for idl in u.idol_objs %}
+              <form method="POST" action="?tg_id={{ admin_tg_id }}" class="inline-flex items-center gap-1 bg-rose-950/60 border border-rose-500/35 rounded-lg px-2 py-0.5">
+                {% csrf_token %}
+                <input type="hidden" name="accion" value="remove_idol_from_user">
+                <input type="hidden" name="idol_id" value="{{ idl.id }}">
+                <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
+                <span class="text-[10px] font-bold text-rose-200">🎀 {{ idl.stage_name }}{% if idl.group %} ({{ idl.group }}){% endif %}</span>
+                <button type="submit" onclick="return confirm('¿Quitar a {{ idl.stage_name|escapejs }} de este usuario?')"
+                        class="text-rose-300 hover:text-white text-[11px] font-black ml-0.5" title="Quitar Idol">✕</button>
+              </form>
+            {% endfor %}
+            <button type="button" onclick="document.getElementById('add-idol-form-{{ u.telegram_id }}').classList.toggle('hidden')"
+                    class="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-400/35 text-rose-200 text-[10px] font-bold hover:bg-rose-500/25">
+              + Asignar Idol
+            </button>
+          </div>
 
-              {% if u.is_user_admin %}
-                <span class="text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/50 px-1.5 py-0.2 rounded font-black uppercase">Admin</span>
-              {% elif u.is_user_mod %}
-                <span class="text-[9px] bg-purple-500/20 text-sky-300 border border-sky-400/45 px-1.5 py-0.2 rounded font-black uppercase">Mod 🛡️</span>
-              {% endif %}
+          <!-- Mini formulario oculto para asignar Idol a este usuario -->
+          <form id="add-idol-form-{{ u.telegram_id }}" method="POST" action="?tg_id={{ admin_tg_id }}"
+                class="hidden grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-2.5 rounded-xl bg-black/35 border border-rose-500/30">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="assign_idol_to_user">
+            <input type="hidden" name="target_id" value="{{ u.telegram_id }}">
+            <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
+            <input type="text" name="stage_name" required maxlength="60" placeholder="Nombre Idol (ej: Wonyoung)"
+                   class="bg-[#061224] border border-white/15 rounded-lg px-2.5 py-1.5 text-[11px] text-white">
+            <input type="text" name="group_name" maxlength="60" placeholder="Grupo (ej: IVE)"
+                   class="bg-[#061224] border border-white/15 rounded-lg px-2.5 py-1.5 text-[11px] text-white">
+            <button type="submit" class="rounded-lg bg-rose-500 text-white font-extrabold text-[11px] py-1.5">
+              Guardar Idol
+            </button>
+          </form>
 
-              {% if u.is_user_idol %}
-                <span class="text-[9px] bg-rose-500/20 text-rose-300 border border-rose-500/50 px-1.5 py-0.2 rounded font-black uppercase">Idol ✨</span>
-              {% else %}
-                <span class="text-[9px] bg-yellow-500/20 text-yellow-300 border border-yellow-500/40 px-1.5 py-0.2 rounded font-bold uppercase">Cliente</span>
-              {% endif %}
-
-              <span id="shield-badge-{{ u.telegram_id }}" class="{% if not u.is_shield_active %}hidden{% endif %} text-[9px] bg-emerald-950 text-emerald-300 border border-emerald-500 px-1.5 py-0.2 rounded font-black">
-                🛡️ Inmune (<span id="shield-days-{{ u.telegram_id }}">{{ u.shield_days }}</span>d)
-              </span>
-
-              <span id="ban-badge-{{ u.telegram_id }}" class="{% if not u.is_banned %}hidden{% endif %} text-[9px] bg-rose-950 text-rose-300 border border-rose-700 px-1.5 py-0.2 rounded font-black">
-                BANEADO
-              </span>
+          <!-- CONTROLES DE ROLES (EDITAR Y QUITAR AL INSTANTE) -->
+          <div class="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
+            <div>
+              <label class="block text-[9px] uppercase font-bold text-pink-300/80 mb-1">Rol de Juego</label>
+              <select id="game-role-sel-{{ u.telegram_id }}" onchange="ajaxChangeGameRole({{ u.telegram_id }}, this.value)"
+                      class="w-full bg-black border border-pink-700/60 rounded-lg px-2 py-1.5 text-[11px] font-bold text-pink-200 cursor-pointer">
+                <option value="idol" {% if u.effective_game_role == 'idol' %}selected{% endif %}>🎀 Idol</option>
+                <option value="cliente" {% if u.effective_game_role == 'cliente' %}selected{% endif %}>💎 Cliente</option>
+                <option value="none" {% if u.effective_game_role == 'none' %}selected{% endif %}>⚪ Quitar rol</option>
+              </select>
             </div>
-
-            <div class="flex items-center gap-2 text-[10px] text-stone-400 mt-0.5">
-              <!-- SALDO DINÁMICO CON ID PARA ACTUALIZACIÓN INSTANTÁNEA -->
-              <span class="font-mono text-yellow-400 font-black text-xs" id="user-balance-{{ u.telegram_id }}">
-                {{ u.balance }} 🪙
-              </span>
-              <span>•</span>
-              <span class="truncate" id="user-rank-{{ u.telegram_id }}">{{ u.user_rank }} (L{{ u.user_level }})</span>
-              <span>•</span>
-              <span class="font-mono text-stone-500 text-[9px]">ID: {{ u.telegram_id }}</span>
+            <div>
+              <label class="block text-[9px] uppercase font-bold text-yellow-300/80 mb-1">Cargo de Staff</label>
+              <select id="staff-role-sel-{{ u.telegram_id }}" onchange="ajaxChangeStaffRole({{ u.telegram_id }}, this.value)"
+                      class="w-full bg-black border border-yellow-600/60 rounded-lg px-2 py-1.5 text-[11px] font-bold text-yellow-200 cursor-pointer">
+                <option value="none" {% if u.effective_staff_role == 'none' %}selected{% endif %}>👤 Sin cargo (Quitar)</option>
+                <option value="moderador" {% if u.effective_staff_role == 'moderador' %}selected{% endif %}>🛡️ Moderador</option>
+                <option value="admin" {% if u.effective_staff_role == 'admin' %}selected{% endif %}>👑 Admin</option>
+              </select>
             </div>
+          </div>
 
-            {% if u.idol_names %}
-              <div class="flex items-center gap-1 text-[9px] text-rose-300 mt-0.5">
-                <span class="font-bold">Idols Registradas:</span>
-                <span class="font-mono text-white truncate">{{ u.idol_names|join:", " }}</span>
-              </div>
+          <!-- ACCIONES SECUNDARIAS -->
+          <div class="flex items-center justify-end gap-1.5 flex-wrap">
+            <button type="button" onclick="ajaxClearRoles({{ u.telegram_id }}, '{{ u.display_name|escapejs }}')"
+                    class="px-2.5 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-900 text-amber-200 border border-amber-500/45 text-[10px] font-bold active:scale-95 transition-all">
+              🚫 Quitar roles
+            </button>
+
+            <button type="button" onclick="ajaxGrantShield({{ u.telegram_id }}, 15)"
+                    class="px-2 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/50 text-[10px] font-bold active:scale-95 transition-all"
+                    title="Otorgar +15 días de Hiatus">
+              🛡️ +15d
+            </button>
+
+            <button type="button" id="ban-btn-{{ u.telegram_id }}" onclick="ajaxToggleBan({{ u.telegram_id }})"
+                    class="px-2 py-1 rounded-lg text-[10px] font-bold border active:scale-95 transition-all {% if u.is_banned %}bg-emerald-950 text-emerald-200 border-emerald-600{% else %}bg-rose-950 text-rose-300 border-rose-700{% endif %}">
+              {% if u.is_banned %}Quitar Ban{% else %}Restringir{% endif %}
+            </button>
+
+            {% if u.telegram_id|stringformat:"s" != admin_tg_id|stringformat:"s" %}
+            <button type="button" onclick="ajaxDeleteUser({{ u.telegram_id }}, '{{ u.display_name|escapejs }}')"
+                    class="px-2 py-1 rounded-lg text-[10px] font-bold border bg-rose-950/90 hover:bg-rose-900 text-rose-200 border-rose-500/60 active:scale-95 transition-all"
+                    title="Eliminar usuario completamente de Celestia">
+              🗑️ Borrar
+            </button>
             {% endif %}
           </div>
-        </div>
-
-        <!-- ACCIONES RÁPIDAS (AJAX EN TIEMPO REAL) -->
-        <div class="flex items-center justify-between sm:justify-end gap-1.5 border-t sm:border-t-0 border-white/10 pt-2 sm:pt-0 flex-wrap">
-          
-          <!-- 1. Rol de Juego -->
-          <select onchange="ajaxChangeGameRole({{ u.telegram_id }}, this.value)"
-                  class="bg-black border border-pink-700/60 rounded-lg px-2 py-1 text-[10px] font-bold text-pink-300 cursor-pointer shadow-sm">
-            <option value="idol" {% if u.role == 'idol' %}selected{% endif %}>🌹 Idol</option>
-            <option value="cliente" {% if u.role == 'cliente' or u.role == 'vip' %}selected{% endif %}>🥂 Cliente</option>
-          </select>
-
-          <!-- 2. Cargo de Staff -->
-          <select onchange="ajaxChangeStaffRole({{ u.telegram_id }}, this.value)"
-                  class="bg-black border border-purple-700 rounded-lg px-2 py-1 text-[10px] font-bold text-yellow-300 cursor-pointer shadow-sm">
-            <option value="none" {% if u.staff_role == 'none' or not u.staff_role %}selected{% endif %}>👤 Miembro</option>
-            <option value="moderador" {% if u.staff_role == 'moderador' or u.role == 'moderador' %}selected{% endif %}>🛡️ Mod</option>
-            <option value="admin" {% if u.staff_role == 'admin' or u.role == 'admin' %}selected{% endif %}>👑 Admin</option>
-          </select>
-
-          <!-- 🌟 3. BOTÓN DE ORO LIBRE Y PERSONALIZADO (CERO RECARGAS) -->
-          <button type="button" 
-                  onclick="openGoldModal({{ u.telegram_id }}, '{{ u.display_name|escapejs }}', {{ u.balance }})"
-                  class="btn-gold px-2.5 py-1 rounded-lg text-[10px] font-black uppercase shadow active:scale-95 transition-all">
-            🪙 Oro
-          </button>
-
-          <!-- 4. Salvoconducto (+15 días) -->
-          <button type="button" onclick="ajaxGrantShield({{ u.telegram_id }}, 15)"
-                  class="px-2 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-500 text-[10px] font-black active:scale-95 transition-all" 
-                  title="Otorgar +15 días de Salvoconducto">
-            🛡️+15d
-          </button>
-
-          <!-- 5. Ban / Desban (Mazmorra) -->
-          <button type="button" id="ban-btn-{{ u.telegram_id }}" onclick="ajaxToggleBan({{ u.telegram_id }})"
-                  class="px-2 py-1 rounded-lg text-[10px] font-bold border active:scale-95 transition-all {% if u.is_banned %}bg-emerald-950 text-emerald-200 border-emerald-600{% else %}bg-rose-950 text-rose-300 border-rose-700{% endif %}">
-            {% if u.is_banned %}Quitar Ban{% else %}Restringir{% endif %}
-          </button>
-
-          <!-- 6. Borrar Usuario del Sistema -->
-          {% if u.telegram_id|stringformat:"s" != admin_tg_id|stringformat:"s" %}
-          <button type="button" onclick="ajaxDeleteUser({{ u.telegram_id }}, '{{ u.display_name|escapejs }}')"
-                  class="px-2 py-1 rounded-lg text-[10px] font-bold border bg-rose-950/90 hover:bg-rose-900 text-rose-200 border-rose-500/60 active:scale-95 transition-all"
-                  title="Eliminar usuario completamente de la base de datos">
-            🗑️ Borrar
-          </button>
-          {% endif %}
 
         </div>
-
+        {% empty %}
+        <p class="text-xs text-stone-400 text-center py-6">Aún no hay miembros en el censo. Usa el formulario de arriba para añadir el primero.</p>
+        {% endfor %}
       </div>
-      {% endfor %}
     </div>
   </div>
 
@@ -630,7 +735,15 @@
       }
     }
 
-    // 🌟 CAMBIAR ROL SIN RECARGAR
+    function flashUserRow(targetId) {
+      const row = document.getElementById(`user-row-${targetId}`);
+      if (row) {
+        row.classList.add('flash-gold');
+        setTimeout(() => row.classList.remove('flash-gold'), 900);
+      }
+    }
+
+    // 🌟 CAMBIAR O QUITAR ROL DE JUEGO SIN RECARGAR
     async function ajaxChangeGameRole(targetId, newRole) {
       const fd = new FormData();
       fd.append('accion', 'change_game_role');
@@ -643,11 +756,19 @@
       try {
         const resp = await fetch(window.location.href, { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
         const data = await resp.json();
-        showToast(data.message, true);
-      } catch(e) {}
+        if (data.success) {
+          flashUserRow(targetId);
+          showToast(data.message, true);
+          setTimeout(() => window.location.reload(), 650);
+        } else {
+          showToast(data.error || 'No se pudo cambiar el rol.', false);
+        }
+      } catch(e) {
+        showToast('Error de conexión.', false);
+      }
     }
 
-    // 🌟 CAMBIAR STAFF SIN RECARGAR
+    // 🌟 CAMBIAR O QUITAR CARGO DE STAFF SIN RECARGAR
     async function ajaxChangeStaffRole(targetId, newStaff) {
       const fd = new FormData();
       fd.append('accion', 'change_staff_role');
@@ -660,8 +781,41 @@
       try {
         const resp = await fetch(window.location.href, { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
         const data = await resp.json();
-        showToast(data.message, true);
-      } catch(e) {}
+        if (data.success) {
+          flashUserRow(targetId);
+          showToast(data.message, true);
+          setTimeout(() => window.location.reload(), 650);
+        } else {
+          showToast(data.error || 'No se pudo cambiar el cargo.', false);
+          setTimeout(() => window.location.reload(), 650);
+        }
+      } catch(e) {
+        showToast('Error de conexión.', false);
+      }
+    }
+
+    // 🚫 QUITAR TODOS LOS ROLES DE UN USUARIO
+    async function ajaxClearRoles(targetId, displayName) {
+      if (!confirm(`¿Quitar los roles de ${displayName || targetId} (Staff y Rol de juego)?`)) return;
+      const fd = new FormData();
+      fd.append('accion', 'clear_user_roles');
+      fd.append('target_id', targetId);
+      fd.append('tg_id', adminId);
+      fd.append('ajax', '1');
+      fd.append('csrfmiddlewaretoken', csrfToken);
+
+      try {
+        const resp = await fetch(window.location.href, { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        const data = await resp.json();
+        if (data.success) {
+          showToast(data.message, true);
+          setTimeout(() => window.location.reload(), 650);
+        } else {
+          showToast(data.error || 'Error al quitar roles.', false);
+        }
+      } catch(e) {
+        showToast('Error de conexión.', false);
+      }
     }
 
     // 🌟 CONCEDER SALVOCONDUCTO SIN RECARGAR
@@ -733,12 +887,28 @@
       });
     }
 
+    let activeRoleFilter = 'all';
+    function setRoleFilter(roleKey, btnEl) {
+      activeRoleFilter = roleKey;
+      document.querySelectorAll('.role-filter-btn').forEach(b => {
+        b.classList.remove('bg-yellow-500', 'text-black', 'font-extrabold');
+        b.classList.add('bg-white/5');
+      });
+      if (btnEl) {
+        btnEl.classList.remove('bg-white/5');
+        btnEl.classList.add('bg-yellow-500', 'text-black', 'font-extrabold');
+      }
+      filtrarUsuarios();
+    }
+
     function filtrarUsuarios() {
-      const q = document.getElementById('searchInput').value.toLowerCase().trim();
+      const q = (document.getElementById('searchInput')?.value || '').toLowerCase().trim();
       const items = document.querySelectorAll('.user-item');
       items.forEach(item => {
         const text = item.getAttribute('data-search') || '';
-        item.style.display = text.includes(q) ? 'flex' : 'none';
+        const matchesText = !q || text.includes(q);
+        const matchesRole = activeRoleFilter === 'all' || item.getAttribute(`data-${activeRoleFilter}`) === '1';
+        item.style.display = (matchesText && matchesRole) ? 'flex' : 'none';
       });
     }
 

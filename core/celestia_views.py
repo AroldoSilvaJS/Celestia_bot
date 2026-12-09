@@ -526,7 +526,7 @@ def staff_panel(request):
             return redirect(base_redirect)
 
         # --- D. MODERACIÓN Y EXPEDIENTE ---
-        elif action in ['warn_member', 'clear_warns', 'add_note', 'mute_member', 'unmute_member', 'ban_member']:
+        elif action in ['warn_member', 'clear_warns', 'add_note', 'mute_member', 'unmute_member', 'ban_member', 'delete_user', 'update_member_roles']:
             target_uid = request.POST.get('target_tg_id', '').strip()
             if not target_uid.isdigit():
                 messages.error(request, "ID de miembro inválido.")
@@ -589,6 +589,30 @@ def staff_panel(request):
                     messages.success(request, f"Permisos de chat restaurados para {uid_int}.")
                 else:
                     messages.warning(request, f"Registrado (Telegram: {res.get('error', 'sin respuesta')}).")
+
+            elif action == 'update_member_roles':
+                if not is_admin:
+                    messages.error(request, "Solo los Administradores pueden modificar roles.")
+                else:
+                    new_role = (request.POST.get('new_role') or 'none').strip().lower()
+                    new_staff = (request.POST.get('new_staff') or 'none').strip().lower()
+                    if new_role not in ('idol', 'cliente', 'none'):
+                        new_role = 'none'
+                    if new_staff not in ('none', 'moderador', 'admin'):
+                        new_staff = 'none'
+                    if str(uid_int) == str(ADMIN_TG_ID):
+                        new_staff = 'admin'
+                    UserRole.objects.update_or_create(
+                        telegram_id=uid_int,
+                        defaults={'role': new_role, 'staff_role': new_staff},
+                    )
+                    AdminAuditLog.objects.create(
+                        admin_tg_id=tg_id,
+                        action='update_member_roles',
+                        target_tg_id=uid_int,
+                        details=f"Rol={new_role}, Staff={new_staff}",
+                    )
+                    messages.success(request, f"✦ Roles de {uid_int} actualizados: Rol={new_role.upper()} · Staff={new_staff.upper()}.")
 
             elif action == 'delete_user':
                 if not is_admin:
@@ -840,6 +864,7 @@ def staff_panel(request):
 
     inspected_member = None
     inspected_dossier = None
+    inspected_role = None
     if inspect_tg_raw.isdigit():
         ins_id = int(inspect_tg_raw)
         inspected_member = next((m for m in members if m['tg_id'] == ins_id), {
@@ -847,6 +872,18 @@ def staff_panel(request):
             'msg_total': 0, 'msg_week': 0, 'idols': idols_by_tg.get(ins_id, [])
         })
         inspected_dossier = store.get_member_dossier(ins_id)
+        r_ins = UserRole.objects.filter(telegram_id=ins_id).first()
+        eff_game = 'none'
+        eff_staff = 'none'
+        if r_ins:
+            eff_game = 'idol' if r_ins.role == 'idol' else ('cliente' if r_ins.role in ('cliente', 'client', 'vip') else 'none')
+            if str(ins_id) == str(ADMIN_TG_ID) or r_ins.staff_role == 'admin' or r_ins.role == 'admin':
+                eff_staff = 'admin'
+            elif r_ins.staff_role == 'moderador' or r_ins.role == 'moderador':
+                eff_staff = 'moderador'
+        elif str(ins_id) == str(ADMIN_TG_ID):
+            eff_staff = 'admin'
+        inspected_role = {'role': eff_game, 'staff_role': eff_staff}
 
     return render(request, 'celestia/staff_panel.html', {
         'tg_id': tg_id,
@@ -874,6 +911,7 @@ def staff_panel(request):
         'total_idols': total_idols,
         'inspected_member': inspected_member,
         'inspected_dossier': inspected_dossier,
+        'inspected_role': inspected_role,
         'has_group_id': bool(gid),
         'broadcast_active': KingdomSetting.get_val('broadcast_active', 'false') == 'true',
         'quick_templates': store.list_quick_templates(),
