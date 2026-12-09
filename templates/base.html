@@ -344,7 +344,10 @@
                 const handle = tgUser.username ? `@${tgUser.username}` : (tgUser.first_name || `Miembro_${realId}`);
                 params.set('tg_id', realId);
                 params.set('tg_username', handle);
-                window.location.replace(`${window.location.pathname}?${params.toString()}${window.location.hash || ''}`);
+                const targetPath = (window.location.pathname.startsWith('/celestia/entrevista') && (!currentId || currentId === '123456789'))
+                    ? '/'
+                    : window.location.pathname;
+                window.location.replace(`${targetPath}?${params.toString()}${window.location.hash || ''}`);
             }
         })();
 

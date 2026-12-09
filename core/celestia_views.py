@@ -889,6 +889,12 @@ def interview_view(request):
     tg_username = _resolve_username(request, tg_id)
     cfg = store.get_interview_config()
     already_member = (str(tg_id) == ADMIN_TG_ID) or is_user_in_group(tg_id)
+    # Si ya es Admin principal o miembro ya registrado en el grupo, entrar directo a Celestia
+    if request.method == 'GET' and request.GET.get('force') != '1':
+        existing_role = UserRole.objects.filter(telegram_id=tg_id).first()
+        is_staff_or_admin = (str(tg_id) == ADMIN_TG_ID) or (existing_role and existing_role.is_admin)
+        if is_staff_or_admin or (already_member and existing_role):
+            return redirect(f"/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
     occupied_idols = list(
         IdolProfile.objects.all().order_by('stage_name').values('stage_name', 'group', 'owner_username')
     )
