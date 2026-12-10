@@ -762,16 +762,26 @@ def _process_telegram_update(data):
                         edit_message_text(cb_chat_id, cb_msg_id, f"{label} por @{cb_from.get('username') or cb_uid} (ID: <code>{target_uid}</code>)")
                 return
 
-        # 1b. EVENTO chat_member (cuando alguien entra por enlace de invitación y Telegram no emite mensaje de servicio)
+        official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
+
+        # 1b. EVENTO chat_member (solo para el Grupo Oficial de Celestia, nunca para el Grupo de Entrevistas)
         cm = data.get('chat_member')
         if cm:
             cm_chat = cm.get('chat', {})
             cm_chat_id = cm_chat.get('id')
+            if official_gid_str and str(cm_chat_id) != official_gid_str:
+                return
             old_st = (cm.get('old_chat_member') or {}).get('status', 'left')
             new_member_obj = cm.get('new_chat_member') or {}
             new_st = new_member_obj.get('status', '')
             nm_user = new_member_obj.get('user') or {}
             if old_st in ('left', 'kicked') and new_st in ('member', 'restricted') and not nm_user.get('is_bot'):
+                nm_id = nm_user.get('id')
+                is_registered_member = (
+                    str(nm_id) == ADMIN_TG_ID
+                    or UserRole.objects.filter(telegram_id=nm_id).exists()
+                    or IdolProfile.objects.filter(telegram_user_id=nm_id).exists()
+                )
                 nm_id = nm_user.get('id')
                 nm_fname = nm_user.get('first_name') or 'Miembro'
                 nm_uname = nm_user.get('username') or ''
@@ -782,7 +792,8 @@ def _process_telegram_update(data):
                     from core.telegram_auth import invalidate_member_cache
                     invalidate_member_cache(nm_id)
                     store.record_membership_event('join')
-                    store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
+                    if is_registered_member:
+                        store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
                     guide_cfg_cm = store.get_guide_config()
                     if guide_cfg_cm.get('welcome_enabled', True):
                         raw_welcome = guide_cfg_cm.get('welcome_message') or '¡Bienvenida/o a Celestia, {name}!'
@@ -853,12 +864,17 @@ def _process_telegram_update(data):
         except (ValueError, TypeError):
             is_group = str(chat_id).startswith('-')
 
+        # Distinguir el Grupo Oficial de Celestia (TELEGRAM_GROUP_ID) de otros grupos como el Grupo de Entrevistas
+        is_official_group = bool(is_group and (not official_gid_str or str(chat_id) == official_gid_str))
+
         mod_cfg = store.get_mod_config()
         guide_cfg = store.get_guide_config()
 
-        # 3a. Altas y bajas en el grupo (bienvenida automática + borrado diferido para no bloquear a Group Help)
+        # 3a. Altas y bajas SOLO en el Grupo Oficial de Celestia (nunca registrar gente que entra al Grupo de Entrevistas)
         new_members = msg.get('new_chat_members') or []
         if is_group and new_members:
+            if not is_official_group:
+                return
             if mod_cfg.get('delete_service_msgs') and message_id:
                 def _delayed_del_service(cid, mid):
                     import time as _t
@@ -879,7 +895,13 @@ def _process_telegram_update(data):
                     continue
                 _wcache.set(w_key, True, timeout=120)
                 store.record_membership_event('join')
-                store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
+                is_reg_nm = (
+                    str(nm_id) == ADMIN_TG_ID
+                    or UserRole.objects.filter(telegram_id=nm_id).exists()
+                    or IdolProfile.objects.filter(telegram_user_id=nm_id).exists()
+                )
+                if is_reg_nm:
+                    store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
                 if guide_cfg.get('welcome_enabled', True):
                     raw_welcome = guide_cfg.get('welcome_message') or '¡Bienvenida/o a Celestia, {name}!'
                     w_text = py_html.escape(raw_welcome).replace('{name}', f"<b>{py_html.escape(nm_fname)}</b>")
@@ -893,22 +915,28 @@ def _process_telegram_update(data):
             return
 
         if is_group and msg.get('left_chat_member'):
-            store.record_membership_event('leave')
-            if mod_cfg.get('delete_service_msgs') and message_id:
-                delete_telegram_message(chat_id, message_id)
+            if is_official_group:
+                store.record_membership_event('leave')
+                if mod_cfg.get('delete_service_msgs') and message_id:
+                    delete_telegram_message(chat_id, message_id)
             return
 
-        # Sincronizar perfil SOLO si ya tiene rol registrado o escribe dentro del grupo oficial
+        # Sincronizar perfil y actividad ÚNICAMENTE si ya tiene rol registrado en Celestia y escribe en el Grupo Oficial
         if user_id and not user.get('is_bot'):
-            has_existing_role = (str(user_id) == ADMIN_TG_ID) or UserRole.objects.filter(telegram_id=user_id).exists()
-            if is_group or has_existing_role:
+            has_existing_role = (
+                (str(user_id) == ADMIN_TG_ID)
+                or UserRole.objects.filter(telegram_id=user_id).exists()
+                or IdolProfile.objects.filter(telegram_user_id=user_id).exists()
+            )
+            if has_existing_role:
                 user_prof, _ = UserProfile.objects.get_or_create(telegram_user_id=user_id)
                 if user_prof.username != handle_real:
                     user_prof.username = handle_real
                     user_prof.save(update_fields=['username'])
                 IdolProfile.objects.filter(telegram_user_id=user_id).update(owner_username=handle_real)
-            if is_group:
+            if is_official_group and has_existing_role:
                 store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
+            if is_official_group:
                 try:
                     store.auto_check_and_celebrate_birthdays(chat_id)
                     store.auto_check_and_announce_daily_couple(chat_id)
@@ -918,9 +946,9 @@ def _process_telegram_update(data):
         raw_text = (msg.get('text') or msg.get('caption') or '').strip()
         text = raw_text.lower()
 
-        # 3a-bis. Contador automático de posts por hashtag (#Ig, #Of, #Hot, #Antojo)
+        # 3a-bis. Contador automático de posts por hashtag (#Ig, #Of, #Hot, #Antojo) — solo en el Grupo Oficial
         # Solo cuenta publicaciones reales (con foto/video/archivo, o un #Antojo individual) y nunca comunicados/reglas que mencionan los 4 hashtags juntos.
-        if is_group and user_id and not user.get('is_bot') and raw_text:
+        if is_official_group and user_id and not user.get('is_bot') and raw_text:
             has_media_attachment = bool(
                 msg.get('photo') or msg.get('video') or msg.get('animation') or msg.get('document') or msg.get('video_note')
             )
@@ -945,24 +973,25 @@ def _process_telegram_update(data):
                     except Exception as _he:
                         print(f"⚠️ Error contando hashtags: {_he}")
 
-        # 3a-ter. Detección automática de música (@DeezerMusicBot, @VoiceShazamBot y audio)
-        try:
-            music_ev = store.extract_music_event_from_message(msg)
-            if music_ev:
-                store.record_music_play(
-                    music_ev['tg_id'],
-                    music_ev['artist'],
-                    music_ev['title'],
-                    source=music_ev.get('source', 'deezer'),
-                    msg_id=message_id,
-                    username=music_ev.get('username', ''),
-                    first_name=music_ev.get('first_name', ''),
-                )
-        except Exception as _me:
-            print(f"⚠️ Error registrando música: {_me}")
+        # 3a-ter. Detección automática de música (@DeezerMusicBot, @VoiceShazamBot y audio) — solo en Grupo Oficial
+        if is_official_group:
+            try:
+                music_ev = store.extract_music_event_from_message(msg)
+                if music_ev:
+                    store.record_music_play(
+                        music_ev['tg_id'],
+                        music_ev['artist'],
+                        music_ev['title'],
+                        source=music_ev.get('source', 'deezer'),
+                        msg_id=message_id,
+                        username=music_ev.get('username', ''),
+                        first_name=music_ev.get('first_name', ''),
+                    )
+            except Exception as _me:
+                print(f"⚠️ Error registrando música: {_me}")
 
-        # 3b. Filtros automáticos en grupo para no-staff (Modo Nocturno y Anti-enlaces)
-        if is_group and user_id and not user.get('is_bot') and not _is_staff_id(user_id):
+        # 3b. Filtros automáticos en grupo oficial para no-staff (Modo Nocturno y Anti-enlaces)
+        if is_official_group and user_id and not user.get('is_bot') and not _is_staff_id(user_id):
             if store.is_night_mode_active(mod_cfg) and message_id:
                 delete_telegram_message(chat_id, message_id)
                 return
@@ -1782,9 +1811,9 @@ def _process_telegram_update(data):
             return
 
         if text.startswith(('/start', '/id', '/menu', '/app', 'entrar')):
-            # En el grupo: /id y todos los demás comandos (/perfil, /ranking, /idols, /libre, /reto, /verdad, /ship, /cumples, /hiatus, /reglas)
-            # funcionan en CUALQUIER topic; pero invocar la Mini App (/start, /app, /menu, entrar) solo se permite en el Topic exclusivo de la App.
-            if is_group and not text.startswith('/id'):
+            # En el grupo oficial: /id y todos los demás comandos funcionan en CUALQUIER topic;
+            # pero invocar la Mini App (/start, /app, /menu, entrar) solo se permite en el Topic exclusivo de la App.
+            if is_official_group and not text.startswith('/id'):
                 allowed_app_topic_raw = (mod_cfg.get('app_topic_id') or '').strip() or str(getattr(settings, 'TELEGRAM_TOPIC_ID', '') or '').strip()
                 if mod_cfg.get('app_only_in_topic', True) and allowed_app_topic_raw.isdigit():
                     allowed_tid = int(allowed_app_topic_raw)

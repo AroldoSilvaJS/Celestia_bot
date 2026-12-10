@@ -267,10 +267,24 @@ def get_all_member_activities(idols_by_tg=None):
         except Exception:
             continue
 
-    # Solo mostrar miembros con rol registrado, actividad en grupo o Idols asignadas (nunca perfiles huérfanos sin entrevista aprobada)
-    all_ids = set(activity_map.keys()) | set(roles_map.keys())
+    # Solo mostrar miembros registrados oficialmente (con UserRole o IdolProfile).
+    # Limpiar automáticamente cualquier registro activity:<uid> o UserProfile huérfano
+    # (por ejemplo, aspirantes que solo entraron al grupo de entrevistas sin estar registrados en Celestia).
+    registered_ids = set(roles_map.keys())
     if idols_by_tg:
-        all_ids |= set(idols_by_tg.keys())
+        registered_ids |= set(idols_by_tg.keys())
+    else:
+        registered_ids |= set(IdolProfile.objects.values_list('telegram_user_id', flat=True))
+
+    orphan_act_ids = set(activity_map.keys()) - registered_ids
+    if orphan_act_ids:
+        KingdomSetting.objects.filter(key__in=[f"activity:{uid}" for uid in orphan_act_ids]).delete()
+        UserProfile.objects.filter(telegram_user_id__in=orphan_act_ids).delete()
+        for uid in orphan_act_ids:
+            activity_map.pop(uid, None)
+            profiles_map.pop(uid, None)
+
+    all_ids = registered_ids
 
     members = []
     for uid in all_ids:
@@ -1642,7 +1656,7 @@ def get_weekly_leaderboard(limit=7):
         except Exception:
             continue
 
-    candidate_ids = set(roles_map.keys()) | set(post_map.keys()) | set(act_map.keys()) | set(idols_by_tg.keys())
+    candidate_ids = set(roles_map.keys()) | set(idols_by_tg.keys())
 
     top_posts = []
     top_chat = []
@@ -1930,7 +1944,7 @@ def get_group_participants_pool():
         except Exception:
             continue
 
-    candidate_ids = set(roles_map.keys()) | set(idols_by_tg.keys()) | set(act_map.keys())
+    candidate_ids = set(roles_map.keys()) | set(idols_by_tg.keys())
     pool = []
     for uid in candidate_ids:
         r_obj = roles_map.get(uid)
