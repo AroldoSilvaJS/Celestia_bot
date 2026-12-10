@@ -205,6 +205,39 @@ def member_portal(request):
             store.clear_auto_music_stats(tg_id)
             messages.info(request, "Historial automático de música reiniciado.")
             return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=perfil")
+        elif action == 'send_confession':
+            conf_text = (request.POST.get('confession_text') or '').strip()
+            target_to = (request.POST.get('target_to') or '').strip()[:80]
+            is_anon = request.POST.get('is_anonymous', '1') == '1'
+            if len(conf_text) < 4:
+                messages.error(request, "Escribe al menos 4 caracteres para enviar tu confesión.")
+                return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=confesiones")
+            item = store.create_confession(
+                tg_id,
+                conf_text,
+                target_to=target_to,
+                is_anonymous=is_anon,
+                sender_handle=tg_username,
+            )
+            gid = _group_id_or_none()
+            to_line = f"🎯 <b>Para:</b> {py_html.escape(target_to)}\n" if target_to else ""
+            from_line = "🕵️ <b>Firma:</b> <i>Secreto Anónimo</i>" if is_anon else f"✍️ <b>Firma:</b> {py_html.escape(tg_username)}"
+            if gid:
+                send_telegram_msg(
+                    chat_id=gid,
+                    text=(
+                        f"💌 <b>CONFESIÓN #{item['id']} — CELESTIA</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"{to_line}"
+                        f"<i>«{py_html.escape(item['text'])}»</i>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"{from_line}"
+                    ),
+                    button_text="💌 Enviar Confesión Anónima",
+                    button_url=_bot_url("confesiones"),
+                )
+            messages.success(request, f"💌 ¡Confesión #{item['id']} publicada en el grupo y en el Muro de Celestia!")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=confesiones")
 
     guide = store.get_guide_config()
     my_activity = store.get_member_activity(tg_id)
@@ -213,6 +246,8 @@ def member_portal(request):
     my_birthday = store.get_birthday(tg_id)
     upcoming_birthdays = store.list_upcoming_birthdays()[:20]
     profile_summary = store.get_member_profile_summary(tg_id)
+    weekly_leaderboard = store.get_weekly_leaderboard(limit=7)
+    confessions_list = store.list_confessions(limit=25)
 
     return render(request, 'celestia/portal.html', {
         'tg_id': tg_id,
@@ -228,6 +263,8 @@ def member_portal(request):
         'my_birthday': my_birthday,
         'upcoming_birthdays': upcoming_birthdays,
         'profile_summary': profile_summary,
+        'weekly_leaderboard': weekly_leaderboard,
+        'confessions_list': confessions_list,
         'months_list': [
             (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
             (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),

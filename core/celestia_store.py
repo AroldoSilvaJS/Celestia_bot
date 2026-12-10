@@ -785,8 +785,9 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
         already_in_group = False
 
     # Si aún no está en el grupo, aprobar solicitud pendiente + enlace personal de 1 uso
-    invite_url = ''
-    if group_id and not already_in_group:
+    invite_url = iv.get('invite_url', '') or ''
+    link_err_detail = ''
+    if group_id and not already_in_group and not invite_url:
         try:
             approve_chat_join_request(group_id, uid)
         except Exception:
@@ -800,8 +801,10 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
             )
             if link_res.get('ok'):
                 invite_url = (link_res.get('result') or {}).get('invite_link', '')
-        except Exception:
-            pass
+            else:
+                link_err_detail = str(link_res.get('error') or 'sin permiso de crear enlaces')
+        except Exception as _le:
+            link_err_detail = str(_le)
 
     resolve_join_request(uid, 'approved')
     iv = resolve_interview(uid, 'approved', reviewer=reviewer, staff_note=staff_note, invite_url=invite_url)
@@ -840,13 +843,14 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
         sync=True,
     )
     if invite_url:
-        summary_msg = f"✅ Entrevista aprobada, rol activado y enlace de invitación enviado a {username_clean}."
+        summary_msg = f"✅ Entrevista aprobada, rol activado y enlace de invitación generado ({invite_url})."
     elif already_in_group:
         summary_msg = f"✅ Entrevista aprobada y rol activado (el usuario ya está dentro del grupo)."
     else:
-        summary_msg = f"✅ Entrevista aprobada y rol activado para {username_clean} (recuerda tener el bot como Admin con permiso de invitar en el grupo para generar enlace automático)."
+        err_hint = f" [{link_err_detail}]" if link_err_detail else ""
+        summary_msg = f"⚠️ Entrevista aprobada, pero Telegram no permitió generar el link del grupo{err_hint}. Pon a @CelestiaKpop_bot como Admin en el grupo con permiso «Invitar usuarios mediante enlace» y pulsa «🔄 Reenviar Link»."
     if not sent_ok:
-        summary_msg += " (Nota: el usuario debe haber iniciado el chat con el bot con /start para recibir el mensaje privado)."
+        summary_msg += " · ⚠️ No se pudo entregar por mensaje privado porque esa cuenta aún no le ha escrito /start al bot (pero puede ver el link abriendo la Mini App o puedes copiárselo desde aquí)."
     return iv, True, summary_msg
 
 
@@ -1579,6 +1583,205 @@ def get_member_profile_summary(tg_id):
         'manual_groups': rec.get('manual_groups') or [],
         'manual_groups_csv': ', '.join(rec.get('manual_groups') or []),
         'manual_song': rec.get('manual_song') or '',
+    }
+
+
+
+
+# ==============================================================================
+# 12. RANKING SEMANAL, CONFESIONES ANÓNIMAS Y DINÁMICAS DE ROL (/reto /verdad /ship)
+# ==============================================================================
+
+def get_weekly_leaderboard(limit=7):
+    """
+    Calcula el Ranking Semanal e Histórico de Celestia combinando:
+    - Publicaciones por hashtag de la semana (#Ig, #Of, #Hot, #Antojo)
+    - Mensajes enviados en el grupo esta semana
+    - Personajes Idol asociados al miembro
+    """
+    from core.models import UserProfile, UserRole
+    from idols.models import IdolProfile
+
+    week_key = _current_week_key()
+    profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.all()}
+    roles_map = {r.telegram_id: r for r in UserRole.objects.all()}
+    idols_by_tg = {}
+    for idl in IdolProfile.objects.all().order_by('stage_name'):
+        idols_by_tg.setdefault(idl.telegram_user_id, []).append(
+            f"{idl.stage_name} ({idl.group})" if idl.group else idl.stage_name
+        )
+
+    post_map = {}
+    for row in KingdomSetting.objects.filter(key__startswith='postmusic:'):
+        try:
+            uid = int(row.key.split(':', 1)[1])
+            rec = json.loads(row.value)
+            pw = rec.get('posts_week') if rec.get('week_key') == week_key else {k: 0 for k in POST_HASHTAG_KEYS}
+            pt = rec.get('posts_total') or {k: 0 for k in POST_HASHTAG_KEYS}
+            post_map[uid] = {'week': pw, 'total': pt}
+        except Exception:
+            continue
+
+    act_map = {}
+    for row in KingdomSetting.objects.filter(key__startswith='activity:'):
+        try:
+            rec = json.loads(row.value)
+            uid = int(rec.get('tg_id'))
+            act_map[uid] = rec
+        except Exception:
+            continue
+
+    candidate_ids = set(roles_map.keys()) | set(post_map.keys()) | set(act_map.keys()) | set(idols_by_tg.keys())
+
+    top_posts = []
+    top_chat = []
+
+    for uid in candidate_ids:
+        prof = profiles_map.get(uid)
+        act = act_map.get(uid, {})
+        handle = (
+            (prof.username if prof and prof.username else '')
+            or (f"@{act.get('username')}" if act.get('username') else '')
+            or act.get('first_name')
+            or f"Miembro_{str(uid)[-4:]}"
+        )
+        idol_list = idols_by_tg.get(uid, [])
+        idol_label = ', '.join(idol_list) if idol_list else ''
+
+        pm = post_map.get(uid, {'week': {k: 0 for k in POST_HASHTAG_KEYS}, 'total': {k: 0 for k in POST_HASHTAG_KEYS}})
+        pw = pm['week']
+        pt = pm['total']
+        w_ig = int(pw.get('ig', 0))
+        w_of = int(pw.get('of', 0))
+        w_hot = int(pw.get('hot', 0))
+        w_ant = int(pw.get('antojo', 0))
+        w_sum = w_ig + w_of + w_hot + w_ant
+        t_sum = sum(int(pt.get(k, 0)) for k in POST_HASHTAG_KEYS)
+
+        msg_w = int(act.get('msg_week', 0)) if act.get('week_key') == week_key else 0
+        msg_t = int(act.get('msg_total', 0))
+
+        if w_sum > 0 or t_sum > 0:
+            top_posts.append({
+                'tg_id': uid,
+                'handle': handle,
+                'idol_label': idol_label,
+                'week_total': w_sum,
+                'all_total': t_sum,
+                'ig': w_ig,
+                'of': w_of,
+                'hot': w_hot,
+                'antojo': w_ant,
+            })
+
+        if msg_w > 0 or msg_t > 0:
+            top_chat.append({
+                'tg_id': uid,
+                'handle': handle,
+                'idol_label': idol_label,
+                'msg_week': msg_w,
+                'msg_total': msg_t,
+            })
+
+    top_posts.sort(key=lambda x: (-x['week_total'], -x['all_total'], x['handle'].lower()))
+    top_chat.sort(key=lambda x: (-x['msg_week'], -x['msg_total'], x['handle'].lower()))
+
+    return {
+        'week_key': week_key,
+        'top_posts': top_posts[:limit],
+        'top_chat': top_chat[:limit],
+    }
+
+
+def create_confession(sender_tg_id, text, target_to='', is_anonymous=True, sender_handle=''):
+    """Guarda una confesión o carta (anónima o firmada) en Celestia."""
+    seq = int(KingdomSetting.get_val('celestia_confession_seq', '0') or '0') + 1
+    KingdomSetting.set_val('celestia_confession_seq', str(seq))
+    item = {
+        'id': seq,
+        'tg_id': int(sender_tg_id) if str(sender_tg_id).isdigit() else 0,
+        'sender_handle': '' if is_anonymous else (sender_handle or '').strip()[:64],
+        'is_anonymous': bool(is_anonymous),
+        'target_to': (target_to or '').strip()[:80],
+        'text': (text or '').strip()[:700],
+        'created_at': _now_iso(),
+    }
+    _set_json(f"confession:{seq:05d}", item)
+    return item
+
+
+def list_confessions(limit=25):
+    items = []
+    for row in KingdomSetting.objects.filter(key__startswith='confession:'):
+        try:
+            items.append(json.loads(row.value))
+        except Exception:
+            continue
+    items.sort(key=lambda x: int(x.get('id', 0)), reverse=True)
+    return items[:limit]
+
+
+ROLEPLAY_RETOS = [
+    "Subir una publicación #Ig mostrando qué está haciendo tu personaje en este exacto momento.",
+    "Dedicarle una canción con @DeezerMusicBot a la primera persona que responda a este mensaje.",
+    "Publicar un #Antojo confesando el gusto culposo o cita ideal de tu personaje.",
+    "Enviar una nota o mensaje en rol coqueteando sutilmente con la última persona que habló en el chat.",
+    "Subir un post #Of o #Hot con una indirecta para alguien del grupo sin decir su nombre.",
+    "Escribir en 3 líneas cómo reaccionaría tu Idol si se quedara encerrada/o en un ascensor con la persona de arriba.",
+    "Mandar una confesión anónima con /confesar dedicada a alguien del grupo.",
+    "Compartir con @VoiceShazamBot o @DeezerMusicBot la canción que define el mood de tu personaje hoy.",
+    "Hacer una historia o post #Ig etiquetando a otro personaje del grupo e invitándolo a salir.",
+    "Confesar en rol cuál fue tu primera impresión del personaje que tienes justo arriba en el chat.",
+]
+
+ROLEPLAY_VERDADES = [
+    "¿Con qué Idol o miembro de Celestia tendría tu personaje una cita secreta a medianoche?",
+    "¿Cuál es el secreto más grande que tu personaje aún no le ha contado a nadie en el grupo?",
+    "Si tu personaje tuviera que elegir a alguien del chat como su cómplice para escaparse de su agencia, ¿a quién elegiría?",
+    "¿Qué publicación #Hot o #Of del grupo le llamó más la atención a tu personaje esta semana?",
+    "¿Tu personaje se enamoraría primero por atracción o por peligro? ¿Y de quién del grupo sospecharía?",
+    "Del 1 al 10, ¿qué tan celoso/a es tu personaje cuando alguien más le comenta los posts a su interés?",
+    "¿Qué canción del grupo describiría la tensión entre tu personaje y la última persona con la que roleó?",
+    "Si tu personaje pudiera leerle la mente a una sola persona de Celestia por 5 minutos, ¿a quién elegiría?",
+    "¿Cuál ha sido el momento o interacción favorita de tu personaje desde que entró a Celestia?",
+    "¿Qué haría tu personaje si recibiera una confesión anónima en el buzón de Celestia esta noche?",
+]
+
+
+def get_random_roleplay_prompt(kind='reto'):
+    import random as _rnd
+    pool = ROLEPLAY_VERDADES if kind == 'verdad' else ROLEPLAY_RETOS
+    return _rnd.choice(pool)
+
+
+def calculate_ship_compatibility(name_a, name_b):
+    """Calcula compatibilidad determinista por semana para que dos nombres den el mismo % durante el día/semana."""
+    import hashlib as _hl
+    a = (name_a or 'Persona A').strip()
+    b = (name_b or 'Persona B').strip()
+    pair_sorted = sorted([a.lower(), b.lower()])
+    seed_str = f"{pair_sorted[0]}::{pair_sorted[1]}::{_current_week_key()}"
+    digest = _hl.sha256(seed_str.encode('utf-8')).hexdigest()
+    pct = 35 + (int(digest[:6], 16) % 66)  # 35% a 100%
+
+    filled = max(1, min(10, int(round(pct / 10))))
+    bar = "💖" * filled + "🖤" * (10 - filled)
+
+    if pct >= 90:
+        verdict = "🔥 Destino escrito en las estrellas: química explosiva e imposible de ocultar en Celestia."
+    elif pct >= 75:
+        verdict = "💘 Tensión magnética: miradas en los pasillos, canciones dedicadas y citas clandestinas."
+    elif pct >= 55:
+        verdict = "✨ Conexión intrigante: empiezan como amigos o rivales, pero una chispa cambia todo."
+    else:
+        verdict = "🌙 Amor-odio peligroso: polos opuestos que chocan, pero no pueden dejar de mirarse."
+
+    return {
+        'name_a': a,
+        'name_b': b,
+        'pct': pct,
+        'bar': bar,
+        'verdict': verdict,
     }
 
 

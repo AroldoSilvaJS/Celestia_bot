@@ -184,7 +184,8 @@
                          class="w-24 h-24 object-cover rounded-lg border border-white/15 cursor-pointer mt-1">
                     {% endif %}
                 </div>
-                {% if iv.status == 'approved' and iv.invite_url %}
+                {% if iv.status == 'approved' %}
+                {% if iv.invite_url %}
                 <div class="p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-500/35 text-[11px] text-emerald-200 flex items-center justify-between gap-2">
                     <span class="truncate font-mono">{{ iv.invite_url }}</span>
                     <button type="button" onclick="navigator.clipboard.writeText('{{ iv.invite_url|escapejs }}'); this.innerText='¡Copiado!';"
@@ -192,6 +193,19 @@
                         Copiar Link
                     </button>
                 </div>
+                {% endif %}
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                      onsubmit="const b=this.querySelector('button'); if(b){b.disabled=true; b.innerText='Enviando...';}">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="tickets">
+                    <input type="hidden" name="action" value="approve_interview">
+                    <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                    <button type="submit" class="w-full min-h-[36px] rounded-xl bg-sky-950/80 border border-sky-400/40 text-sky-200 font-bold text-[11px] active:scale-95 transition-all">
+                        🔄 {% if iv.invite_url %}Reenviar Link al Usuario{% else %}Generar y Enviar Link de Invitación{% endif %}
+                    </button>
+                </form>
                 {% endif %}
                 {% if iv.status == 'pending' %}
                 <div class="grid grid-cols-2 gap-2 pt-1">
@@ -449,7 +463,7 @@
                     {% endif %}
                     {% if is_admin %}
                     <button type="submit" name="action" value="delete_user"
-                            onclick="return confirm('⚠️ ¿Borrar COMPLETAMENTE a este usuario de Celestia (perfil, saldo, idols y expediente)?')"
+                            onclick="return confirm('⚠️ ¿Borrar COMPLETAMENTE a este usuario de Celestia (perfil, roles, idols y expediente)?')"
                             class="min-h-[40px] rounded-xl bg-rose-950/80 border border-rose-500/50 text-rose-200 font-bold text-xs">
                         🗑️ Borrar Usuario del Sistema
                     </button>

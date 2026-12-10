@@ -105,21 +105,17 @@
     </div>
   </div>
 
-  <!-- PESTAÑAS DEL PANEL -->
-  <div class="grid grid-cols-4 gap-1 p-1 bg-[#07152b]/85 border border-yellow-500/30 rounded-2xl text-[10px] font-bold uppercase text-center mb-4 shadow-inner">
-    <button type="button" onclick="switchAdminTab('censo')" id="adm-tab-censo" 
+  <!-- PESTAÑAS DEL PANEL (LIMPIAS PARA CELESTIA) -->
+  <div class="grid grid-cols-3 gap-1 p-1 bg-[#07152b]/85 border border-yellow-500/30 rounded-2xl text-[10px] font-bold uppercase text-center mb-4 shadow-inner">
+    <button type="button" onclick="switchAdminTab('censo')" id="adm-tab-censo"
             class="py-2.5 rounded-xl bg-yellow-500 text-black font-black">
-      👥 Censo
+      👥 Censo y Roles
     </button>
-    <button type="button" onclick="switchAdminTab('decretos')" id="adm-tab-decretos" 
+    <button type="button" onclick="switchAdminTab('purgas')" id="adm-tab-purgas"
             class="py-2.5 rounded-xl text-stone-400 hover:text-white">
-      📢 Avisos
+      🌙 Sin Hiatus
     </button>
-    <button type="button" onclick="switchAdminTab('purgas')" id="adm-tab-purgas" 
-            class="py-2.5 rounded-xl text-stone-400 hover:text-white">
-      ⏱️ Inactivos
-    </button>
-    <button type="button" onclick="switchAdminTab('auditoria')" id="adm-tab-auditoria" 
+    <button type="button" onclick="switchAdminTab('auditoria')" id="adm-tab-auditoria"
             class="py-2.5 rounded-xl text-stone-400 hover:text-white">
       📜 Auditoría
     </button>
@@ -371,179 +367,33 @@
     </div>
   </div>
 
-  <!-- ⚡ PESTAÑA 2: DECRETOS IMPERIALES -->
-  <div id="adm-panel-decretos" class="hidden space-y-4">
-    <!-- Mensaje Telegram -->
-    <div class="admin-card p-4 rounded-3xl space-y-2.5 border border-sky-400/40">
-      <h3 class="text-xs font-black text-sky-300 uppercase tracking-wider flex items-center gap-1.5 border-b border-white/10 pb-2">
-        <span>📢</span> Mensaje Directo al Grupo Oficial de Telegram
-      </h3>
-      <p class="text-[10px] text-stone-400">El bot enviará este mensaje al chat con botón de acceso.</p>
-      
-      <form method="POST" class="flex flex-col gap-2">
-        {% csrf_token %}
-        <input type="hidden" name="accion" value="telegram_broadcast">
-        <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
-        
-        <textarea name="tg_message_text" rows="3" required placeholder="Escribe el anuncio para el grupo de Telegram..."
-                  class="w-full bg-[#07152b]/90 border border-sky-400/40 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-yellow-400 resize-none"></textarea>
-        
-        <button type="submit" onclick="return confirm('¿Enviar este mensaje a todo el grupo de Telegram?')" 
-                class="btn-gold py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow">
-          🚀 Transmitir al Grupo de Telegram
-        </button>
-      </form>
-    </div>
-
-    <!-- Lluvia y Cooldowns -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <form method="POST" class="admin-card p-4 rounded-2xl flex flex-col justify-between gap-2.5">
-        {% csrf_token %}
-        <input type="hidden" name="accion" value="mass_gold">
-        <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
-        <div>
-          <span class="text-xs font-bold text-yellow-300 flex items-center gap-1"><span>🌧️</span> Lluvia de Oro Real</span>
-          <p class="text-[10px] text-stone-400 mt-0.5">Otorga oro a todos los súbditos activos.</p>
-        </div>
-        <div class="flex gap-2">
-          <input type="number" name="amount" value="50" min="1" class="w-24 bg-black border border-yellow-500/40 rounded-xl px-2 py-1.5 text-xs text-yellow-300 font-mono font-bold text-center">
-          <button type="submit" onclick="return confirm('¿Confirmas dar oro a TODOS los súbditos?')" 
-                  class="flex-1 bg-yellow-500 hover:bg-yellow-400 text-black font-black text-xs py-1.5 rounded-xl uppercase tracking-wider">
-            Lanzar Oro
-          </button>
-        </div>
-      </form>
-
-      <form method="POST" class="admin-card p-4 rounded-2xl flex flex-col justify-between gap-2.5">
-        {% csrf_token %}
-        <input type="hidden" name="accion" value="reset_all_bonuses">
-        <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
-        <div>
-          <span class="text-xs font-bold text-sky-300 flex items-center gap-1"><span>⏱️</span> Perdón de Cooldown</span>
-          <p class="text-[10px] text-stone-400 mt-0.5">Permite a todos girar la Ruleta de la Fortuna ahora.</p>
-        </div>
-        <button type="submit" onclick="return confirm('¿Resetear cooldown de ruleta para todos?')" 
-                class="w-full bg-sky-950 border border-purple-500 text-sky-200 font-bold text-xs py-2 rounded-xl hover:bg-purple-900 uppercase tracking-wider">
-          Resetear Cooldowns
-        </button>
-      </form>
-    </div>
-
-    <!-- Marquesina -->
-    <form method="POST" class="admin-card p-4 rounded-2xl flex flex-col gap-2">
-      {% csrf_token %}
-      <input type="hidden" name="accion" value="broadcast_message">
-      <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
-      <div class="flex justify-between items-center">
-        <span class="text-xs font-bold text-yellow-300">📢 Decreto Público en la App</span>
-        <label class="text-[10px] text-stone-300 flex items-center gap-1 cursor-pointer">
-          <input type="checkbox" name="is_active" value="1" {% if broadcast_active %}checked{% endif %}> Visible
-        </label>
-      </div>
-      <input type="text" name="broadcast_text" value="{{ broadcast_msg }}" placeholder="Texto del decreto..." class="w-full bg-black border border-white/20 rounded-xl px-3 py-2 text-xs text-stone-200">
-      <button type="submit" class="bg-yellow-600 hover:bg-yellow-500 text-black font-black text-xs py-2 rounded-xl uppercase tracking-wider">
-        Guardar Decreto
-      </button>
-    </form>
-
-    <!-- Temática de la Semana -->
-    <div class="admin-card p-4 rounded-3xl space-y-2.5 border border-amber-500/40">
-      <div class="flex justify-between items-center border-b border-white/10 pb-2">
-        <h3 class="text-xs font-black text-yellow-300 uppercase tracking-wider flex items-center gap-1.5">
-          <span>🎭</span> Temática Semanal del Muro
-        </h3>
-        {% if feed_theme.is_active %}
-          <span class="text-[9px] font-mono font-black px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500 text-emerald-300">🟢 VISIBLE EN EL MURO</span>
-        {% elif feed_theme.has_content %}
-          <span class="text-[9px] font-mono font-black px-2 py-0.5 rounded-full bg-amber-950/90 border border-amber-500 text-amber-300">⏸️ GUARDADA (OCULTA)</span>
-        {% else %}
-          <span class="text-[9px] font-mono font-black px-2 py-0.5 rounded-full bg-stone-900 border border-white/20 text-stone-400">⚫ SIN TEMÁTICA</span>
-        {% endif %}
-      </div>
-
-      {% if not feed_theme.is_active and feed_theme.has_content %}
-      <div class="p-2.5 rounded-xl bg-amber-950/60 border border-amber-500/50 text-[10.5px] text-amber-200 leading-snug">
-        ⚠️ Tienes una temática guardada pero actualmente está <strong>oculta</strong>. Pulsa <strong>«📢 Publicar en el Muro»</strong> para mostrarla.
-      </div>
-      {% endif %}
-
-      <form method="POST" enctype="multipart/form-data" class="flex flex-col gap-2.5">
-        {% csrf_token %}
-        <input type="hidden" name="accion" value="save_feed_theme">
-        <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
-
-        <div class="flex items-center justify-between p-2 rounded-xl bg-[#08172f]/80 border border-white/10">
-          <span class="text-xs text-stone-300 font-bold">¿Mostrar Cartel en el Muro?</span>
-          <label class="text-[10px] text-yellow-300 flex items-center gap-1.5 cursor-pointer font-bold">
-            <input type="checkbox" name="theme_active" value="1" {% if feed_theme.is_active or not feed_theme.has_content %}checked{% endif %}> Activo en el Muro
-          </label>
-        </div>
-
-        <div>
-          <label class="block text-[10px] text-yellow-400 uppercase font-bold mb-1">Título de la Temática *</label>
-          <input type="text" name="theme_title" value="{{ feed_theme.title }}" placeholder="Ej: 🎃 Especial Halloween"
-                 class="w-full bg-[#07152b]/90 border border-white/20 rounded-xl px-3 py-2 text-xs text-white">
-        </div>
-
-        <div>
-          <label class="block text-[10px] text-yellow-400 uppercase font-bold mb-1">Mensaje para Idols</label>
-          <textarea name="theme_message" rows="3" placeholder="Escribe las indicaciones o detalles del evento semanal..." class="w-full bg-[#07152b]/90 border border-white/20 rounded-xl px-3 py-2 text-xs text-white resize-none">{{ feed_theme.message }}</textarea>
-        </div>
-
-        <div class="bg-black/50 p-2.5 rounded-xl border border-white/10 flex flex-col gap-1">
-          <label class="block text-[10px] text-stone-300 uppercase font-bold">Banner (Opcional)</label>
-          {% if feed_theme.banner_url %}
-            <div class="flex items-center gap-2 my-1">
-              <img src="{{ feed_theme.banner_url }}" class="h-10 w-24 object-cover rounded border border-yellow-500/40">
-            </div>
-          {% endif %}
-          <input type="file" name="theme_banner" accept="image/*" class="text-xs text-stone-400">
-        </div>
-
-        <button type="submit" name="publish_now" value="1" class="btn-gold py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow mt-1">
-          📢 Publicar en el Muro
-        </button>
-
-        <div class="grid grid-cols-2 gap-2">
-          <button type="submit" name="accion" value="hide_feed_theme"
-                  class="bg-amber-950/70 hover:bg-amber-900 border border-amber-600/60 text-amber-200 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider">
-            ⏸️ Ocultar sin borrar
-          </button>
-          <button type="submit" name="accion" value="delete_feed_theme" onclick="return confirm('¿Retirar y borrar la temática del Muro?')"
-                  class="bg-rose-950 hover:bg-rose-900 border border-rose-600 text-rose-200 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider">
-            🚫 Retirar y Borrar
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- 🛡️ PESTAÑA 3: PURGAS -->
+  <!-- 🌙 PESTAÑA 2: MIEMBROS SIN HIATUS -->
   <div id="adm-panel-purgas" class="hidden space-y-4">
-    <div class="p-3.5 bg-emerald-950/40 border border-emerald-500/50 rounded-2xl flex items-start gap-2.5">
-      <span class="text-xl">🛡️</span>
+    <div class="p-3.5 bg-sky-950/45 border border-sky-400/40 rounded-2xl flex items-start gap-2.5">
+      <span class="text-xl">🌙</span>
       <div class="text-[11px] text-stone-300 leading-relaxed">
-        <strong>Guía de Purga:</strong> Los usuarios con <span class="text-emerald-300 font-bold">🛡️ Inmune</span> compraron Salvoconducto. <strong>NO deben ser expulsados</strong> del grupo de Telegram.
+        <strong>Control de Hiatus:</strong> Los miembros con <span class="text-emerald-300 font-bold">🛡️ Hiatus activo</span> están protegidos frente a revisiones de inactividad. Desde aquí puedes otorgar <strong>+15 días de Hiatus</strong> con un toque a quien lo necesite.
       </div>
     </div>
 
     <div class="admin-card p-4 rounded-3xl space-y-3">
-      <h3 class="text-xs font-black text-rose-400 uppercase tracking-wider border-b border-white/10 pb-2">
-        Miembros Sin Hiatus (Revisión de Inactividad)
+      <h3 class="text-xs font-black text-sky-300 uppercase tracking-wider border-b border-white/10 pb-2">
+        Miembros Sin Hiatus Activo
       </h3>
       <div class="flex flex-col gap-2 max-h-80 overflow-y-auto pr-1">
         {% for u in usuarios %}
           {% if not u.is_shield_active and not u.is_user_admin %}
           <div class="p-2.5 rounded-xl bg-[#08172f]/80 border border-white/5 flex items-center justify-between text-xs">
             <div class="flex items-center gap-2 min-w-0">
-              <span class="text-stone-500 text-xs">👤</span>
+              <span class="text-stone-400 text-xs">{% if u.is_user_idol %}🎀{% else %}💎{% endif %}</span>
               <div class="min-w-0">
                 <span class="font-bold text-white truncate block">{{ u.display_name }} ({{ u.display_username }})</span>
-                <span class="text-[9px] text-stone-500 font-mono">ID: {{ u.telegram_id }} • {{ u.balance }} 🪙</span>
+                <span class="text-[9.5px] text-stone-400 font-mono">ID: {{ u.telegram_id }}{% if u.idol_names %} · {{ u.idol_names|join:", " }}{% endif %}</span>
               </div>
             </div>
-            <button type="button" onclick="ajaxGrantShield({{ u.telegram_id }}, 15)" class="text-[9.5px] bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-600 text-emerald-300 px-2 py-1 rounded-lg font-bold">
-              Indultar 🛡️
+            <button type="button" onclick="ajaxGrantShield({{ u.telegram_id }}, 15)"
+                    class="text-[10px] bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-300 px-2.5 py-1 rounded-lg font-bold shrink-0">
+              🛡️ Dar Hiatus +15d
             </button>
           </div>
           {% endif %}
@@ -552,7 +402,7 @@
     </div>
   </div>
 
-  <!-- 📜 PESTAÑA 4: AUDITORÍA -->
+  <!-- 📜 PESTAÑA 3: AUDITORÍA Y REINICIO -->
   <div id="adm-panel-auditoria" class="hidden space-y-3">
     <div class="admin-card p-4 rounded-3xl space-y-3">
       <h3 class="text-xs font-black text-yellow-400 uppercase tracking-wider border-b border-white/10 pb-2">
@@ -576,97 +426,25 @@
       </div>
     </div>
 
-    <form method="POST" class="p-4 rounded-3xl bg-rose-950/30 border border-rose-600/50 flex items-center justify-between">
+    <form method="POST" class="p-4 rounded-3xl bg-rose-950/30 border border-rose-600/50 flex items-center justify-between gap-3">
       {% csrf_token %}
       <input type="hidden" name="accion" value="purge_test_data">
       <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
       <div>
-        <span class="text-xs font-black text-rose-300">🔄 Empezar desde 0 (Borrar Todo)</span>
-        <p class="text-[10px] text-stone-300">Borra todos los usuarios, idols, entrevistas y datos. Todos (incluso los del grupo) deberán registrarse desde 0. Conserva solo tu cuenta Admin y las reglas.</p>
+        <span class="text-xs font-black text-rose-300">🔄 Empezar desde 0 (Reinicio Total)</span>
+        <p class="text-[10px] text-stone-300 mt-0.5">Borra todos los usuarios, idols, entrevistas y datos. Todos deberán registrarse desde 0. Conserva solo tu cuenta Admin y las reglas.</p>
       </div>
-      <button type="submit" onclick="return confirm('🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0? Todos los miembros deberán registrarse nuevamente.')" 
+      <button type="submit" onclick="return confirm('🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0? Todos los miembros deberán registrarse nuevamente.')"
               class="px-3.5 py-2 bg-rose-700 border border-rose-400 text-white font-black text-xs rounded-xl uppercase shrink-0">
         Empezar de 0
       </button>
     </form>
   </div>
 
-  <!-- 🪙 MODAL FLOTANTE DE AJUSTE DE ORO PERSONALIZADO (CERO RECARGAS) -->
-  <div id="gold-modal" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 select-none">
-    <div class="admin-card p-5 max-w-sm w-full rounded-3xl border-2 border-yellow-500/80 shadow-2xl relative flex flex-col gap-3">
-      <button onclick="closeGoldModal()" class="absolute top-3.5 right-3.5 text-stone-400 hover:text-white text-2xl">&times;</button>
-
-      <div class="text-center">
-        <span class="text-3xl">🪙</span>
-        <h3 class="font-serif text-sm font-black text-yellow-300 uppercase tracking-wider mt-1">
-          Ajuste de Saldo — Celestia
-        </h3>
-        <p class="text-xs text-stone-300 mt-0.5">
-          Para: <strong id="modal-gold-target-name" class="text-white"></strong> 
-          <span class="font-mono text-[10px] text-stone-400">(ID: <span id="modal-gold-target-id"></span>)</span>
-        </p>
-        <span class="text-[11px] font-mono font-bold text-yellow-400 block mt-1">
-          Saldo actual: <span id="modal-gold-current-balance">0</span> 🪙
-        </span>
-      </div>
-
-      <!-- Fichas de Monto Rápido -->
-      <div class="grid grid-cols-4 gap-1.5 pt-1">
-        <button type="button" onclick="setModalGoldAmount(100)" class="bg-black border border-yellow-500/40 text-yellow-300 py-1.5 rounded-xl text-xs font-mono font-bold hover:bg-yellow-500/20 active:scale-95">+100</button>
-        <button type="button" onclick="setModalGoldAmount(500)" class="bg-black border border-yellow-500/40 text-yellow-300 py-1.5 rounded-xl text-xs font-mono font-bold hover:bg-yellow-500/20 active:scale-95">+500</button>
-        <button type="button" onclick="setModalGoldAmount(1000)" class="bg-black border border-yellow-500/40 text-yellow-300 py-1.5 rounded-xl text-xs font-mono font-bold hover:bg-yellow-500/20 active:scale-95">+1,000</button>
-        <button type="button" onclick="setModalGoldAmount(5000)" class="bg-black border border-yellow-500/40 text-yellow-300 py-1.5 rounded-xl text-xs font-mono font-bold hover:bg-yellow-500/20 active:scale-95">+5,000</button>
-      </div>
-
-      <!-- Input de Monto Libre -->
-      <div>
-        <label class="block text-[10px] text-yellow-400 uppercase font-bold mb-1">Monto a Operar (Escribe el valor deseado):</label>
-        <input type="number" id="modal-gold-amount" min="1" value="500" 
-               class="w-full bg-black border border-yellow-500/50 rounded-xl p-2.5 text-center font-mono font-black text-white text-base focus:outline-none focus:border-yellow-400 shadow-inner">
-      </div>
-
-      <!-- 3 Acciones: Sumar (+), Restar (-), Fijar (=) -->
-      <div class="grid grid-cols-3 gap-2 pt-1">
-        <button type="button" onclick="submitGoldAction('add')" 
-                class="btn-gold py-2.5 rounded-xl text-xs font-black uppercase tracking-wider active:scale-95 transition-all">
-          ➕ Otorgar
-        </button>
-        <button type="button" onclick="submitGoldAction('subtract')" 
-                class="bg-rose-950 border border-rose-600 text-rose-200 hover:bg-rose-900 py-2.5 rounded-xl text-xs font-bold uppercase active:scale-95 transition-all">
-          ➖ Quitar
-        </button>
-        <button type="button" onclick="submitGoldAction('set')" 
-                class="bg-sky-950 border border-purple-500 text-sky-200 hover:bg-purple-900 py-2.5 rounded-xl text-xs font-bold uppercase active:scale-95 transition-all">
-          🎯 Fijar Saldo
-        </button>
-      </div>
-
-    </div>
-  </div>
-
   <!-- SCRIPT AJAX EN VIVO (CERO PARPADEOS NI SALTOS DE SCROLL) -->
   <script>
     const adminId = '{{ admin_tg_id }}';
     const csrfToken = '{{ csrf_token }}';
-
-    let currentModalTargetId = null;
-
-    function openGoldModal(targetId, targetName, currentBalance) {
-      currentModalTargetId = targetId;
-      document.getElementById('modal-gold-target-id').innerText = targetId;
-      document.getElementById('modal-gold-target-name').innerText = targetName;
-      document.getElementById('modal-gold-current-balance').innerText = currentBalance;
-      document.getElementById('modal-gold-amount').value = 500;
-      document.getElementById('gold-modal').classList.remove('hidden');
-    }
-
-    function closeGoldModal() {
-      document.getElementById('gold-modal').classList.add('hidden');
-    }
-
-    function setModalGoldAmount(val) {
-      document.getElementById('modal-gold-amount').value = val;
-    }
 
     function showToast(msg, isSuccess = true) {
       const toast = document.getElementById('admin-toast');
@@ -683,56 +461,6 @@
       setTimeout(() => {
         toast.classList.add('opacity-0', 'translate-y-[-20px]');
       }, 3500);
-    }
-
-    // 🌟 ENVIAR AJUSTE DE ORO SIN RECARGAR LA PÁGINA
-    async function submitGoldAction(mode) {
-      const amount = parseInt(document.getElementById('modal-gold-amount').value, 10);
-      if (isNaN(amount) || amount < 0) {
-        alert("Ingresa un monto válido.");
-        return;
-      }
-
-      const fd = new FormData();
-      fd.append('accion', 'adjust_gold');
-      fd.append('mode', mode);
-      fd.append('amount', amount);
-      fd.append('target_id', currentModalTargetId);
-      fd.append('tg_id', adminId);
-      fd.append('ajax', '1');
-      fd.append('csrfmiddlewaretoken', csrfToken);
-
-      closeGoldModal();
-
-      try {
-        const resp = await fetch(window.location.href, {
-          method: 'POST',
-          body: fd,
-          headers: { 'X-Requested-With': 'XMLHttpRequest' }
-        });
-        const data = await resp.json();
-
-        if (data.success) {
-          // Actualizar saldo del usuario en la fila correspondiente
-          const balanceElem = document.getElementById(`user-balance-${data.target_id}`);
-          if (balanceElem) {
-            balanceElem.innerText = `${data.new_balance} 🪙`;
-          }
-
-          // Efecto de iluminación en la fila
-          const row = document.getElementById(`user-row-${data.target_id}`);
-          if (row) {
-            row.classList.add('flash-gold');
-            setTimeout(() => row.classList.remove('flash-gold'), 1200);
-          }
-
-          showToast(data.message, true);
-        } else {
-          showToast(data.error || "Error al procesar", false);
-        }
-      } catch(e) {
-        showToast("Error de conexión con el servidor", false);
-      }
     }
 
     function flashUserRow(targetId) {
@@ -872,7 +600,7 @@
     }
 
     function switchAdminTab(tabName) {
-      ['censo', 'decretos', 'purgas', 'auditoria'].forEach(t => {
+      ['censo', 'purgas', 'auditoria'].forEach(t => {
         const panel = document.getElementById(`adm-panel-${t}`);
         const btn = document.getElementById(`adm-tab-${t}`);
         if (panel && btn) {
@@ -913,7 +641,7 @@
     }
 
     async function ajaxDeleteUser(targetId, displayName) {
-      if (!confirm(`⚠️ ¿Eliminar COMPLETAMENTE a ${displayName || targetId} del sistema?\n\nSe borrarán su perfil, saldo, idols registradas y expediente.`)) return;
+      if (!confirm(`⚠️ ¿Eliminar COMPLETAMENTE a ${displayName || targetId} del sistema?\n\nSe borrarán su perfil, roles, idols registradas y expediente.`)) return;
       const fd = new FormData();
       fd.append('accion', 'delete_user');
       fd.append('target_id', targetId);

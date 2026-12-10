@@ -238,6 +238,11 @@ def setup_bot_webhook_and_commands(base_url):
     commands = [
         {'command': 'start', 'description': 'Abrir Portal Celestia'},
         {'command': 'perfil', 'description': 'Ver perfil, posts y radar musical'},
+        {'command': 'ranking', 'description': 'Ver Top semanal de Idols y chat'},
+        {'command': 'confesar', 'description': 'Enviar confesión anónima al grupo'},
+        {'command': 'reto', 'description': 'Lanzar un reto de rol en el chat'},
+        {'command': 'verdad', 'description': 'Lanzar una pregunta de verdad en rol'},
+        {'command': 'ship', 'description': 'Calcular compatibilidad entre 2 personas'},
         {'command': 'idols', 'description': 'Ver lista oficial de Idols'},
         {'command': 'libre', 'description': 'Comprobar si una Idol está libre'},
         {'command': 'hiatus', 'description': 'Activar permiso de ausencia'},

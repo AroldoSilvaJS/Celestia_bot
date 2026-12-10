@@ -39,9 +39,21 @@ class TelegramSessionMiddleware:
             # 1. Filtro de Grupo
             if str(clean_id) != ADMIN_TG_ID and not is_user_in_group(clean_id):
                 interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', '')
+                approved_invite_url = ''
+                interview_status = ''
+                try:
+                    from core import celestia_store as _st
+                    iv_rec = _st.get_interview(clean_id)
+                    if iv_rec:
+                        interview_status = iv_rec.get('status', '')
+                        approved_invite_url = iv_rec.get('invite_url', '') or ''
+                except Exception:
+                    pass
                 return render(request, 'core/access_denied.html', {
                     'tg_id': clean_id,
                     'interview_url': interview_link,
+                    'interview_status': interview_status,
+                    'approved_invite_url': approved_invite_url,
                     'hide_bottom_nav': True
                 }, status=403)
 

@@ -329,26 +329,7 @@ def admin_panel(request, admin_tg_id):
         accion = request.POST.get('accion')
         is_ajax = request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.POST.get('ajax') == '1'
 
-        if accion == 'reset_user_progress':
-            target_id = int(request.POST.get('target_id'))
-            custom_level = int(request.POST.get('custom_level', 1))
-
-            prof, _ = UserProfile.objects.get_or_create(telegram_user_id=target_id)
-            prof.level = max(1, custom_level)
-            prof.current_xp = 0
-            prof.total_xp = 0
-            prof.save(update_fields=['level', 'current_xp', 'total_xp'])
-
-            msg = f"🔄 Progreso de {target_id} restablecido a Nivel {prof.level} (0 EXP)."
-            AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='reset_user_progress', target_tg_id=target_id, details=msg)
-
-            if is_ajax:
-                return JsonResponse({'success': True, 'message': msg, 'target_id': target_id, 'new_level': prof.level})
-
-            messages.success(request, msg)
-            return redirect(f"{request.path}?tg_id={admin_tg_id}")
-
-        elif accion == 'add_user_role':
+        if accion == 'add_user_role':
             identifier = (request.POST.get('identifier') or '').strip()
             username_label = (request.POST.get('username_label') or '').strip()
             new_role = (request.POST.get('new_role') or 'cliente').strip().lower()
@@ -576,26 +557,6 @@ def admin_panel(request, admin_tg_id):
 
 
 
-        elif accion == 'telegram_broadcast':
-            text = request.POST.get('tg_message_text', '').strip()
-            if text:
-                send_telegram_msg(
-                    chat_id=settings.TELEGRAM_GROUP_ID,
-                    text=f"👑 <b>DECRETO DE LA CORONA IMPERIAL</b>\n\n{text}",
-                    button_text="✨ Abrir el Reino",
-                    button_url=_bot_url("entrar")
-                )
-                AdminAuditLog.objects.create(admin_tg_id=admin_tg_id, action='telegram_broadcast', details=f"Broadcast: {text[:50]}")
-                messages.success(request, "📢 Mensaje enviado exitosamente al grupo oficial de Telegram.")
-            return redirect(f"{request.path}?tg_id={admin_tg_id}")
-
-        elif accion == 'broadcast_message':
-            txt = request.POST.get('broadcast_text', '').strip()
-            KingdomSetting.set_val('broadcast_message', txt)
-            KingdomSetting.set_val('broadcast_active', 'true' if request.POST.get('is_active') == '1' else 'false')
-            messages.success(request, "📢 Decreto público de la app actualizado.")
-            return redirect(f"{request.path}?tg_id={admin_tg_id}")
-
         elif accion == 'purge_test_data':
             from core import celestia_store as store
             store.full_reset_from_zero(admin_tg_id)
@@ -603,52 +564,6 @@ def admin_panel(request, admin_tg_id):
             request.session['tg_id'] = int(admin_tg_id)
             messages.success(request, "🔄 Reinicio total desde 0 completado. Todos los usuarios, idols, entrevistas y datos fueron borrados; todos deberán registrarse desde 0 (incluidos quienes ya están en el grupo).")
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
-
-        elif accion == 'save_feed_theme':
-            title = request.POST.get('theme_title', '').strip()
-            msg = request.POST.get('theme_message', '').strip()
-            publish_now = request.POST.get('publish_now') == '1'
-            is_active = publish_now or (request.POST.get('theme_active') == '1')
-
-            banner_uploaded = 'theme_banner' in request.FILES and request.FILES['theme_banner']
-            existing_banner = KingdomSetting.get_val('feed_theme_banner', '').strip()
-
-            if is_active and not title and (msg or banner_uploaded or existing_banner):
-                title = 'Temática de la Semana'
-
-            KingdomSetting.set_val('feed_theme_title', title)
-            KingdomSetting.set_val('feed_theme_message', msg)
-            KingdomSetting.set_val('feed_theme_active', 'true' if is_active else 'false')
-
-            if banner_uploaded:
-                try:
-                    from idols.views import optimize_uploaded_image
-                    from django.core.files.storage import default_storage
-                    file_obj = optimize_uploaded_image(request.FILES['theme_banner'])
-                    saved_path = default_storage.save(f'themes/banner_{file_obj.name}', file_obj)
-                    image_url = default_storage.url(saved_path)
-                    KingdomSetting.set_val('feed_theme_banner', image_url)
-                except Exception as e:
-                    messages.warning(request, f"⚠️ Texto guardado, pero hubo un error al subir el banner: {e}")
-
-            if is_active:
-                messages.success(request, "🎭 ¡Temática semanal PUBLICADA en el Muro con éxito!")
-            else:
-                messages.warning(request, "💾 Temática guardada como borrador (oculta). Pulsa Publicar para mostrarla en el Muro.")
-            return redirect(f"{request.path}?tg_id={admin_tg_id}&tab=decretos")
-
-        elif accion == 'hide_feed_theme':
-            KingdomSetting.set_val('feed_theme_active', 'false')
-            messages.warning(request, "⏸️ Temática del Muro ocultada (tu texto se conserva para volver a publicarla).")
-            return redirect(f"{request.path}?tg_id={admin_tg_id}&tab=decretos")
-
-        elif accion == 'delete_feed_theme':
-            KingdomSetting.set_val('feed_theme_active', 'false')
-            KingdomSetting.set_val('feed_theme_title', '')
-            KingdomSetting.set_val('feed_theme_message', '')
-            KingdomSetting.set_val('feed_theme_banner', '')
-            messages.success(request, "🗑️ Temática del Muro desactivada y eliminada con éxito.")
-            return redirect(f"{request.path}?tg_id={admin_tg_id}&tab=decretos")
 
     # Limpiar perfiles fantasma sin UserRole ni IdolProfile (cuentas que solo abrieron el bot o la entrevista sin aprobarse)
     existing_role_ids = set(UserRole.objects.values_list('telegram_id', flat=True))
@@ -1277,6 +1192,203 @@ def _process_telegram_update(data):
             )
             return
 
+        # ==============================================================
+        # COMANDO: /ranking o /top (Ranking Semanal de Posts y Actividad)
+        # ==============================================================
+        if text.startswith(('/ranking', '/top', '!ranking', '!top')):
+            lb = store.get_weekly_leaderboard(limit=5)
+            medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣']
+            lines = [
+                f"🏆 <b>RANKING SEMANAL — CELESTIA ({lb['week_key']})</b>",
+                "━━━━━━━━━━━━━━━━━━━━",
+                "📸 <b>Top Idols / Miembros por Publicaciones</b> <i>(#Ig · #Of · #Hot · #Antojo)</i>",
+            ]
+            if lb['top_posts']:
+                for idx_p, item in enumerate(lb['top_posts'][:5]):
+                    m_icon = medals[idx_p] if idx_p < len(medals) else f"{idx_p+1}."
+                    idl_txt = f" — <i>{py_html.escape(item['idol_label'])}</i>" if item.get('idol_label') else ""
+                    lines.append(
+                        f"  {m_icon} <b>{py_html.escape(item['handle'])}</b>{idl_txt}\n"
+                        f"      ✨ <b>{item['week_total']} sem</b> <i>(total: {item['all_total']})</i> · "
+                        f"📸{item['ig']} 💎{item['of']} 🔥{item['hot']} 🍓{item['antojo']}"
+                    )
+            else:
+                lines.append("  <i>Aún no hay publicaciones con #Ig, #Of, #Hot o #Antojo esta semana.</i>")
+
+            lines.extend([
+                "━━━━━━━━━━━━━━━━━━━━",
+                "💬 <b>Top Actividad en el Chat (7 días)</b>",
+            ])
+            if lb['top_chat']:
+                for idx_c, item in enumerate(lb['top_chat'][:5]):
+                    m_icon = medals[idx_c] if idx_c < len(medals) else f"{idx_c+1}."
+                    idl_txt = f" ({py_html.escape(item['idol_label'])})" if item.get('idol_label') else ""
+                    lines.append(
+                        f"  {m_icon} <b>{py_html.escape(item['handle'])}</b>{idl_txt} — "
+                        f"<b>{item['msg_week']} msgs</b> <i>(hist: {item['msg_total']})</i>"
+                    )
+            else:
+                lines.append("  <i>Sin mensajes registrados esta semana.</i>")
+
+            btn_rank_url = (
+                _bot_url("perfil")
+                if is_group
+                else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=perfil"
+            )
+            send_telegram_msg(
+                chat_id=chat_id,
+                text="\n".join(lines),
+                button_text="🏆 Ver Ranking y Perfil en App",
+                button_url=btn_rank_url,
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        # ==============================================================
+        # COMANDO: /confesar <mensaje> (Confesiones Anónimas al grupo)
+        # ==============================================================
+        if text.startswith(('/confesar', '/confesion', '/confesión')):
+            parts = raw_text.split(None, 1)
+            if len(parts) < 2 or len(parts[1].strip()) < 4:
+                conf_url = (
+                    _bot_url("confesiones")
+                    if is_group
+                    else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=confesiones"
+                )
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        "💌 <b>Buzón de Confesiones Anónimas — Celestia</b>\n\n"
+                        "Envía tu confesión en privado al bot escribiendo:\n"
+                        "<code>/confesar Tu confesión o dedicatoria secreta...</code>\n\n"
+                        "O envíala directamente desde la pestaña <b>Confesar</b> de la Mini App (tu identidad nunca se muestra)."
+                    ),
+                    button_text="💌 Abrir Buzón de Confesiones",
+                    button_url=conf_url,
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if is_group and message_id:
+                try:
+                    delete_telegram_message(chat_id, message_id)
+                except Exception:
+                    pass
+
+            conf_text = parts[1].strip()
+            item = store.create_confession(user_id, conf_text, target_to='', is_anonymous=True, sender_handle=handle_real)
+            target_group_id = getattr(settings, 'TELEGRAM_GROUP_ID', None) or (chat_id if is_group else None)
+            card_msg = (
+                f"💌 <b>CONFESIÓN ANÓNIMA #{item['id']} — CELESTIA</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"<i>«{py_html.escape(item['text'])}»</i>\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"🕵️ <b>Firma:</b> <i>Secreto Anónimo</i>"
+            )
+            if target_group_id:
+                send_telegram_msg(
+                    chat_id=target_group_id,
+                    text=card_msg,
+                    button_text="💌 Enviar Confesión Anónima",
+                    button_url=_bot_url("confesiones"),
+                    message_thread_id=message_thread_id if is_group else None,
+                )
+            if not is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"✅ Tu <b>Confesión Anónima #{item['id']}</b> fue publicada en el grupo sin revelar tu nombre.",
+                )
+            return
+
+        # ==============================================================
+        # COMANDOS DE DINÁMICAS DE ROL: /reto, /verdad, /ship
+        # ==============================================================
+        if text.startswith(('/reto', '!reto')):
+            target_label = handle_real
+            reply_msg = msg.get('reply_to_message')
+            parts = raw_text.split(None, 1)
+            if len(parts) > 1 and parts[1].strip():
+                target_label = parts[1].strip()[:60]
+            elif reply_msg and reply_msg.get('from'):
+                rf = reply_msg['from']
+                target_label = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or target_label)
+            prompt_txt = store.get_random_roleplay_prompt('reto')
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"🎲 <b>RETO DE ROL — CELESTIA</b>\n"
+                    f"👤 Para: <b>{py_html.escape(target_label)}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔥 {py_html.escape(prompt_txt)}"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/verdad', '!verdad')):
+            target_label = handle_real
+            reply_msg = msg.get('reply_to_message')
+            parts = raw_text.split(None, 1)
+            if len(parts) > 1 and parts[1].strip():
+                target_label = parts[1].strip()[:60]
+            elif reply_msg and reply_msg.get('from'):
+                rf = reply_msg['from']
+                target_label = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or target_label)
+            prompt_txt = store.get_random_roleplay_prompt('verdad')
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"🔮 <b>VERDAD DE ROL — CELESTIA</b>\n"
+                    f"👤 Para: <b>{py_html.escape(target_label)}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"💬 {py_html.escape(prompt_txt)}"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/ship', '/pareja', '!ship')):
+            parts = raw_text.split()
+            reply_msg = msg.get('reply_to_message')
+            name_a = handle_real
+            name_b = ''
+            if len(parts) >= 3:
+                name_a = parts[1].strip()[:50]
+                name_b = " ".join(parts[2:]).strip()[:50]
+            elif len(parts) == 2:
+                name_b = parts[1].strip()[:50]
+            elif reply_msg and reply_msg.get('from'):
+                rf = reply_msg['from']
+                name_b = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Mystery Idol')
+
+            if not name_b:
+                all_idols = list(IdolProfile.objects.values_list('stage_name', flat=True)[:30])
+                if all_idols:
+                    import random as _rnd
+                    name_b = _rnd.choice(all_idols)
+                else:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="💘 Uso: <code>/ship @persona1 @persona2</code> (o responde al mensaje de alguien con <code>/ship</code>).",
+                        message_thread_id=message_thread_id,
+                    )
+                    return
+
+            ship_res = store.calculate_ship_compatibility(name_a, name_b)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"💘 <b>RADAR DE SHIPPEO — CELESTIA</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"✨ <b>{py_html.escape(ship_res['name_a'])}</b>  ×  <b>{py_html.escape(ship_res['name_b'])}</b>\n\n"
+                    f"📊 <b>Compatibilidad:</b> <b>{ship_res['pct']}%</b>\n"
+                    f"{ship_res['bar']}\n\n"
+                    f"<i>{py_html.escape(ship_res['verdict'])}</i>"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
         if text.startswith(('/reglas', '/guia', '/normas')):
             rules = guide_cfg.get('rules') or []
             rules_lines = [f"  {idx+1}. {py_html.escape(r)}" for idx, r in enumerate(rules[:8])]
@@ -1419,6 +1531,28 @@ def _process_telegram_update(data):
                 in_grp = is_user_in_group(user_id, force_refresh=True)
                 has_role = UserRole.objects.filter(telegram_id=user_id).exists()
                 if not in_grp:
+                    iv_existing = store.get_interview(user_id)
+                    if iv_existing and iv_existing.get('status') == 'approved':
+                        inv_link = iv_existing.get('invite_url') or ''
+                        if not inv_link:
+                            gid_cfg = getattr(settings, 'TELEGRAM_GROUP_ID', None)
+                            if gid_cfg:
+                                from core.telegram_notify import create_chat_invite_link as _mk_inv
+                                lres = _mk_inv(gid_cfg, f"Celestia {user_id}", creates_join_request=False, member_limit=1)
+                                if lres.get('ok'):
+                                    inv_link = (lres.get('result') or {}).get('invite_link', '')
+                                    store.resolve_interview(user_id, 'approved', reviewer=iv_existing.get('reviewer', ''), staff_note=iv_existing.get('staff_note', ''), invite_url=inv_link)
+                        if inv_link:
+                            send_telegram_msg(
+                                chat_id=chat_id,
+                                text=(
+                                    f"✦ <b>¡Tu entrevista en Celestia está aprobada, {py_html.escape(first_name)}!</b> 🎉\n\n"
+                                    f"🔗 <b>Tu enlace personal para entrar al grupo (1 solo uso):</b>\n{inv_link}"
+                                ),
+                                button_text="✦ Entrar al Grupo Celestia",
+                                button_url=inv_link,
+                            )
+                            return
                     iv_url = f"{_app_url()}/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
                     send_telegram_msg(
                         chat_id=chat_id,
@@ -1454,8 +1588,10 @@ def _process_telegram_update(data):
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=tickets"
             elif start_arg == 'cumples':
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=cumples"
-            elif start_arg == 'perfil':
+            elif start_arg in ('perfil', 'ranking'):
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=perfil"
+            elif start_arg in ('confesiones', 'confesar'):
+                app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=confesiones"
             else:
                 app_link = f"{_app_url()}/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
 

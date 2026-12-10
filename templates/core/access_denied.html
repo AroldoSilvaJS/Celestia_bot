@@ -74,9 +74,18 @@
             ¿Quieres unirte a Celestia? Solicita tu ingreso desde el enlace oficial y el Staff revisará tu solicitud.
         </div>
 
+        {% if interview_status == 'approved' and approved_invite_url %}
+        <div class="w-full mb-3 p-3 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 text-xs text-emerald-200 leading-relaxed">
+            🎉 <strong>¡Tu entrevista fue aprobada!</strong> Pulsa el botón de abajo para unirte al grupo oficial con tu enlace personal:
+        </div>
+        <a href="{{ approved_invite_url }}" target="_blank" rel="noopener noreferrer"
+           class="w-full btn-gold py-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all mb-2">
+            <span>✦</span> Entrar al Grupo Oficial Celestia
+        </a>
+        {% endif %}
         <a href="/celestia/entrevista/?tg_id={{ tg_id }}"
-           class="w-full btn-gold py-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all">
-            <span>📝</span> Realizar Entrevista de Ingreso
+           class="w-full {% if interview_status == 'approved' and approved_invite_url %}py-2.5 bg-white/10 border border-white/15 text-white{% else %}btn-gold py-3.5{% endif %} rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all">
+            <span>📝</span> {% if interview_status == 'pending' %}Ver Estado de mi Entrevista{% elif interview_status == 'approved' %}Ver Ficha de Entrevista{% else %}Realizar Entrevista de Ingreso{% endif %}
         </a>
         {% if interview_url %}
         <a href="{{ interview_url }}" target="_blank" rel="noopener noreferrer"

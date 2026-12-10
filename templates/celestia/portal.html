@@ -18,26 +18,30 @@
     </div>
 
     <!-- Selector de pestañas -->
-    <div class="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
+    <div class="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
         <button type="button" onclick="switchPortalTab('guia')" id="ptab-btn-guia"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'guia' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Guía
+                class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'guia' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            📖 Guía
         </button>
         <button type="button" onclick="switchPortalTab('perfil')" id="ptab-btn-perfil"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'perfil' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Perfil
+                class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'perfil' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            🏆 Perfil/Top
+        </button>
+        <button type="button" onclick="switchPortalTab('confesiones')" id="ptab-btn-confesiones"
+                class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'confesiones' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            💌 Confesar
         </button>
         <button type="button" onclick="switchPortalTab('hiatus')" id="ptab-btn-hiatus"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'hiatus' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Hiatus
+                class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'hiatus' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            🌙 Hiatus
         </button>
         <button type="button" onclick="switchPortalTab('cumples')" id="ptab-btn-cumples"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'cumples' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Cumples
+                class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'cumples' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            🎂 Cumples
         </button>
         <button type="button" onclick="switchPortalTab('tickets')" id="ptab-btn-tickets"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Tickets ({{ my_tickets|length }})
+                class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            📩 Tickets ({{ my_tickets|length }})
         </button>
     </div>
 
@@ -241,6 +245,148 @@
                     Reiniciar historial automático de música
                 </button>
             </form>
+            {% endif %}
+        </div>
+
+        <!-- 🏆 Ranking Semanal de Celestia (/ranking) -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/35 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-sm font-semibold text-amber-200">🏆 Ranking Semanal — Celestia</h3>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Top Idols por publicaciones (#Ig, #Of, #Hot, #Antojo) y actividad en chat</p>
+                </div>
+                <span class="text-[11px] font-mono text-amber-300">/ranking</span>
+            </div>
+
+            <div class="space-y-2 pt-1">
+                <p class="text-[10.5px] font-extrabold uppercase tracking-wider text-sky-300">📸 Top Publicaciones de la Semana</p>
+                {% if weekly_leaderboard.top_posts %}
+                <div class="flex flex-col divide-y divide-white/10">
+                    {% for item in weekly_leaderboard.top_posts %}
+                    <div class="py-2 flex items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0">
+                            <p class="font-bold text-white truncate">
+                                #{{ forloop.counter }} {{ item.handle }}
+                                {% if item.idol_label %}<span class="text-amber-300 font-normal">· {{ item.idol_label }}</span>{% endif %}
+                            </p>
+                            <p class="text-[10.5px] text-slate-400 font-mono">
+                                📸#Ig:{{ item.ig }} · 💎#Of:{{ item.of }} · 🔥#Hot:{{ item.hot }} · 🍓#Ant:{{ item.antojo }}
+                            </p>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <span class="font-mono font-black text-amber-300">{{ item.week_total }} sem</span>
+                            <p class="text-[10px] text-slate-400 font-mono">total: {{ item.all_total }}</p>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-xs text-slate-400 py-2">Aún no hay publicaciones con hashtags esta semana.</p>
+                {% endif %}
+            </div>
+
+            <div class="space-y-2 pt-2 border-t border-white/10">
+                <p class="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-300">💬 Top Actividad en Chat (7 días)</p>
+                {% if weekly_leaderboard.top_chat %}
+                <div class="flex flex-col divide-y divide-white/10">
+                    {% for item in weekly_leaderboard.top_chat %}
+                    <div class="py-1.5 flex items-center justify-between gap-2 text-xs">
+                        <span class="text-slate-200 font-semibold truncate">
+                            #{{ forloop.counter }} {{ item.handle }}
+                            {% if item.idol_label %}<span class="text-slate-400 font-normal">({{ item.idol_label }})</span>{% endif %}
+                        </span>
+                        <span class="font-mono font-bold text-emerald-300 shrink-0">{{ item.msg_week }} msgs</span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-xs text-slate-400 py-2">Aún no hay mensajes registrados esta semana.</p>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <!-- PESTAÑA CONFESIONES Y DINÁMICAS DE ROL (/confesar, /reto, /verdad, /ship) -->
+    <section id="ptab-confesiones" class="flex flex-col gap-4 {% if active_tab != 'confesiones' %}hidden{% endif %}">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-rose-400/35 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-sm font-semibold text-rose-200">💌 Buzón de Confesiones Anónimas</h2>
+                    <p class="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                        Envía una confesión, indirecta o carta secreta. El bot la publicará al instante en el grupo oficial sin mostrar tu nombre.
+                    </p>
+                </div>
+                <span class="text-[11px] font-mono text-rose-300">/confesar</span>
+            </div>
+
+            <form method="POST" action="/celestia/portal/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-3">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="action" value="send_confession">
+
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">¿Para quién es? (Opcional: Idol o @usuario)</label>
+                    <input type="text" name="target_to" maxlength="80" placeholder="Ej: Para Karina / Para cierta Idol de aespa..."
+                           class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white placeholder-slate-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Tu confesión o dedicatoria *</label>
+                    <textarea name="confession_text" rows="3" required maxlength="700"
+                              placeholder="Escribe aquí tu confesión secreta para publicar en Celestia..."
+                              class="w-full rounded-xl bg-slate-950 border border-white/15 p-3 text-xs text-white placeholder-slate-500"></textarea>
+                </div>
+
+                <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                    <input type="checkbox" name="is_anonymous" value="1" checked class="rounded border-white/20">
+                    <span>🕵️ Enviar de forma <strong>100% Anónima</strong> (desmarca si quieres firmar con tu @usuario)</span>
+                </label>
+
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-rose-500 to-amber-400 text-slate-950 font-black text-xs shadow active:scale-[0.98] transition-transform">
+                    💌 Publicar Confesión en Celestia
+                </button>
+            </form>
+        </div>
+
+        <!-- Guía rápida de Dinámicas de Rol en el Chat -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-sky-400/30 flex flex-col gap-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">🎲 Dinámicas de Rol en el Chat del Grupo</h3>
+            <div class="grid grid-cols-1 gap-2 text-xs text-slate-300">
+                <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                    <span class="font-mono font-bold text-amber-300">/ship @persona1 @persona2</span>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Calcula el % de química, barra de corazones y veredicto entre dos Idols o miembros.</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                    <span class="font-mono font-bold text-rose-300">/reto</span> o <span class="font-mono font-bold text-sky-300">/verdad</span>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Lanza un reto o pregunta picante de rol K-Pop (puedes responder al mensaje de alguien para retarlo).</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Muro de Confesiones Recientes -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">Muro de Confesiones Recientes</h3>
+                <span class="text-xs font-mono text-slate-400">{{ confessions_list|length }} publicadas</span>
+            </div>
+            {% if confessions_list %}
+            <div class="flex flex-col gap-2.5">
+                {% for c in confessions_list %}
+                <div class="p-3 rounded-xl bg-slate-950/85 border border-rose-500/25 flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="font-mono font-bold text-rose-300">💌 Confesión #{{ c.id }}</span>
+                        <span class="text-slate-400">{% if c.is_anonymous %}🕵️ Anónimo{% else %}✍️ {{ c.sender_handle }}{% endif %}</span>
+                    </div>
+                    {% if c.target_to %}
+                    <p class="text-[11px] text-amber-300 font-semibold">🎯 Para: {{ c.target_to }}</p>
+                    {% endif %}
+                    <p class="text-xs text-slate-200 italic leading-relaxed">«{{ c.text }}»</p>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs text-slate-400 text-center py-4">Aún no hay confesiones publicadas. ¡Sé la primera persona en estrenar el buzón!</p>
             {% endif %}
         </div>
     </section>
@@ -505,7 +651,7 @@
 
 <script>
 function switchPortalTab(tab) {
-    ['guia', 'perfil', 'hiatus', 'cumples', 'tickets'].forEach(t => {
+    ['guia', 'perfil', 'confesiones', 'hiatus', 'cumples', 'tickets'].forEach(t => {
         const panel = document.getElementById('ptab-' + t);
         const btn = document.getElementById('ptab-btn-' + t);
         if (!panel || !btn) return;
