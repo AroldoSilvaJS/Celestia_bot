@@ -984,6 +984,59 @@
             {% endif %}
         </div>
 
+        <!-- Gestor de GIFs para Acciones de Rol (/besar, /morder, /abrazar, etc.) -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-pink-400/30 flex flex-col gap-3">
+            <div>
+                <h2 class="text-sm font-semibold text-pink-200">🎬 GIFs para Acciones (/besar, /morder, etc.)</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5">
+                    Todas las acciones ya incluyen GIFs animados automáticos. Para añadir tus propios GIFs K-Pop/rol desde Telegram, responde a cualquier GIF en el chat con <code class="text-pink-300">/addgif besar</code> (o pega la URL aquí abajo).
+                </p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                {% for g in rp_gif_catalog %}
+                <div class="p-2 rounded-xl bg-slate-950/80 border border-white/10 flex items-center justify-between gap-1">
+                    <span class="text-slate-200 font-medium truncate">{{ g.label }}</span>
+                    <span class="font-mono text-[10px] shrink-0 {% if g.custom_count > 0 %}text-pink-300 font-bold{% else %}text-emerald-300{% endif %}">
+                        {% if g.custom_count > 0 %}{{ g.custom_count }} propios{% else %}{{ g.default_count }} auto{% endif %}
+                    </span>
+                </div>
+                {% endfor %}
+            </div>
+
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2 pt-1">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="add_rp_gif">
+                <div class="grid grid-cols-3 gap-2">
+                    <select name="rp_action_key" class="min-h-[38px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white">
+                        {% for g in rp_gif_catalog %}
+                        <option value="{{ g.key }}">/{{ g.key }}</option>
+                        {% endfor %}
+                    </select>
+                    <input type="text" name="gif_ref" required placeholder="URL .gif/.mp4 o file_id..."
+                           class="col-span-2 min-h-[38px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white placeholder-slate-500">
+                </div>
+                <button type="submit" class="w-full min-h-[38px] rounded-xl bg-pink-500/20 border border-pink-400/40 text-pink-200 text-xs font-bold">
+                    + Guardar GIF Personalizado
+                </button>
+            </form>
+
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="clear_rp_gifs">
+                <input type="hidden" name="rp_action_key" value="all">
+                <button type="submit" class="w-full min-h-[34px] rounded-xl bg-slate-900 border border-white/10 text-[11px] text-slate-400 hover:text-white">
+                    Restaurar GIFs automáticos por defecto
+                </button>
+            </form>
+        </div>
+
         {% if is_admin %}
         <!-- 🔗 Conectar Webhook y Comandos del Bot (1 clic) -->
         <div class="p-4 rounded-2xl bg-[#091529] border border-sky-400/35 flex flex-col gap-2.5">

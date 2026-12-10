@@ -1045,6 +1045,23 @@ def staff_panel(request):
                 messages.warning(request, "No se pudo entregar el mensaje privado (es posible que esos usuarios no hayan iniciado chat privado con el bot).")
             return redirect(base_redirect)
 
+        # --- K-GIF. GESTIÓN DE GIFS PARA ACCIONES DE ROL ---
+        elif action == 'add_rp_gif':
+            act_key = request.POST.get('rp_action_key', '').strip().lower()
+            gif_ref = request.POST.get('gif_ref', '').strip()
+            if act_key in store.RP_INTERACTION_CATALOG and gif_ref:
+                total_g = store.add_custom_rp_gif(act_key, gif_ref)
+                messages.success(request, f"🎬 GIF guardado para /{act_key} ({total_g} GIF(s) personalizados activos).")
+            else:
+                messages.error(request, "Selecciona una acción válida y pega un enlace .gif/.mp4 o file_id de Telegram.")
+            return redirect(base_redirect)
+
+        elif action == 'clear_rp_gifs':
+            act_key = request.POST.get('rp_action_key', 'all').strip().lower()
+            store.clear_custom_rp_gifs(act_key)
+            messages.info(request, "🧹 Se restauraron los GIFs integrados por defecto.")
+            return redirect(base_redirect)
+
         # --- K. RECONECTAR WEBHOOK Y COMANDOS DEL BOT (1 CLIC) ---
         elif action == 'sync_bot_webhook':
             if not is_admin:
@@ -1143,6 +1160,7 @@ def staff_panel(request):
         'inactive_count': inactive_count,
         'warning_count': warning_count,
         'inactive_or_warning_count': inactive_or_warning_count,
+        'rp_gif_catalog': store.get_rp_gif_catalog_summary(),
         'hiatus_count': hiatus_count,
         'total_idols': total_idols,
         'inspected_member': inspected_member,

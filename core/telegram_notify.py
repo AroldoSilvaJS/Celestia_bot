@@ -201,6 +201,79 @@ def edit_message_text(chat_id, message_id, text):
     })
 
 
+def _do_send_telegram_animation(
+    chat_id,
+    animation,
+    caption='',
+    fallback_animation=None,
+    message_thread_id=None,
+    reply_to_message_id=None,
+):
+    if not chat_id or not animation:
+        return _do_send_telegram_msg(
+            chat_id, caption, message_thread_id=message_thread_id, reply_to_message_id=reply_to_message_id
+        )
+
+    def _call_anim(anim_ref):
+        payload = {
+            'chat_id': chat_id,
+            'animation': anim_ref,
+            'caption': (caption or '')[:1024],
+            'parse_mode': 'HTML',
+        }
+        if message_thread_id is not None:
+            try:
+                tid = int(message_thread_id)
+                if tid > 0:
+                    payload['message_thread_id'] = tid
+            except (ValueError, TypeError):
+                pass
+        if reply_to_message_id:
+            try:
+                payload['reply_to_message_id'] = int(reply_to_message_id)
+            except (ValueError, TypeError):
+                pass
+        res = tg_api_call('sendAnimation', payload, timeout=10)
+        if not res.get('ok') and 'message_thread_id' in payload and 'thread' in str(res.get('error', '')).lower():
+            retry_p = dict(payload)
+            retry_p.pop('message_thread_id', None)
+            res = tg_api_call('sendAnimation', retry_p, timeout=10)
+        return res
+
+    res = _call_anim(animation)
+    if not res.get('ok') and fallback_animation and fallback_animation != animation:
+        res = _call_anim(fallback_animation)
+    if not res.get('ok'):
+        print(f"⚠️ Telegram sendAnimation falló, enviando texto como respaldo: {res}")
+        return _do_send_telegram_msg(
+            chat_id, caption, message_thread_id=message_thread_id, reply_to_message_id=reply_to_message_id
+        )
+    return True
+
+
+def send_telegram_animation(
+    chat_id,
+    animation,
+    caption='',
+    fallback_animation=None,
+    message_thread_id=None,
+    reply_to_message_id=None,
+    sync=False,
+):
+    """Envía un GIF animado (file_id o URL .gif/.mp4) con caption HTML y fallback automático."""
+    if sync:
+        return _do_send_telegram_animation(
+            chat_id, animation, caption, fallback_animation, message_thread_id, reply_to_message_id
+        )
+    t = threading.Thread(
+        target=_do_send_telegram_animation,
+        args=(chat_id, animation, caption, fallback_animation, message_thread_id, reply_to_message_id),
+        daemon=True,
+    )
+    t.start()
+    return True
+
+
 def send_telegram_photo(chat_id, photo_url, caption='', button_text=None, button_url=None, message_thread_id=None):
     if not chat_id or not photo_url:
         return {'ok': False, 'error': 'Faltan parámetros'}

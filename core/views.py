@@ -14,7 +14,7 @@ from django.conf import settings
 from core.models import UserRole, UserProfile, KingdomSetting, AdminAuditLog
 from idols.models import IdolProfile, Post, PostUnlock, CustomRequest, Review, PostComment
 from core.telegram_auth import is_user_in_group
-from core.telegram_notify import send_telegram_msg
+from core.telegram_notify import send_telegram_msg, send_telegram_animation
 import threading
 
 ADMIN_TG_ID = '7474444797'
@@ -1395,7 +1395,7 @@ def _process_telegram_update(data):
         # COMANDOS DE DINÁMICAS DE ROL: /reto, /verdad, /ship
         # ==============================================================
         # ==============================================================
-        # COMANDOS DE ACCIÓN / CONTACTO EN ROL CON CONTADOR (/besar, /morder, /abrazar, /acorralar, /seducir, /susurrar)
+        # COMANDOS DE ACCIÓN / CONTACTO EN ROL CON GIF ANIMADO Y CONTADOR
         # ==============================================================
         rp_cmd_map = {
             '/besar': 'besar', '/beso': 'besar', '/kiss': 'besar', '!besar': 'besar',
@@ -1404,7 +1404,74 @@ def _process_telegram_update(data):
             '/acorralar': 'acorralar', '/pin': 'acorralar', '!acorralar': 'acorralar',
             '/seducir': 'seducir', '/provocar': 'seducir', '/coquetear': 'seducir', '!seducir': 'seducir',
             '/susurrar': 'susurrar', '/susurro': 'susurrar', '!susurrar': 'susurrar',
+            '/nalgada': 'nalgada', '/spank': 'nalgada', '/azotar': 'nalgada', '!nalgada': 'nalgada',
+            '/acariciar': 'acariciar', '/caricia': 'acariciar', '/pat': 'acariciar', '/mimar': 'acariciar', '!acariciar': 'acariciar',
         }
+
+        # Gestión rápida de GIFs personalizados por Staff (/addgif <acción> respondiendo a un GIF)
+        if text.startswith(('/addgif', '/setgif')):
+            if not _is_staff_id(user_id):
+                send_telegram_msg(chat_id=chat_id, text="⚠️ Solo el Admin o Staff puede guardar GIFs personalizados.", message_thread_id=message_thread_id)
+                return
+            tokens_g = raw_text.split()
+            raw_act = tokens_g[1].lower().lstrip('/') if len(tokens_g) > 1 else ''
+            norm_act = rp_cmd_map.get(f"/{raw_act}", raw_act)
+            if norm_act not in store.RP_INTERACTION_CATALOG:
+                valid_keys = ", ".join(store.RP_INTERACTION_CATALOG.keys())
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"🎬 <b>Guardar GIF para Acción</b>\n\n"
+                        f"Responde a cualquier GIF en el chat con:\n"
+                        f"<code>/addgif besar</code> (o <code>{valid_keys}</code>)\n\n"
+                        f"También puedes pasar un enlace directo: <code>/addgif besar https://.../gif.gif</code>"
+                    ),
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            gif_ref = ''
+            reply_g = msg.get('reply_to_message') or {}
+            if reply_g.get('animation') and reply_g['animation'].get('file_id'):
+                gif_ref = reply_g['animation']['file_id']
+            elif reply_g.get('video') and reply_g['video'].get('file_id'):
+                gif_ref = reply_g['video']['file_id']
+            elif reply_g.get('document') and reply_g['document'].get('file_id'):
+                gif_ref = reply_g['document']['file_id']
+            elif len(tokens_g) > 2 and tokens_g[2].startswith('http'):
+                gif_ref = tokens_g[2].strip()
+
+            if not gif_ref:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"⚠️ Responde directamente a un GIF del chat con <code>/addgif {norm_act}</code> o pega una URL válida.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            total_g = store.add_custom_rp_gif(norm_act, gif_ref)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=f"✅ <b>GIF guardado para /{norm_act}</b> ({total_g} GIF(s) personalizados activos para esta acción).",
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/cleargifs', '/delgifs')):
+            if not _is_staff_id(user_id):
+                return
+            tokens_c = raw_text.split()
+            raw_act = tokens_c[1].lower().lstrip('/') if len(tokens_c) > 1 else 'all'
+            norm_act = rp_cmd_map.get(f"/{raw_act}", raw_act)
+            store.clear_custom_rp_gifs(norm_act)
+            lbl_c = "todas las acciones" if norm_act == 'all' else f"/{norm_act}"
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=f"🧹 Se restauraron los GIFs por defecto para <b>{lbl_c}</b>.",
+                message_thread_id=message_thread_id,
+            )
+            return
+
         first_token_cmd = text.split()[0].split('@')[0] if text.split() else ''
         if first_token_cmd in rp_cmd_map:
             act_key = rp_cmd_map[first_token_cmd]
@@ -1427,15 +1494,18 @@ def _process_telegram_update(data):
                 target_disp = picked_t['display']
 
             rp_res = store.execute_rp_interaction(act_key, actor_disp, target_disp)
-            send_telegram_msg(
+            caption_html = (
+                f"{rp_res['title']}\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"{rp_res['narrative_html']}\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"📊 <i>Contador entre ustedes: <b>{rp_res['action_count']} {rp_res['action_noun']}</b> ({rp_res['total_count']} interacciones en total)</i>"
+            )
+            send_telegram_animation(
                 chat_id=chat_id,
-                text=(
-                    f"{rp_res['title']}\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"{rp_res['narrative_html']}\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"📊 <i>Contador entre ustedes: <b>{rp_res['action_count']} {rp_res['action_noun']}</b> ({rp_res['total_count']} interacciones en total)</i>"
-                ),
+                animation=rp_res.get('gif_url'),
+                fallback_animation=rp_res.get('fallback_gif_url'),
+                caption=caption_html,
                 message_thread_id=message_thread_id,
             )
             return

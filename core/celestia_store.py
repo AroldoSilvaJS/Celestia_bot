@@ -2536,12 +2536,81 @@ def auto_check_and_publish_dispatch(group_id):
 
 
 # ==============================================================================
-# 15. ACCIONES DE CONTACTO EN ROL CON CONTADOR POR PAREJA
+# 15. ACCIONES DE CONTACTO EN ROL CON GIFS ANIMADOS Y CONTADOR POR PAREJA
 # ==============================================================================
+
+DEFAULT_RP_ACTION_GIFS = {
+    'besar': [
+        "https://nekos.best/api/v2/kiss/eb798cf3-6d89-4c01-913b-bc2bc0014797.gif",
+        "https://nekos.best/api/v2/kiss/de8b5bde-dba5-437e-98a4-a48123f9809c.gif",
+        "https://nekos.best/api/v2/kiss/650d229e-5ddc-48d5-9868-63c6e4bcb1d7.gif",
+        "https://nekos.best/api/v2/kiss/c12fcf42-6c27-42c6-a77f-28011187ab0c.gif",
+        "https://nekos.best/api/v2/kiss/4c73b228-5c50-44ef-974e-1d98ad87db4b.gif",
+        "https://nekos.best/api/v2/kiss/2017ea77-e18c-4829-9c35-ed2f9d831fb0.gif",
+    ],
+    'morder': [
+        "https://nekos.best/api/v2/bite/d8cecef7-fa9e-404f-8349-15275c616699.gif",
+        "https://nekos.best/api/v2/bite/ab505265-86c0-40e2-92ea-29250323f9fa.gif",
+        "https://nekos.best/api/v2/bite/48ec2f3c-6488-4505-b4fa-e3d702dd2913.gif",
+        "https://nekos.best/api/v2/bite/4240dcc5-3ce3-46f8-9a8a-74b9b479706b.gif",
+        "https://nekos.best/api/v2/bite/5ff15901-a4fb-4d2f-bf61-97ad62d1e53e.gif",
+        "https://nekos.best/api/v2/bite/fff040c2-40fa-4672-8514-9120929a3c26.gif",
+    ],
+    'abrazar': [
+        "https://nekos.best/api/v2/hug/77ddc5f7-d8b8-44e9-9aee-a88532c4b051.gif",
+        "https://nekos.best/api/v2/hug/f6861773-08f0-4410-82cd-431711b2e2de.gif",
+        "https://nekos.best/api/v2/hug/28ba71e1-376d-4d4d-af5b-3aa3ba70943e.gif",
+        "https://nekos.best/api/v2/hug/b979d171-f9ab-4eda-a002-6da7371ddd6b.gif",
+        "https://nekos.best/api/v2/hug/4a7024b7-2ccd-4f3b-b1f3-790a71bfd5b7.gif",
+        "https://nekos.best/api/v2/hug/a393a6e2-eb56-4ca2-b3bc-8c5d7978c0ce.gif",
+    ],
+    'acorralar': [
+        "https://nekos.best/api/v2/cuddle/1680b626-35e6-4c89-bc9e-2d50d7635e0b.gif",
+        "https://nekos.best/api/v2/cuddle/0b19923a-614e-4164-8eb7-06d6c7a443f3.gif",
+        "https://nekos.best/api/v2/cuddle/ef3544a8-ad2e-4948-94f7-91e1f8f16c2f.gif",
+        "https://nekos.best/api/v2/cuddle/e22412d7-ea85-473d-bee7-50ae93ef772e.gif",
+        "https://nekos.best/api/v2/cuddle/ec5a8977-27e5-4992-b9b5-c1ad49bafbef.gif",
+        "https://nekos.best/api/v2/cuddle/ce07f8a8-7f0a-4fa9-acfa-ccbb696f8789.gif",
+    ],
+    'seducir': [
+        "https://nekos.best/api/v2/wink/40864322-9a4c-4bbc-a45a-a3e9bb7535b2.gif",
+        "https://nekos.best/api/v2/wink/9e7a1492-4977-44e7-8f14-2f5c2018c329.gif",
+        "https://nekos.best/api/v2/wink/ee7684f0-8399-442f-a3ca-ebfefe13fe47.gif",
+        "https://nekos.best/api/v2/wink/52c33ccd-778b-4d60-9985-bb139100e162.gif",
+        "https://nekos.best/api/v2/wink/b663bd2c-591e-462d-9510-c7bc4e62b8c3.gif",
+        "https://nekos.best/api/v2/wink/645e5e46-bc92-4edf-a880-8708f1c079d7.gif",
+    ],
+    'susurrar': [
+        "https://nekos.best/api/v2/blush/9c327c6b-1f63-4166-9c31-8e769e135df0.gif",
+        "https://nekos.best/api/v2/blush/0d28e986-3a7a-4b39-8236-ea5506efd9c4.gif",
+        "https://nekos.best/api/v2/blush/183665c5-c6f7-49dd-b414-7b85aaceaa72.gif",
+        "https://nekos.best/api/v2/blush/50b11542-3d86-4368-af3c-1aa060cfcb72.gif",
+        "https://nekos.best/api/v2/blush/7d662f0c-8425-4981-acb7-4392f2002c90.gif",
+        "https://nekos.best/api/v2/blush/4f55c3ab-dce6-44b7-91a0-7d574752d611.gif",
+    ],
+    'nalgada': [
+        "https://nekos.best/api/v2/slap/cf0981e5-9ae8-47cd-ae0d-aab04b22f63c.gif",
+        "https://nekos.best/api/v2/slap/ba438394-0f02-4d41-8caf-8fcd560888b8.gif",
+        "https://nekos.best/api/v2/slap/2cba47d6-f9c3-482a-9cb8-bfa3cc19d95c.gif",
+        "https://nekos.best/api/v2/slap/cfd8f518-1d3a-4d68-a49f-3eb662fd4881.gif",
+        "https://nekos.best/api/v2/slap/5ee5af7b-e12b-4640-ad92-9ec28905420f.gif",
+        "https://nekos.best/api/v2/slap/4d0cca54-0382-4435-b8c7-15d0394b520d.gif",
+    ],
+    'acariciar': [
+        "https://nekos.best/api/v2/pat/1c39d234-48b0-48e5-8c27-58677f61a212.gif",
+        "https://nekos.best/api/v2/pat/ded6ce33-3122-40b1-b89d-1e3a4243cb59.gif",
+        "https://nekos.best/api/v2/pat/64570c80-f7fc-4e41-99f2-6c1ac6c2a1c1.gif",
+        "https://nekos.best/api/v2/pat/58c8f54e-463f-457b-b5ec-5a87217c3150.gif",
+        "https://nekos.best/api/v2/pat/b9346ef0-c2f2-41e2-ba5a-926e64820db8.gif",
+        "https://nekos.best/api/v2/pat/5d8db724-cc71-4283-9679-8b332daa9583.gif",
+    ],
+}
 
 RP_INTERACTION_CATALOG = {
     'besar': {
+        'label': '💋 Besar (/besar)',
         'title': '💋 BESO EN ROL — CELESTIA',
+        'api_cat': 'kiss',
         'noun_singular': 'beso',
         'noun_plural': 'besos',
         'templates': [
@@ -2553,7 +2622,9 @@ RP_INTERACTION_CATALOG = {
         ],
     },
     'morder': {
+        'label': '🔥 Morder (/morder)',
         'title': '🔥 MORDISCO EN ROL — CELESTIA',
+        'api_cat': 'bite',
         'noun_singular': 'mordisco',
         'noun_plural': 'mordiscos',
         'templates': [
@@ -2564,7 +2635,9 @@ RP_INTERACTION_CATALOG = {
         ],
     },
     'abrazar': {
+        'label': '🫂 Abrazar (/abrazar)',
         'title': '🫂 ABRAZO EN ROL — CELESTIA',
+        'api_cat': 'hug',
         'noun_singular': 'abrazo',
         'noun_plural': 'abrazos',
         'templates': [
@@ -2575,7 +2648,9 @@ RP_INTERACTION_CATALOG = {
         ],
     },
     'acorralar': {
+        'label': '⚡ Acorralar (/acorralar)',
         'title': '⚡ ACORRALAD@ EN ROL — CELESTIA',
+        'api_cat': 'cuddle',
         'noun_singular': 'acorralada',
         'noun_plural': 'acorraladas',
         'templates': [
@@ -2586,7 +2661,9 @@ RP_INTERACTION_CATALOG = {
         ],
     },
     'seducir': {
+        'label': '🍷 Seducir (/seducir)',
         'title': '🍷 SEDUCCIÓN EN ROL — CELESTIA',
+        'api_cat': 'wink',
         'noun_singular': 'provocación',
         'noun_plural': 'provocaciones',
         'templates': [
@@ -2597,7 +2674,9 @@ RP_INTERACTION_CATALOG = {
         ],
     },
     'susurrar': {
+        'label': '🌙 Susurrar (/susurrar)',
         'title': '🌙 SUSURRO AL OÍDO — CELESTIA',
+        'api_cat': 'blush',
         'noun_singular': 'susurro',
         'noun_plural': 'susurros',
         'templates': [
@@ -2606,15 +2685,128 @@ RP_INTERACTION_CATALOG = {
             "<b>{a}</b> aprovecha que nadie está mirando para inclinarse hacia <b>{b}</b> y susurrarle un secreto que le deja temblando.",
         ],
     },
+    'nalgada': {
+        'label': '🍑 Nalgada (/nalgada)',
+        'title': '🍑 NALGADA EN ROL — CELESTIA',
+        'api_cat': 'slap',
+        'noun_singular': 'nalgada',
+        'noun_plural': 'nalgadas',
+        'templates': [
+            "<b>{a}</b> pasa junto a <b>{b}</b> y le da una nalgada rápida y descarada con una sonrisa cómplice.",
+            "Sin previo aviso, <b>{a}</b> atrae a <b>{b}</b> hacia sí y le deja una nalgada juguetona que hace voltear a medio Celestia.",
+            "<b>{a}</b> le sostiene la mirada a <b>{b}</b> y marca territorio con una nalgada firme que sube la temperatura al instante.",
+        ],
+    },
+    'acariciar': {
+        'label': '✨ Acariciar (/acariciar)',
+        'title': '✨ CARICIA EN ROL — CELESTIA',
+        'api_cat': 'pat',
+        'noun_singular': 'caricia',
+        'noun_plural': 'caricias',
+        'templates': [
+            "<b>{a}</b> desliza sus dedos suavemente por la mejilla y el cuello de <b>{b}</b>, mirándole con complicidad.",
+            "<b>{a}</b> acaricia el cabello de <b>{b}</b> con ternura mientras se acerca lentamente a su rostro.",
+            "Con un toque delicado pero intenso, <b>{a}</b> recorre la mano y la cintura de <b>{b}</b> sin apartar la vista.",
+        ],
+    },
 }
 
 
+def get_custom_rp_gifs():
+    """Devuelve el diccionario {action_key: [file_id_or_url, ...]} guardado por el Staff."""
+    raw = _get_json('celestia_rp_gifs_v1', {})
+    if not isinstance(raw, dict):
+        raw = {}
+    cleaned = {}
+    for k in RP_INTERACTION_CATALOG.keys():
+        lst = raw.get(k)
+        cleaned[k] = [str(x).strip() for x in lst if str(x).strip()] if isinstance(lst, list) else []
+    return cleaned
+
+
+def add_custom_rp_gif(action_key, gif_ref):
+    """Agrega un file_id de Telegram o URL de GIF personalizado para una acción."""
+    key = (action_key or '').strip().lower()
+    ref = (gif_ref or '').strip()
+    if key not in RP_INTERACTION_CATALOG or not ref:
+        return 0
+    all_gifs = get_custom_rp_gifs()
+    cur = all_gifs.get(key, [])
+    if ref not in cur:
+        cur.append(ref)
+    if len(cur) > 40:
+        cur = cur[-40:]
+    all_gifs[key] = cur
+    _set_json('celestia_rp_gifs_v1', all_gifs)
+    return len(cur)
+
+
+def clear_custom_rp_gifs(action_key=None):
+    """Limpia los GIFs personalizados de una acción específica o de todas."""
+    if not action_key or action_key == 'all':
+        _set_json('celestia_rp_gifs_v1', {})
+        return
+    all_gifs = get_custom_rp_gifs()
+    key = action_key.strip().lower()
+    if key in all_gifs:
+        all_gifs[key] = []
+        _set_json('celestia_rp_gifs_v1', all_gifs)
+
+
+def get_rp_gif_catalog_summary():
+    """Devuelve resumen por acción para el Panel Staff (cuántos GIFs propios y cuántos integrados)."""
+    custom = get_custom_rp_gifs()
+    rows = []
+    for k, spec in RP_INTERACTION_CATALOG.items():
+        c_list = custom.get(k, [])
+        d_list = DEFAULT_RP_ACTION_GIFS.get(k, [])
+        rows.append({
+            'key': k,
+            'label': spec.get('label', k.title()),
+            'custom_count': len(c_list),
+            'default_count': len(d_list),
+        })
+    return rows
+
+
+def pick_rp_action_gif(action_key):
+    """Elige un GIF animado para la acción (prioriza GIFs personalizados del Staff; si no hay, usa pool/API en vivo)."""
+    import random as _rnd
+    import urllib.request as _ureq
+    import json as _json
+
+    key = action_key if action_key in RP_INTERACTION_CATALOG else 'besar'
+    defaults = DEFAULT_RP_ACTION_GIFS.get(key) or DEFAULT_RP_ACTION_GIFS['besar']
+    fallback_gif = _rnd.choice(defaults)
+
+    custom_list = get_custom_rp_gifs().get(key, [])
+    if custom_list:
+        return _rnd.choice(custom_list), fallback_gif
+
+    api_cat = RP_INTERACTION_CATALOG[key].get('api_cat', 'kiss')
+    try:
+        req = _ureq.Request(
+            f"https://nekos.best/api/v2/{api_cat}",
+            headers={'User-Agent': 'CelestiaBot/1.0'},
+        )
+        with _ureq.urlopen(req, timeout=2.2) as resp:
+            payload = _json.loads(resp.read().decode('utf-8'))
+            results = payload.get('results') or []
+            if results and results[0].get('url'):
+                return results[0]['url'], fallback_gif
+    except Exception:
+        pass
+
+    return fallback_gif, fallback_gif
+
+
 def execute_rp_interaction(action_key, actor_label, target_label):
-    """Genera la narración en rol y actualiza el contador persistente entre esa pareja."""
+    """Genera la narración en rol, elige el GIF animado y actualiza el contador persistente entre esa pareja."""
     import random as _rnd
     import html as _html
 
-    spec = RP_INTERACTION_CATALOG.get(action_key) or RP_INTERACTION_CATALOG['besar']
+    key = action_key if action_key in RP_INTERACTION_CATALOG else 'besar'
+    spec = RP_INTERACTION_CATALOG[key]
     a_clean = (actor_label or 'Miembro A').strip()[:60]
     b_clean = (target_label or 'Miembro B').strip()[:60]
 
@@ -2629,13 +2821,12 @@ def execute_rp_interaction(action_key, actor_label, target_label):
         pair_rec = {'total': 0, 'by_action': {}}
 
     by_act = pair_rec.get('by_action') if isinstance(pair_rec.get('by_action'), dict) else {}
-    act_count = int(by_act.get(action_key, 0)) + 1
-    by_act[action_key] = act_count
+    act_count = int(by_act.get(key, 0)) + 1
+    by_act[key] = act_count
     total_count = int(pair_rec.get('total', 0)) + 1
     pair_rec['by_action'] = by_act
     pair_rec['total'] = total_count
     stats_all[pair_key] = pair_rec
-    # Limitar tamaño del diccionario a las 300 parejas más recientes
     if len(stats_all) > 300:
         first_k = next(iter(stats_all))
         stats_all.pop(first_k, None)
@@ -2644,6 +2835,7 @@ def execute_rp_interaction(action_key, actor_label, target_label):
     tpl = _rnd.choice(spec['templates'])
     narrative_html = tpl.format(a=_html.escape(a_clean), b=_html.escape(b_clean))
     noun = spec['noun_singular'] if act_count == 1 else spec['noun_plural']
+    gif_url, fallback_gif_url = pick_rp_action_gif(key)
 
     return {
         'title': spec['title'],
@@ -2651,6 +2843,8 @@ def execute_rp_interaction(action_key, actor_label, target_label):
         'action_count': act_count,
         'action_noun': noun,
         'total_count': total_count,
+        'gif_url': gif_url,
+        'fallback_gif_url': fallback_gif_url,
     }
 
 
