@@ -832,7 +832,16 @@ def _process_telegram_update(data):
         chat = msg.get('chat', {})
         chat_id = chat.get('id')
         message_id = msg.get('message_id')
-        message_thread_id = msg.get('message_thread_id')
+        raw_thread_id = msg.get('message_thread_id')
+        is_topic_msg = bool(msg.get('is_topic_message'))
+        # En supergrupos con topics: si is_topic_message es True, usar su message_thread_id;
+        # si se escribe en #General (donde is_topic_message es False), dejar None para que responda en #General.
+        if is_topic_msg:
+            message_thread_id = raw_thread_id
+        elif raw_thread_id and not msg.get('reply_to_message'):
+            message_thread_id = raw_thread_id
+        else:
+            message_thread_id = None
         user = msg.get('from', {})
         user_id = user.get('id')
         first_name = user.get('first_name', 'Miembro')

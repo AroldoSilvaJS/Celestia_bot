@@ -46,12 +46,9 @@ def _do_send_telegram_msg(
     if not chat_id or not getattr(settings, 'TELEGRAM_BOT_TOKEN', None):
         return False
 
-    group_id = getattr(settings, 'TELEGRAM_GROUP_ID', None)
-    if message_thread_id is None and group_id and str(chat_id) == str(group_id):
-        default_topic = getattr(settings, 'TELEGRAM_TOPIC_ID', None)
-        if default_topic:
-            message_thread_id = default_topic
-
+    # Nunca forzar TELEGRAM_TOPIC_ID cuando message_thread_id es None:
+    # en supergrupos con topics, message_thread_id=None corresponde al topic #General,
+    # y cada comando envía explícitamente el message_thread_id del topic donde se ejecutó.
     payload = {
         'chat_id': chat_id,
         'text': text,
@@ -59,17 +56,20 @@ def _do_send_telegram_msg(
         'disable_web_page_preview': True,
     }
 
-    if message_thread_id:
+    if message_thread_id is not None:
         try:
             tid = int(message_thread_id)
-            if tid > 0:
+            if tid > 1:
                 payload['message_thread_id'] = tid
         except (ValueError, TypeError):
             pass
 
     if reply_to_message_id:
         try:
-            payload['reply_to_message_id'] = int(reply_to_message_id)
+            rid = int(reply_to_message_id)
+            if rid > 0:
+                payload['reply_to_message_id'] = rid
+                payload['allow_sending_without_reply'] = True
         except (ValueError, TypeError):
             pass
 
@@ -91,6 +91,10 @@ def _do_send_telegram_msg(
         payload['reply_markup'] = {'inline_keyboard': [[btn_dict]]}
 
     res = tg_api_call('sendMessage', payload, timeout=8)
+    if not res.get('ok') and 'message_thread_id' in payload and 'thread' in str(res.get('error', '')).lower():
+        retry_payload = dict(payload)
+        retry_payload.pop('message_thread_id', None)
+        res = tg_api_call('sendMessage', retry_payload, timeout=8)
     if not res.get('ok'):
         print(f"⚠️ Telegram sendMessage falló (chat={chat_id}): {res}")
     return bool(res.get('ok'))
