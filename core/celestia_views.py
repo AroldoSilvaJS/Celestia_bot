@@ -121,9 +121,8 @@ def _group_id_or_none():
 @csrf_exempt
 def member_portal(request):
     tg_id = _resolve_tg_id(request)
-    interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
-        return render(request, 'core/access_denied.html', {'tg_id': tg_id, 'interview_url': interview_link})
+        return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
     if str(tg_id) != ADMIN_TG_ID and not UserRole.objects.filter(telegram_id=tg_id).exists():
         raw_u = (request.GET.get('tg_username') or '').strip()
         return redirect(f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(raw_u)}")
@@ -132,6 +131,8 @@ def member_portal(request):
     is_admin, is_mod, _ = _get_staff_flags(tg_id)
     user_profile, _ = UserProfile.objects.get_or_create(telegram_user_id=tg_id)
     active_tab = request.GET.get('tab', 'guia')
+    if active_tab not in ('guia', 'perfil', 'confesiones', 'hiatus', 'cumples', 'tickets'):
+        active_tab = 'guia'
 
     if request.method == 'POST':
         action = request.POST.get('action', '').strip()
@@ -286,9 +287,8 @@ def member_portal(request):
 @csrf_exempt
 def idols_directory(request):
     tg_id = _resolve_tg_id(request)
-    interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
-        return render(request, 'core/access_denied.html', {'tg_id': tg_id, 'interview_url': interview_link})
+        return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
     if str(tg_id) != ADMIN_TG_ID and not UserRole.objects.filter(telegram_id=tg_id).exists():
         raw_u = (request.GET.get('tg_username') or '').strip()
         return redirect(f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(raw_u)}")
@@ -412,7 +412,7 @@ def idols_directory(request):
             'group': idol.group or 'Solista',
             'owner': idol.get_display_owner(),
             'telegram_user_id': idol.telegram_user_id,
-            'photo_url': idol.photo.url if idol.photo else '',
+            'photo_url': (idol.photo.url if getattr(idol, 'photo', None) and getattr(idol.photo, 'name', '') else ''),
             'can_release': (idol.telegram_user_id == tg_id) or is_mod,
             'activity_status': act['status'] if act else 'active',
             'activity_label': act['status_label'] if act else 'Registrada',
@@ -449,12 +449,16 @@ def staff_panel(request):
         return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
 
     active_tab = request.GET.get('tab', 'actividad')
+    if active_tab not in ('actividad', 'tickets', 'moderacion', 'herramientas'):
+        active_tab = 'actividad'
     inspect_tg_raw = request.GET.get('inspect', '').strip()
     gid = _group_id_or_none()
 
     if request.method == 'POST':
         action = request.POST.get('action', '').strip()
         back_tab = request.POST.get('back_tab', active_tab)
+        if back_tab not in ('actividad', 'tickets', 'moderacion', 'herramientas'):
+            back_tab = 'herramientas'
         inspect_param = request.POST.get('inspect', '').strip()
         base_redirect = f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab={back_tab}"
         if inspect_param.isdigit():
@@ -1153,10 +1157,12 @@ def interview_view(request):
             if already_member
             else "📝 <b>Nueva Entrevista de Ingreso — Celestia</b>"
         )
+        acc_age = store.estimate_telegram_account_age(tg_id)
         staff_msg = (
             f"{iv_header}\n\n"
             f"👤 <b>Usuario:</b> {py_html.escape(full_name)} ({py_html.escape(tg_username)})\n"
             f"🆔 <b>ID:</b> <code>{tg_id}</code>\n"
+            f"📅 <b>Antigüedad de cuenta:</b> {py_html.escape(acc_age['badge_text'])}\n"
             f"🎂 <b>Edad:</b> {py_html.escape(age)}\n"
             f"{role_line}\n"
             f"🎭 <b>Experiencia:</b> {py_html.escape(experience or 'No especificada')}\n"
@@ -1192,7 +1198,13 @@ def _bot_url(start_param=''):
 
 
 def _app_url(path=''):
+    import os as _os
     from django.conf import settings as _s
-    base = getattr(_s, 'APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')
+    base = (
+        _os.environ.get('APP_BASE_URL')
+        or getattr(_s, 'APP_BASE_URL', '')
+        or _os.environ.get('RENDER_EXTERNAL_URL')
+        or 'https://kingdom-pleasure-app.onrender.com'
+    ).strip().rstrip('/')
     return f"{base}{path}"
 

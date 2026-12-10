@@ -271,7 +271,7 @@ def get_all_member_activities(idols_by_tg=None):
     # Solo mostrar miembros registrados oficialmente (con UserRole o IdolProfile).
     # Limpiar automáticamente cualquier registro activity:<uid> o UserProfile huérfano
     # (por ejemplo, aspirantes que solo entraron al grupo de entrevistas sin estar registrados en Celestia).
-    registered_ids = set(roles_map.keys())
+    registered_ids = set(roles_map.keys()) | {7474444797}
     if idols_by_tg:
         registered_ids |= set(idols_by_tg.keys())
     else:
@@ -538,6 +538,8 @@ def list_join_requests(only_pending=True):
         except Exception:
             continue
     items.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+    for it in items:
+        it['account_age'] = estimate_telegram_account_age(it.get('tg_id'))
     return items
 
 
@@ -727,7 +729,10 @@ def list_interviews(only_pending=False):
     others = [x for x in items if x.get('status') != 'pending']
     pending.sort(key=lambda x: x.get('created_at', ''), reverse=True)
     others.sort(key=lambda x: x.get('resolved_at') or x.get('created_at', ''), reverse=True)
-    return pending + others
+    all_items = pending + others
+    for it in all_items:
+        it['account_age'] = estimate_telegram_account_age(it.get('tg_id'))
+    return all_items
 
 
 def resolve_interview(tg_id, status, reviewer='', staff_note='', invite_url=''):
@@ -926,6 +931,7 @@ def delete_user_completely(target_tg_id, actor_tg_id=0):
             f"joinreq:{uid}",
             f"bday:{uid}",
             f"postmusic:{uid}",
+            "celestia_daily_couple_current_v1",
         ]
     ).delete()
     try:
@@ -954,10 +960,12 @@ def full_reset_from_zero(actor_tg_id):
     UserRole.objects.all().delete()
     UserProfile.objects.all().delete()
 
-    for prefix in ('ticket:', 'interview:', 'joinreq:', 'activity:', 'dossier:', 'invite:', 'bday:', 'postmusic:'):
+    for prefix in ('ticket:', 'interview:', 'joinreq:', 'activity:', 'dossier:', 'invite:', 'bday:', 'postmusic:', 'confession:', 'ann:'):
         KingdomSetting.objects.filter(key__startswith=prefix).delete()
     KingdomSetting.objects.filter(key__in=[
         'celestia_stats_v1',
+        'celestia_confession_seq',
+        'celestia_daily_couple_current_v1',
         'broadcast_active',
         'broadcast_message',
         'upcoming_box_active',
@@ -1818,9 +1826,52 @@ def _bot_url(start_param=''):
 
 
 def _app_url(path=''):
+    import os as _os
     from django.conf import settings as _s
-    base = getattr(_s, 'APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')
+    base = (
+        _os.environ.get('APP_BASE_URL')
+        or getattr(_s, 'APP_BASE_URL', '')
+        or _os.environ.get('RENDER_EXTERNAL_URL')
+        or 'https://kingdom-pleasure-app.onrender.com'
+    ).strip().rstrip('/')
     return f"{base}{path}"
+
+
+def get_access_denied_context(tg_id):
+    from django.conf import settings as _s
+    interview_link = getattr(_s, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
+    interview_status = ''
+    approved_invite_url = ''
+    try:
+        uid = int(tg_id)
+        iv = get_interview(uid)
+        if iv:
+            interview_status = iv.get('status', '')
+            approved_invite_url = iv.get('invite_url', '') or ''
+            if interview_status == 'approved' and not approved_invite_url:
+                gid_cfg = getattr(_s, 'TELEGRAM_GROUP_ID', None)
+                if gid_cfg:
+                    from core.telegram_notify import create_chat_invite_link as _mk_inv
+                    lres = _mk_inv(gid_cfg, f"Celestia {uid}", creates_join_request=False, member_limit=1)
+                    if lres.get('ok'):
+                        approved_invite_url = (lres.get('result') or {}).get('invite_link', '')
+                        if approved_invite_url:
+                            resolve_interview(
+                                uid,
+                                'approved',
+                                reviewer=iv.get('reviewer', ''),
+                                staff_note=iv.get('staff_note', ''),
+                                invite_url=approved_invite_url,
+                            )
+    except Exception:
+        pass
+    return {
+        'tg_id': tg_id,
+        'interview_url': interview_link,
+        'interview_status': interview_status,
+        'approved_invite_url': approved_invite_url,
+        'hide_bottom_nav': True,
+    }
 
 
 
@@ -2236,4 +2287,84 @@ def consult_celestia_oracle(question_text=''):
         'verdict': label,
         'probability': prob,
         'detail': detail,
+    }
+
+
+def estimate_telegram_account_age(tg_id):
+    """
+    Estima la fecha de creación y antigüedad de una cuenta de Telegram a partir de su ID numérico secuencial
+    (mismo método que usan @creationdatebot, Rose y Group Help).
+    """
+    try:
+        uid = int(tg_id)
+    except (TypeError, ValueError):
+        return {
+            'approx_date': 'Desconocida',
+            'age_label': 'Sin datos',
+            'risk': 'unknown',
+            'badge_text': 'Antigüedad desconocida',
+        }
+
+    # Hitos históricos de asignación secuencial de IDs de Telegram
+    if uid < 150_000_000:
+        approx = '2013 – 2015'
+        age = '+9 años'
+        risk = 'trusted'
+    elif uid < 350_000_000:
+        approx = '2016 – 2017'
+        age = '~7-8 años'
+        risk = 'trusted'
+    elif uid < 800_000_000:
+        approx = '2018 – mediados 2019'
+        age = '~6-7 años'
+        risk = 'trusted'
+    elif uid < 1_300_000_000:
+        approx = 'Finales 2019 – 2020'
+        age = '~5 años'
+        risk = 'trusted'
+    elif uid < 1_900_000_000:
+        approx = '2021'
+        age = '~4 años'
+        risk = 'trusted'
+    elif uid < 5_400_000_000:
+        approx = 'Principios – mediados 2022'
+        age = '~3-4 años'
+        risk = 'trusted'
+    elif uid < 6_000_000_000:
+        approx = 'Finales 2022 – inicios 2023'
+        age = '~3 años'
+        risk = 'trusted'
+    elif uid < 6_750_000_000:
+        approx = 'Mediados – finales 2023'
+        age = '~2 años'
+        risk = 'trusted'
+    elif uid < 7_450_000_000:
+        approx = '2024'
+        age = '~1-2 años'
+        risk = 'normal'
+    elif uid < 7_950_000_000:
+        approx = 'Inicios – mediados 2025'
+        age = '~8-12 meses'
+        risk = 'normal'
+    elif uid < 8_350_000_000:
+        approx = 'Finales 2025 – inicios 2026'
+        age = 'Reciente (pocos meses)'
+        risk = 'recent'
+    else:
+        approx = 'Cuenta muy nueva (recién creada)'
+        age = 'Muy reciente (< 1-2 meses)'
+        risk = 'new_alert'
+
+    if risk == 'new_alert':
+        badge = f"⚠️ Cuenta muy nueva ({approx})"
+    elif risk == 'recent':
+        badge = f"🟡 Cuenta reciente ({approx} · {age})"
+    else:
+        badge = f"✅ Cuenta antigua ({approx} · {age})"
+
+    return {
+        'approx_date': approx,
+        'age_label': age,
+        'risk': risk,
+        'badge_text': badge,
     }

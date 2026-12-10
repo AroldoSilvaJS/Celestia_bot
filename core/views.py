@@ -61,13 +61,8 @@ def main_menu(request):
     from core import celestia_store as store
 
     tg_id = resolve_secure_tg_id(request)
-    interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
-
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
-        return render(request, 'core/access_denied.html', {
-            'tg_id': tg_id,
-            'interview_url': interview_link
-        })
+        return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
 
     role_obj = UserRole.objects.filter(telegram_id=tg_id).first()
     if not role_obj and str(tg_id) != ADMIN_TG_ID:
@@ -99,7 +94,7 @@ def main_menu(request):
     pending_joins_count = 0
     if is_mod:
         open_tickets_count = sum(1 for t in store.list_tickets() if t.get('status') != 'resolved')
-        pending_joins_count = len(store.list_join_requests(only_pending=True))
+        pending_joins_count = len(store.list_join_requests(only_pending=True)) + len(store.list_interviews(only_pending=True))
 
     return render(request, 'core/menu.html', {
         'tg_id': tg_id,
@@ -118,13 +113,10 @@ def main_menu(request):
 
 def choose_role(request):
     tg_id = resolve_secure_tg_id(request)
-    interview_link = getattr(settings, 'TELEGRAM_INTERVIEW_GROUP_URL', 'https://t.me/')
+    from core import celestia_store as store
 
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
-        return render(request, 'core/access_denied.html', {
-            'tg_id': tg_id,
-            'interview_url': interview_link
-        })    
+        return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))    
     
     force_choose = request.GET.get('force') == '1'
     existing_role = UserRole.objects.filter(telegram_id=tg_id).first()
@@ -143,7 +135,7 @@ def choose_role(request):
             user_role_obj.role = selected_role
             user_role_obj.save(update_fields=['role'])
         else:
-            UserRole.objects.create(telegram_id=clean_id, role=selected_role, staff_role='none')
+            UserRole.objects.create(telegram_id=clean_id, role=selected_role, staff_role='admin' if str(clean_id) == ADMIN_TG_ID else 'none')
         
         UserProfile.objects.get_or_create(telegram_user_id=clean_id, defaults={'level': 1, 'current_xp': 0})
         
@@ -175,7 +167,7 @@ def my_profile(request):
     
     role_obj = UserRole.objects.filter(telegram_id=tg_id).first()
     if not role_obj:
-        return redirect(f'/choose-role/?tg_id={tg_id}')
+        return redirect(f'/celestia/entrevista/?tg_id={tg_id}')
 
     has_idols_created = IdolProfile.objects.filter(telegram_user_id=tg_id).exists()
     is_idol = (role_obj.role == 'idol') or has_idols_created or (str(tg_id) == ADMIN_TG_ID and has_idols_created)
@@ -821,10 +813,12 @@ def _process_telegram_update(data):
                 store.increment_invite_join(j_inv)
             store.save_join_request(j_uid, j_chat_id, username=j_uname, first_name=j_fname, bio=j_bio, invite_link=j_inv)
             handle_disp = f"@{j_uname}" if j_uname else j_fname
+            jr_age = store.estimate_telegram_account_age(j_uid)
             _notify_staff_tg(
                 text=(
                     f"🚪 <b>Nueva Solicitud de Ingreso a Celestia</b>\n\n"
                     f"👤 <b>Usuario:</b> {py_html.escape(handle_disp)} (<code>{j_uid}</code>)\n"
+                    f"📅 <b>Antigüedad de cuenta:</b> {py_html.escape(jr_age['badge_text'])}\n"
                     + (f"📝 <b>Bio:</b> {py_html.escape(j_bio)}\n" if j_bio else "")
                     + "\nPuedes aprobar o rechazar directo aquí o desde el Panel Staff:"
                 ),
@@ -1914,11 +1908,13 @@ def _process_telegram_update(data):
                         f"📌 <b>TELEGRAM_GROUP_ID actual:</b> <code>{cfg_gid}</code>\n"
                         f"{icon_g} {py_html.escape(grp_detail)}"
                     )
+                id_age = store.estimate_telegram_account_age(user_id)
                 texto = (
                     f"🆔 <b>Identificación — Celestia</b>\n\n"
                     f"👤 <b>Nombre:</b> {py_html.escape(first_name)}\n"
                     f"🏷️ <b>Usuario:</b> {py_html.escape(handle_real)}\n"
                     f"🔢 <b>Telegram ID:</b> <code>{user_id}</code>\n"
+                    f"📅 <b>Antigüedad estimada:</b> {py_html.escape(id_age['badge_text'])}\n"
                     f"💬 <b>Chat ID:</b> <code>{chat_id}</code>" + (f"\n🧵 <b>Topic ID:</b> <code>{message_thread_id}</code>" if message_thread_id else "") + extra_diag
                 )
                 btn_txt = "✨ Abrir Celestia"

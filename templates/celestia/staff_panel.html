@@ -164,6 +164,11 @@
                         {% if iv.status == 'pending' %}Pendiente{% elif iv.status == 'approved' %}Aprobada{% else %}Rechazada{% endif %}
                     </span>
                 </div>
+                {% if iv.account_age %}
+                <div class="text-[11px] font-medium px-2.5 py-1 rounded-lg border {% if iv.account_age.risk == 'new_alert' %}bg-rose-950/70 border-rose-500/40 text-rose-200{% elif iv.account_age.risk == 'recent' %}bg-amber-950/60 border-amber-400/40 text-amber-200{% else %}bg-emerald-950/50 border-emerald-500/30 text-emerald-200{% endif %}">
+                    🆔 <code>{{ iv.tg_id }}</code> · {{ iv.account_age.badge_text }}
+                </div>
+                {% endif %}
                 <div class="text-xs text-slate-300 space-y-1">
                     <p>
                         <strong class="text-slate-400">Rol:</strong>
@@ -253,6 +258,11 @@
                     <span class="font-semibold text-white">{{ jr.first_name }} {% if jr.username %}(@{{ jr.username }}){% endif %}</span>
                     <span class="font-mono text-slate-500">{{ jr.tg_id }}</span>
                 </div>
+                {% if jr.account_age %}
+                <p class="text-[11px] {% if jr.account_age.risk == 'new_alert' %}text-rose-300{% elif jr.account_age.risk == 'recent' %}text-amber-300{% else %}text-emerald-300{% endif %}">
+                    {{ jr.account_age.badge_text }}
+                </p>
+                {% endif %}
                 {% if jr.bio %}<p class="text-xs text-slate-400">{{ jr.bio }}</p>{% endif %}
                 <div class="grid grid-cols-2 gap-2">
                     <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
@@ -934,7 +944,7 @@
                     {% csrf_token %}
                     <input type="hidden" name="tg_id" value="{{ tg_id }}">
                     <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                    <input type="hidden" name="back_tab" value="guia">
+                    <input type="hidden" name="back_tab" value="herramientas">
                     <input type="hidden" name="action" value="selective_reset">
                     <input type="hidden" name="reset_scope" value="tickets_interviews">
                     <button type="submit" onclick="return confirm('¿Limpiar entrevistas, tickets y solicitudes actuales?')"
@@ -946,7 +956,7 @@
                     {% csrf_token %}
                     <input type="hidden" name="tg_id" value="{{ tg_id }}">
                     <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                    <input type="hidden" name="back_tab" value="guia">
+                    <input type="hidden" name="back_tab" value="herramientas">
                     <input type="hidden" name="action" value="selective_reset">
                     <input type="hidden" name="reset_scope" value="analytics">
                     <button type="submit" onclick="return confirm('¿Reiniciar contadores de mensajes y analítica de 7 días?')"
@@ -958,7 +968,7 @@
                     {% csrf_token %}
                     <input type="hidden" name="tg_id" value="{{ tg_id }}">
                     <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                    <input type="hidden" name="back_tab" value="guia">
+                    <input type="hidden" name="back_tab" value="herramientas">
                     <input type="hidden" name="action" value="selective_reset">
                     <input type="hidden" name="reset_scope" value="idols_list">
                     <button type="submit" onclick="return confirm('⚠️ ¿Vaciar toda la Lista de Idols registradas para empezar una temporada nueva?')"
@@ -970,7 +980,7 @@
                     {% csrf_token %}
                     <input type="hidden" name="tg_id" value="{{ tg_id }}">
                     <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                    <input type="hidden" name="back_tab" value="guia">
+                    <input type="hidden" name="back_tab" value="herramientas">
                     <input type="hidden" name="action" value="selective_reset">
                     <input type="hidden" name="reset_scope" value="full_zero">
                     <button type="submit" onclick="return confirm('🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0?\n\nSe borrarán todos los usuarios, roles, idols, entrevistas, tickets y actividad (solo se conserva tu cuenta Admin y las reglas).\nTodos los miembros, incluidos quienes ya están en el grupo, deberán registrarse desde 0.')"
