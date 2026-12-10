@@ -455,6 +455,35 @@
                 </div>
                 {% endif %}
 
+                {% if inspected_identity %}
+                <div class="p-3 rounded-xl bg-slate-950/80 border border-sky-400/25 flex flex-col gap-1.5 text-xs">
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-sky-200">🕵️‍♂️ Historial de Identidad (@usuario y Nombres)</span>
+                        <span class="text-[10px] font-mono text-slate-400">/quienes</span>
+                    </div>
+                    {% if inspected_identity.account_age %}
+                    <p class="text-[11px] text-slate-300">
+                        📅 Antigüedad cuenta Telegram: <span class="text-amber-200 font-semibold">{{ inspected_identity.account_age.badge_text }}</span>
+                    </p>
+                    {% endif %}
+                    {% if inspected_identity.previous_handles %}
+                    <p class="text-[11px] text-slate-300">
+                        🔄 @usuarios anteriores:
+                        {% for oh in inspected_identity.previous_handles %}
+                        <code class="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300">{{ oh }}</code>
+                        {% endfor %}
+                    </p>
+                    {% else %}
+                    <p class="text-[11px] text-slate-400">Sin cambios de @usuario detectados todavía.</p>
+                    {% endif %}
+                    {% if inspected_identity.previous_names %}
+                    <p class="text-[11px] text-slate-300">
+                        📝 Nombres anteriores: <span class="text-slate-200">{{ inspected_identity.previous_names|join:", " }}</span>
+                    </p>
+                    {% endif %}
+                </div>
+                {% endif %}
+
                 {% if is_admin and inspected_role %}
                 <!-- Editor rápido de roles del usuario -->
                 <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"

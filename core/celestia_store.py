@@ -168,6 +168,11 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
     rec['last_seen'] = now.isoformat()
     _set_json(key, rec)
 
+    try:
+        track_member_identity(tg_id, username=username, first_name=first_name)
+    except Exception:
+        pass
+
     if is_group_msg:
         _increment_analytics(now)
 
@@ -343,6 +348,11 @@ def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=Fal
             if clean_f:
                 rec['first_name'] = clean_f
             _set_json(act_key, rec)
+
+    try:
+        track_member_identity(uid, username=clean_u, first_name=clean_f)
+    except Exception:
+        pass
 
     return ur
 
@@ -3264,9 +3274,13 @@ def get_public_members_directory():
         fav_artist = top_artists[0]['name'] if top_artists else manual_groups
         fav_track = top_tracks[0]['name'] if top_tracks else manual_song
 
+        id_hist = get_member_identity_history(uid)
+        prev_handles = [h for h in id_hist.get('previous_handles', []) if h.lower() != (handle or '').lower()]
         directory.append({
             'tg_id': uid,
             'handle': handle,
+            'previous_handles': prev_handles,
+            'previous_handles_str': ', '.join(prev_handles),
             'role_label': role_label,
             'is_admin': is_u_admin,
             'is_mod': is_u_mod,
@@ -3284,3 +3298,355 @@ def get_public_members_directory():
 
     directory.sort(key=lambda x: (not x['is_admin'], not x['is_mod'], not x['is_idol'], -x['total_posts'], -x['msg_week'], x['handle'].lower()))
     return directory
+
+
+
+# ==============================================================================
+# 17. DETECTOR DE CAMBIOS DE @USUARIO Y NOMBRE («HISTORIAL DE IDENTIDAD»)
+# ==============================================================================
+
+def _normalize_real_handle(raw_username):
+    u = (raw_username or '').strip()
+    if not u:
+        return ''
+    u_no_at = u.lstrip('@').strip()
+    if not u_no_at or ' ' in u_no_at or u_no_at.isdigit():
+        return ''
+    low = u_no_at.lower()
+    if low.startswith(('miembro_', 'noble_', 'usuario_')):
+        return ''
+    return f"@{u_no_at}"
+
+
+def track_member_identity(tg_id, username='', first_name=''):
+    """
+    Detecta y guarda automáticamente cualquier cambio de @username o nombre de un miembro
+    para que nadie pueda ocultarse cambiándose el @usuario.
+    """
+    if not tg_id:
+        return None
+    uid_str = str(int(tg_id))
+    clean_handle = _normalize_real_handle(username)
+    clean_name = (first_name or '').strip()[:60]
+    if clean_name.lower() in ('miembro', 'usuario', 'noble') or clean_name.lower().startswith(('miembro_', 'noble_', 'usuario_')):
+        clean_name = ''
+
+    if not clean_handle and not clean_name:
+        return None
+
+    all_identities = _get_json('celestia_identity_history_v1', {})
+    if not isinstance(all_identities, dict):
+        all_identities = {}
+
+    rec = all_identities.get(uid_str)
+    now_str = timezone.localtime(timezone.now()).strftime('%d/%m/%Y %H:%M')
+    changed_event = None
+
+    if not isinstance(rec, dict):
+        rec = {
+            'tg_id': int(tg_id),
+            'current_username': clean_handle,
+            'current_name': clean_name,
+            'previous_handles': [],
+            'previous_names': [],
+            'history': [],
+            'updated_at': now_str,
+        }
+        all_identities[uid_str] = rec
+        _set_json('celestia_identity_history_v1', all_identities)
+        return None
+
+    prev_u = rec.get('current_username') or ''
+    prev_n = rec.get('current_name') or ''
+    prev_handles = list(rec.get('previous_handles') or [])
+    prev_names = list(rec.get('previous_names') or [])
+    hist = list(rec.get('history') or [])
+    dirty = False
+
+    if clean_handle:
+        if prev_u and prev_u.lower() != clean_handle.lower():
+            if not any(h.lower() == prev_u.lower() for h in prev_handles):
+                prev_handles.insert(0, prev_u)
+            prev_handles = [h for h in prev_handles if h.lower() != clean_handle.lower()][:12]
+            ev = {
+                'kind': 'username',
+                'old': prev_u,
+                'new': clean_handle,
+                'date': now_str,
+            }
+            hist.insert(0, ev)
+            changed_event = ev
+            dirty = True
+        elif not prev_u:
+            dirty = True
+        rec['current_username'] = clean_handle
+
+    if clean_name:
+        if prev_n and prev_n.lower() != clean_name.lower():
+            if not any(n.lower() == prev_n.lower() for n in prev_names):
+                prev_names.insert(0, prev_n)
+            prev_names = [n for n in prev_names if n.lower() != clean_name.lower()][:12]
+            ev_n = {
+                'kind': 'name',
+                'old': prev_n,
+                'new': clean_name,
+                'date': now_str,
+            }
+            hist.insert(0, ev_n)
+            if not changed_event:
+                changed_event = ev_n
+            dirty = True
+        elif not prev_n:
+            dirty = True
+        rec['current_name'] = clean_name
+
+    if dirty:
+        rec['previous_handles'] = prev_handles[:12]
+        rec['previous_names'] = prev_names[:12]
+        rec['history'] = hist[:20]
+        rec['updated_at'] = now_str
+        all_identities[uid_str] = rec
+        _set_json('celestia_identity_history_v1', all_identities)
+
+    return changed_event
+
+
+def get_member_identity_history(tg_id):
+    if not tg_id:
+        return {'current_username': '', 'current_name': '', 'previous_handles': [], 'previous_names': [], 'history': []}
+    all_identities = _get_json('celestia_identity_history_v1', {})
+    if not isinstance(all_identities, dict):
+        all_identities = {}
+    rec = all_identities.get(str(int(tg_id))) or {}
+    return {
+        'current_username': rec.get('current_username') or '',
+        'current_name': rec.get('current_name') or '',
+        'previous_handles': list(rec.get('previous_handles') or []),
+        'previous_names': list(rec.get('previous_names') or []),
+        'history': list(rec.get('history') or []),
+    }
+
+
+def find_member_identity_by_query(query_text):
+    """
+    Busca a un miembro por su @usuario actual, un @usuario ANTIGUO que haya usado antes,
+    el nombre de su Idol, su nombre o su ID numérico.
+    """
+    q = (query_text or '').strip()
+    if not q:
+        return None
+    q_low = q.lower()
+    q_no_at = q_low.lstrip('@')
+
+    all_identities = _get_json('celestia_identity_history_v1', {})
+    if not isinstance(all_identities, dict):
+        all_identities = {}
+
+    matched_uid = None
+    if q_no_at.isdigit():
+        matched_uid = int(q_no_at)
+
+    # 1. Buscar en el historial de identidades (actuales y antiguos @usuarios / nombres)
+    if not matched_uid:
+        for uid_str, rec in all_identities.items():
+            if not str(uid_str).isdigit() or not isinstance(rec, dict):
+                continue
+            cur_u = (rec.get('current_username') or '').lower().lstrip('@')
+            if cur_u and cur_u == q_no_at:
+                matched_uid = int(uid_str)
+                break
+            for old_h in (rec.get('previous_handles') or []):
+                if old_h.lower().lstrip('@') == q_no_at:
+                    matched_uid = int(uid_str)
+                    break
+            if matched_uid:
+                break
+
+    # 2. Buscar en UserProfile e IdolProfile
+    if not matched_uid:
+        for p in UserProfile.objects.all():
+            pu = (p.username or '').lower().lstrip('@')
+            if pu and (pu == q_no_at or q_no_at in pu):
+                matched_uid = p.telegram_user_id
+                break
+
+    if not matched_uid:
+        idl = IdolProfile.objects.filter(stage_name__icontains=q_no_at).first()
+        if idl:
+            matched_uid = idl.telegram_user_id
+
+    if not matched_uid:
+        for uid_str, rec in all_identities.items():
+            if not str(uid_str).isdigit() or not isinstance(rec, dict):
+                continue
+            cur_n = (rec.get('current_name') or '').lower()
+            if cur_n and q_no_at in cur_n:
+                matched_uid = int(uid_str)
+                break
+            for old_n in (rec.get('previous_names') or []):
+                if q_no_at in old_n.lower():
+                    matched_uid = int(uid_str)
+                    break
+            if matched_uid:
+                break
+
+    if not matched_uid:
+        return None
+
+    return build_member_identity_card(matched_uid)
+
+
+def build_member_identity_card(tg_id):
+    """Construye la ficha completa de identidad e historial de @usuario/nombres de un miembro."""
+    uid = int(tg_id)
+    prof = UserProfile.objects.filter(telegram_user_id=uid).first()
+    role_obj = UserRole.objects.filter(telegram_id=uid).first()
+    act = get_member_activity(uid)
+    hist_data = get_member_identity_history(uid)
+    idols = [
+        f"{i.stage_name} ({i.group})" if i.group else i.stage_name
+        for i in IdolProfile.objects.filter(telegram_user_id=uid).order_by('stage_name')
+    ]
+
+    cur_handle = (
+        hist_data.get('current_username')
+        or _normalize_real_handle(act.get('username'))
+        or _normalize_real_handle(prof.username if prof else '')
+        or (prof.username if prof and prof.username else f"Miembro_{str(uid)[-4:]}")
+    )
+    cur_name = hist_data.get('current_name') or act.get('first_name') or ''
+
+    role_label = "✨ Miembro"
+    if str(uid) == '7474444797' or (role_obj and role_obj.is_admin):
+        role_label = "👑 Admin"
+    elif role_obj and role_obj.is_moderator:
+        role_label = "🛡️ Staff"
+    elif idols or (role_obj and role_obj.role == 'idol'):
+        role_label = "🎀 Idol"
+    elif role_obj and role_obj.role in ('cliente', 'client', 'vip'):
+        role_label = "💎 Cliente"
+
+    prev_handles = [h for h in hist_data.get('previous_handles', []) if h.lower() != cur_handle.lower()]
+    prev_names = [n for n in hist_data.get('previous_names', []) if n.lower() != cur_name.lower()]
+
+    return {
+        'tg_id': uid,
+        'handle': cur_handle,
+        'first_name': cur_name,
+        'role_label': role_label,
+        'idols': idols,
+        'idols_str': ', '.join(idols),
+        'account_age': estimate_telegram_account_age(uid),
+        'previous_handles': prev_handles,
+        'previous_names': prev_names,
+        'history': hist_data.get('history', []),
+    }
+
+
+# ==============================================================================
+# 18. BUZÓN «PREGÚNTAME LO QUE QUIERAS» ESTILO CURIOUSCAT / ASK (/preguntar)
+# ==============================================================================
+
+def _list_all_ask_items():
+    items = _get_json('celestia_ask_box_v1', [])
+    return items if isinstance(items, list) else []
+
+
+def create_ask_question(target_tg_id, target_label, asker_tg_id, asker_label, question_text, is_anonymous=True):
+    """Crea una nueva pregunta en el buzón Ask de un miembro."""
+    q_clean = (question_text or '').strip()[:500]
+    if not q_clean or not target_tg_id:
+        return None
+    items = _list_all_ask_items()
+    seq = int(_get_json('celestia_ask_seq_v1', 0) or 0) + 1
+    _set_json('celestia_ask_seq_v1', seq)
+
+    now_str = timezone.localtime(timezone.now()).strftime('%d/%m %H:%M')
+    item = {
+        'id': seq,
+        'target_tg_id': int(target_tg_id),
+        'target_label': (target_label or f"Miembro_{str(target_tg_id)[-4:]}").strip()[:80],
+        'asker_tg_id': int(asker_tg_id) if asker_tg_id else 0,
+        'asker_label': (asker_label or 'Anónimo').strip()[:80],
+        'is_anonymous': bool(is_anonymous),
+        'question': q_clean,
+        'answer': '',
+        'status': 'pending',
+        'created_at': now_str,
+        'answered_at': '',
+    }
+    items.insert(0, item)
+    if len(items) > 250:
+        items = items[:250]
+    _set_json('celestia_ask_box_v1', items)
+    return item
+
+
+def answer_ask_question(question_id, responder_tg_id, answer_text, is_mod=False):
+    """Guarda la respuesta a una pregunta del buzón Ask y devuelve el objeto actualizado."""
+    ans_clean = (answer_text or '').strip()[:700]
+    if not ans_clean:
+        return None, "Escribe una respuesta válida."
+    try:
+        qid = int(question_id)
+        uid = int(responder_tg_id)
+    except (ValueError, TypeError):
+        return None, "ID de pregunta inválido."
+
+    items = _list_all_ask_items()
+    found = None
+    for it in items:
+        if int(it.get('id', 0)) == qid:
+            if int(it.get('target_tg_id', 0)) != uid and not is_mod:
+                return None, "Solo la persona destinataria puede responder esta pregunta."
+            it['answer'] = ans_clean
+            it['status'] = 'answered'
+            it['answered_at'] = timezone.localtime(timezone.now()).strftime('%d/%m %H:%M')
+            found = it
+            break
+
+    if not found:
+        return None, f"No se encontró la pregunta #{qid}."
+
+    _set_json('celestia_ask_box_v1', items)
+    return found, "OK"
+
+
+def delete_ask_question(question_id, actor_tg_id, is_mod=False):
+    """Elimina o ignora una pregunta del buzón Ask."""
+    try:
+        qid = int(question_id)
+        uid = int(actor_tg_id)
+    except (ValueError, TypeError):
+        return False
+    items = _list_all_ask_items()
+    new_items = []
+    removed = False
+    for it in items:
+        if int(it.get('id', 0)) == qid:
+            if int(it.get('target_tg_id', 0)) == uid or int(it.get('asker_tg_id', 0)) == uid or is_mod:
+                removed = True
+                continue
+        new_items.append(it)
+    if removed:
+        _set_json('celestia_ask_box_v1', new_items)
+    return removed
+
+
+def get_ask_box_data(tg_id):
+    """Devuelve las preguntas pendientes para el usuario y el muro público de preguntas respondidas."""
+    uid = int(tg_id) if tg_id else 0
+    items = _list_all_ask_items()
+    pending_for_me = [
+        it for it in items
+        if int(it.get('target_tg_id', 0)) == uid and it.get('status') == 'pending'
+    ]
+    public_answered = [
+        it for it in items
+        if it.get('status') == 'answered' and it.get('answer')
+    ][:40]
+    return {
+        'pending_for_me': pending_for_me,
+        'pending_count': len(pending_for_me),
+        'public_answered': public_answered,
+    }

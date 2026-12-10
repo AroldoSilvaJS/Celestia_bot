@@ -31,6 +31,10 @@
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'miembros' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             👥 Miembros ({{ members_directory|length }})
         </button>
+        <button type="button" onclick="switchPortalTab('ask')" id="ptab-btn-ask"
+                class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'ask' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            🔥 Ask{% if ask_box.pending_count %} ({{ ask_box.pending_count }}){% endif %}
+        </button>
         <button type="button" onclick="switchPortalTab('confesiones')" id="ptab-btn-confesiones"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'confesiones' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             💌 Confesar
@@ -712,7 +716,7 @@
             <div class="flex flex-col divide-y divide-white/10 max-h-[520px] overflow-y-auto">
                 {% for m in members_directory %}
                 <div class="member-dir-row py-3 flex flex-col gap-1.5"
-                     data-search="{{ m.handle|lower }} {{ m.role_label|lower }} {{ m.idols_str|lower }} {{ m.fav_artist|lower }} {{ m.fav_track|lower }}">
+                     data-search="{{ m.handle|lower }} {{ m.previous_handles_str|lower }} {{ m.role_label|lower }} {{ m.idols_str|lower }} {{ m.fav_artist|lower }} {{ m.fav_track|lower }}">
                     <div class="flex items-center justify-between gap-2">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="text-xs font-bold text-white truncate">{{ m.handle }}</span>
@@ -720,10 +724,22 @@
                                 {{ m.role_label }}
                             </span>
                         </div>
-                        <span class="text-[10.5px] font-semibold shrink-0 {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
-                            {{ m.status_label }}
-                        </span>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="text-[10.5px] font-semibold {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
+                                {{ m.status_label }}
+                            </span>
+                            <button type="button" onclick="openAskForMember('{{ m.tg_id }}')"
+                                    class="px-2 py-0.5 rounded-lg bg-pink-500/20 border border-pink-400/40 text-[10px] font-bold text-pink-200">
+                                🔥 Preguntar
+                            </button>
+                        </div>
                     </div>
+
+                    {% if m.previous_handles %}
+                    <p class="text-[10.5px] text-slate-400 font-mono">
+                        🕵️‍♂️ Antes: <span class="text-amber-200/90">{{ m.previous_handles_str }}</span>
+                    </p>
+                    {% endif %}
 
                     {% if m.idols %}
                     <p class="text-[11px] text-sky-200">
@@ -749,6 +765,145 @@
         </div>
     </section>
 
+    <!-- PESTAÑA ASK: BUZÓN «PREGÚNTAME LO QUE QUIERAS» ESTILO CURIOUSCAT -->
+    <section id="ptab-ask" class="flex flex-col gap-4 {% if active_tab != 'ask' %}hidden{% endif %}">
+        <!-- 1. Mis preguntas recibidas (pendientes de responder) -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-pink-400/35 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-sm font-semibold text-pink-200">📥 Mi Buzón de Preguntas Recibidas</h3>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Al responder, tu respuesta se publica en el grupo oficial y en el muro</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-lg bg-pink-500/20 border border-pink-400/40 text-xs font-mono font-bold text-pink-200">
+                    {{ ask_box.pending_count }} pendientes
+                </span>
+            </div>
+
+            {% if ask_box.pending_for_me %}
+            <div class="flex flex-col gap-3">
+                {% for q in ask_box.pending_for_me %}
+                <div class="p-3 rounded-xl bg-slate-950/90 border border-white/10 flex flex-col gap-2">
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="font-bold text-pink-300">
+                            #{{ q.id }} · {% if q.is_anonymous %}🎭 Anónimo{% else %}👤 {{ q.asker_label }}{% endif %}
+                        </span>
+                        <span class="text-slate-500 font-mono">{{ q.created_at }}</span>
+                    </div>
+                    <p class="text-xs text-white italic">«{{ q.question }}»</p>
+
+                    <form method="POST" action="/celestia/portal/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=ask" class="flex flex-col gap-2 pt-1">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="action" value="answer_ask_question">
+                        <input type="hidden" name="question_id" value="{{ q.id }}">
+                        <textarea name="answer_text" rows="2" maxlength="600" required
+                                  placeholder="Escribe tu respuesta aquí..."
+                                  class="w-full rounded-xl bg-slate-900 border border-white/15 p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-400"></textarea>
+                        <div class="flex items-center gap-2">
+                            <button type="submit"
+                                    class="flex-1 min-h-[38px] rounded-xl bg-pink-500 text-white font-bold text-xs shadow active:scale-95 transition-transform">
+                                ✨ Responder y Publicar en el Grupo
+                            </button>
+                        </div>
+                    </form>
+
+                    <form method="POST" action="/celestia/portal/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=ask">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="action" value="delete_ask_question">
+                        <input type="hidden" name="question_id" value="{{ q.id }}">
+                        <button type="submit" class="w-full min-h-[30px] rounded-lg bg-slate-900 text-[10.5px] text-slate-400 hover:text-rose-300">
+                            Descartar / Ignorar pregunta
+                        </button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs text-slate-400 py-2">No tienes preguntas pendientes por responder en este momento.</p>
+            {% endif %}
+        </div>
+
+        <!-- 2. Enviar pregunta anónima (estilo CuriousCat / Ask) -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">🔥 Hacer una Pregunta (CuriousCat / Ask)</h3>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Envía una pregunta anónima o con tu nombre a cualquier miembro</p>
+                </div>
+                <span class="text-[11px] font-mono text-pink-300">/preguntar</span>
+            </div>
+
+            <form method="POST" action="/celestia/portal/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=ask" class="flex flex-col gap-3">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="action" value="send_ask_question">
+
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">¿A quién quieres preguntarle? *</label>
+                    <select name="target_tg_id" id="askTargetSelect" required
+                            class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-pink-400">
+                        <option value="">Selecciona una Idol o miembro...</option>
+                        {% for m in members_directory %}
+                        <option value="{{ m.tg_id }}">
+                            {{ m.handle }}{% if m.idols_str %} · 🎀 {{ m.idols_str }}{% endif %} ({{ m.role_label }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">Tu pregunta *</label>
+                    <textarea name="question_text" rows="3" maxlength="500" required
+                              placeholder="Ej: ¿Con quién del grupo tendrías una cita secreta esta noche?"
+                              class="w-full rounded-xl bg-slate-950 border border-white/15 p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-pink-400"></textarea>
+                </div>
+
+                <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                    <input type="checkbox" name="is_anonymous" value="1" checked class="rounded border-white/20 text-pink-500">
+                    <span>🎭 Enviar en modo <strong>100% Anónimo</strong> (nadie sabrá quién preguntó)</span>
+                </label>
+
+                <button type="submit" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow active:scale-95 transition-transform">
+                    🔥 Enviar Pregunta al Buzón
+                </button>
+            </form>
+        </div>
+
+        <!-- 3. Muro público de preguntas respondidas -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">💬 Muro Ask Celestia (Respondidas)</h3>
+                <span class="text-[11px] font-mono text-slate-400">{{ ask_box.public_answered|length }}</span>
+            </div>
+
+            {% if ask_box.public_answered %}
+            <div class="flex flex-col divide-y divide-white/10 max-h-[480px] overflow-y-auto">
+                {% for qa in ask_box.public_answered %}
+                <div class="py-3 flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="font-bold text-amber-300">🎀 {{ qa.target_label }}</span>
+                        <span class="text-slate-500 font-mono">#{{ qa.id }} · {{ qa.answered_at }}</span>
+                    </div>
+                    <p class="text-xs text-slate-300">
+                        <span class="text-pink-300 font-semibold">{% if qa.is_anonymous %}🎭 Anónimo:{% else %}👤 {{ qa.asker_label }}:{% endif %}</span>
+                        <i>«{{ qa.question }}»</i>
+                    </p>
+                    <p class="text-xs text-white font-semibold bg-slate-950/80 border border-white/10 rounded-xl p-2.5 mt-0.5">
+                        💬 {{ qa.answer }}
+                    </p>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs text-slate-400 text-center py-4">Aún no hay preguntas respondidas en el muro.</p>
+            {% endif %}
+        </div>
+    </section>
+
 </div>
 
 <script>
@@ -760,8 +915,17 @@ function filterMembersDirectory() {
     });
 }
 
+function openAskForMember(targetUid) {
+    switchPortalTab('ask');
+    const sel = document.getElementById('askTargetSelect');
+    if (sel && targetUid) {
+        sel.value = String(targetUid);
+        sel.focus();
+    }
+}
+
 function switchPortalTab(tab) {
-    ['guia', 'perfil', 'miembros', 'confesiones', 'hiatus', 'cumples', 'tickets'].forEach(t => {
+    ['guia', 'perfil', 'miembros', 'ask', 'confesiones', 'hiatus', 'cumples', 'tickets'].forEach(t => {
         const panel = document.getElementById('ptab-' + t);
         const btn = document.getElementById('ptab-btn-' + t);
         if (!panel || !btn) return;

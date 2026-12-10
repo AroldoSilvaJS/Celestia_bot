@@ -1492,6 +1492,231 @@ def _process_telegram_update(data):
             return
 
         # ==============================================================
+        # COMANDO: /quienes (/identidad, /historial, /whois) — Detector de cambios de @usuario y nombre
+        # ==============================================================
+        if text.startswith(('/quienes', '/quien_es', '/identidad', '/historial', '/whois', '!quienes')):
+            parts_q = raw_text.split(None, 1)
+            arg_q = parts_q[1].strip() if len(parts_q) > 1 else ''
+            reply_q = msg.get('reply_to_message')
+            card_id = None
+
+            if reply_q and reply_q.get('from') and not reply_q['from'].get('is_bot') and not arg_q:
+                rf = reply_q['from']
+                rf_uid = rf.get('id')
+                if rf_uid:
+                    store.track_member_identity(rf_uid, username=rf.get('username') or '', first_name=rf.get('first_name') or '')
+                    card_id = store.build_member_identity_card(rf_uid)
+            elif arg_q:
+                card_id = store.find_member_identity_by_query(arg_q)
+            else:
+                store.track_member_identity(user_id, username=username or '', first_name=first_name)
+                card_id = store.build_member_identity_card(user_id)
+
+            if not card_id:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"🕵️‍♂️ No se encontró ningún miembro con <b>{py_html.escape(arg_q)}</b>.\n"
+                        f"<i>Puedes buscar por su @usuario actual, un @usuario antiguo, nombre de Idol o responder directamente a un mensaje suyo con <code>/quienes</code>.</i>"
+                    ),
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            prev_h = card_id.get('previous_handles') or []
+            prev_n = card_id.get('previous_names') or []
+            hist_list = card_id.get('history') or []
+            age_info = card_id.get('account_age') or {}
+
+            lines_id = [
+                "🕵️‍♂️ <b>HISTORIAL DE IDENTIDAD — CELESTIA</b>",
+                "━━━━━━━━━━━━━━━━━━━━",
+                f"👤 <b>Usuario actual:</b> <b>{py_html.escape(card_id['handle'])}</b>"
+                + (f" ({py_html.escape(card_id['first_name'])})" if card_id.get('first_name') else ""),
+                f"🆔 <b>ID de Telegram:</b> <code>{card_id['tg_id']}</code>",
+                f"🏷️ <b>Rol:</b> {py_html.escape(card_id['role_label'])}",
+            ]
+            if card_id.get('idols_str'):
+                lines_id.append(f"🎀 <b>Idol(s):</b> {py_html.escape(card_id['idols_str'])}")
+            if age_info.get('badge_text'):
+                lines_id.append(f"📅 <b>Antigüedad de cuenta:</b> {py_html.escape(age_info['badge_text'])}")
+
+            lines_id.append("━━━━━━━━━━━━━━━━━━━━")
+            if prev_h:
+                lines_id.append("🔄 <b>@usuarios anteriores:</b> " + ", ".join(f"<code>{py_html.escape(h)}</code>" for h in prev_h))
+            else:
+                lines_id.append("🔄 <b>@usuarios anteriores:</b> <i>Sin cambios de @usuario registrados</i>")
+
+            if prev_n:
+                lines_id.append("📝 <b>Nombres anteriores:</b> " + ", ".join(py_html.escape(n) for n in prev_n))
+
+            if hist_list:
+                lines_id.append("\n📜 <b>Últimos cambios detectados:</b>")
+                for ev in hist_list[:6]:
+                    icon_ev = "＠" if ev.get('kind') == 'username' else "✏️"
+                    lines_id.append(
+                        f"  {icon_ev} <code>{py_html.escape(str(ev.get('old', '')))}</code> ➜ "
+                        f"<b>{py_html.escape(str(ev.get('new', '')))}</b> <i>({py_html.escape(str(ev.get('date', '')))})</i>"
+                    )
+
+            send_telegram_msg(
+                chat_id=chat_id,
+                text="\n".join(lines_id),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        # ==============================================================
+        # COMANDOS: /preguntar (/ask) y /responder — Buzón CuriousCat / Ask Celestia
+        # ==============================================================
+        if text.startswith(('/preguntar', '/pregunta', '/ask', '!ask')):
+            parts_ask = raw_text.split(None, 1)
+            body_ask = parts_ask[1].strip() if len(parts_ask) > 1 else ''
+            reply_ask = msg.get('reply_to_message')
+
+            target_uid = None
+            target_label = ''
+            question_text = ''
+
+            if reply_ask and reply_ask.get('from') and not reply_ask['from'].get('is_bot') and body_ask:
+                rf = reply_ask['from']
+                target_uid = rf.get('id')
+                rf_handle = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Miembro')
+                rf_idols = list(IdolProfile.objects.filter(telegram_user_id=target_uid).values_list('stage_name', flat=True)) if target_uid else []
+                target_label = f"{rf_idols[0]} ({rf_handle})" if rf_idols else rf_handle
+                question_text = body_ask
+            elif body_ask:
+                sub_parts = body_ask.split(None, 1)
+                if len(sub_parts) == 2:
+                    cand_target = store.find_member_identity_by_query(sub_parts[0])
+                    if cand_target:
+                        target_uid = cand_target['tg_id']
+                        t_idols = cand_target.get('idols') or []
+                        target_label = f"{t_idols[0]} ({cand_target['handle']})" if t_idols else cand_target['handle']
+                        question_text = sub_parts[1].strip()
+
+            if not target_uid or len(question_text) < 3:
+                ask_url = (
+                    _bot_url("ask")
+                    if is_group
+                    else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=ask"
+                )
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        "🔥 <b>Buzón Ask / CuriousCat — Celestia</b>\n\n"
+                        "Haz preguntas anónimas a cualquier Idol o miembro del grupo:\n"
+                        "• Escribe: <code>/preguntar @usuario ¿Tu pregunta aquí?</code>\n"
+                        "• O responde al mensaje de alguien con: <code>/preguntar ¿Tu pregunta?</code>\n"
+                        "• O entra al <b>Buzón Ask</b> en la Web App para preguntar y responder."
+                    ),
+                    button_text="🔥 Abrir Buzón Ask en la App",
+                    button_url=ask_url,
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if is_group and message_id:
+                try:
+                    delete_telegram_message(chat_id, message_id)
+                except Exception:
+                    pass
+
+            my_idols_ask = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
+            asker_disp = f"{my_idols_ask[0]} ({handle_real})" if my_idols_ask else handle_real
+            q_item = store.create_ask_question(
+                target_tg_id=target_uid,
+                target_label=target_label,
+                asker_tg_id=user_id,
+                asker_label=asker_disp,
+                question_text=question_text,
+                is_anonymous=True,
+            )
+
+            # Avisar por mensaje privado al destinatario
+            send_telegram_msg(
+                chat_id=target_uid,
+                text=(
+                    f"🔥 <b>¡Nueva Pregunta Anónima en tu Buzón Ask (#{q_item['id']})!</b> ✨\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"❓ <i>«{py_html.escape(q_item['question'])}»</i>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"Puedes responderla desde la pestaña <b>🔥 Ask</b> del Portal o escribiendo aquí mismo:\n"
+                    f"<code>/responder {q_item['id']} Tu respuesta aquí</code>"
+                ),
+                button_text="🔥 Responder en mi Buzón Ask",
+                button_url=f"{_app_url()}/celestia/portal/?tg_id={target_uid}&tab=ask",
+            )
+
+            # Aviso en el grupo para que sepa que tiene pregunta pendiente
+            target_group_id = getattr(settings, 'TELEGRAM_GROUP_ID', None) or (chat_id if is_group else None)
+            if target_group_id:
+                send_telegram_msg(
+                    chat_id=target_group_id,
+                    text=(
+                        f"🔥 <b>NUEVA PREGUNTA ANÓNIMA (#{q_item['id']}) — ASK CELESTIA</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"🎯 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n"
+                        f"🎭 <b>Pregunta:</b> <i>«{py_html.escape(q_item['question'])}»</i>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"💬 <i>Responde con <code>/responder {q_item['id']} tu respuesta</code> o desde tu Buzón Ask en el Portal.</i>"
+                    ),
+                    button_text="🔥 Abrir Buzón Ask",
+                    button_url=_bot_url("ask"),
+                    message_thread_id=message_thread_id if is_group else None,
+                )
+            if not is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"✅ Tu pregunta anónima <b>#{q_item['id']}</b> fue enviada a <b>{py_html.escape(target_label)}</b>.",
+                )
+            return
+
+        if text.startswith(('/responder', '/ans')):
+            parts_ans = raw_text.split(None, 2)
+            if len(parts_ans) < 3 or not parts_ans[1].lstrip('#').isdigit():
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="ℹ️ Uso: <code>/responder &lt;número_de_pregunta&gt; &lt;tu respuesta&gt;</code> (ejemplo: <code>/responder 1 Claro que sí</code>)",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            qid_num = int(parts_ans[1].lstrip('#'))
+            ans_body = parts_ans[2].strip()
+            answered_item, err_msg = store.answer_ask_question(qid_num, user_id, ans_body, is_mod=_is_staff_id(user_id))
+            if not answered_item:
+                send_telegram_msg(chat_id=chat_id, text=f"⚠️ {py_html.escape(err_msg)}", message_thread_id=message_thread_id)
+                return
+
+            from_who = "🎭 Pregunta Anónima" if answered_item.get('is_anonymous', True) else f"👤 Pregunta de {py_html.escape(answered_item.get('asker_label', 'Miembro'))}"
+            qa_card = (
+                f"🔥 <b>ASK CELESTIA — PREGUNTA RESPONDIDA (#{answered_item['id']})</b> ✨\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"🎀 <b>Responde:</b> <b>{py_html.escape(answered_item['target_label'])}</b>\n"
+                f"{from_who}:\n"
+                f"<i>«{py_html.escape(answered_item['question'])}»</i>\n\n"
+                f"💬 <b>Respuesta:</b>\n"
+                f"<b>«{py_html.escape(answered_item['answer'])}»</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"💡 <i>Envía preguntas anónimas con <code>/preguntar @usuario</code> o desde el Portal.</i>"
+            )
+            target_group_id = getattr(settings, 'TELEGRAM_GROUP_ID', None) or (chat_id if is_group else None)
+            if target_group_id:
+                send_telegram_msg(
+                    chat_id=target_group_id,
+                    text=qa_card,
+                    button_text="🔥 Hacer una Pregunta Anónima",
+                    button_url=_bot_url("ask"),
+                    message_thread_id=message_thread_id if is_group else None,
+                )
+            if not is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"✅ Tu respuesta a la pregunta <b>#{answered_item['id']}</b> fue publicada en el grupo.",
+                )
+            return
+
+        # ==============================================================
         # COMANDOS DE DINÁMICAS DE ROL: /reto, /verdad, /ship
         # ==============================================================
         # ==============================================================
@@ -2111,17 +2336,7 @@ def _process_telegram_update(data):
                     )
                     return
                 elif not has_role:
-                    iv_url = f"{_app_url()}/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
-                    send_telegram_msg(
-                        chat_id=chat_id,
-                        text=(
-                            f"✦ <b>Nuevo Inicio en Celestia, {py_html.escape(first_name)}</b>\n\n"
-                            f"Aunque ya estás dentro del grupo, solo elige si eres <b>Idol</b> o <b>Cliente</b> para activar tu perfil al instante (sin esperar aprobación del Staff)."
-                        ),
-                        button_text="📝 Completar Registro desde 0",
-                        button_url=iv_url
-                    )
-                    return
+                    store.ensure_group_member_registered(user_id, username=username or '', first_name=first_name, is_bot=False)
 
             start_arg = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ''
             if is_group:
@@ -2138,6 +2353,10 @@ def _process_telegram_update(data):
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=perfil"
             elif start_arg in ('confesiones', 'confesar'):
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=confesiones"
+            elif start_arg in ('ask', 'preguntar', 'preguntas'):
+                app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=ask"
+            elif start_arg == 'miembros':
+                app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=miembros"
             else:
                 app_link = f"{_app_url()}/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
 

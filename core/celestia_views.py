@@ -131,7 +131,7 @@ def member_portal(request):
     is_admin, is_mod, _ = _get_staff_flags(tg_id)
     user_profile, _ = UserProfile.objects.get_or_create(telegram_user_id=tg_id)
     active_tab = request.GET.get('tab', 'guia')
-    if active_tab not in ('guia', 'perfil', 'miembros', 'confesiones', 'hiatus', 'cumples', 'tickets'):
+    if active_tab not in ('guia', 'perfil', 'miembros', 'ask', 'confesiones', 'hiatus', 'cumples', 'tickets'):
         active_tab = 'guia'
 
     if request.method == 'POST':
@@ -244,6 +244,100 @@ def member_portal(request):
             messages.success(request, f"💌 ¡Confesión #{item['id']} publicada en el grupo y en el Muro de Celestia!")
             return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=confesiones")
 
+        elif action == 'send_ask_question':
+            target_raw = (request.POST.get('target_tg_id') or '').strip()
+            question_text = (request.POST.get('question_text') or '').strip()
+            is_anon = request.POST.get('is_anonymous', '1') == '1'
+            if not target_raw.isdigit() or len(question_text) < 3:
+                messages.error(request, "Selecciona un destinatario y escribe una pregunta de al menos 3 caracteres.")
+                return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=ask")
+
+            target_uid = int(target_raw)
+            t_card = store.build_member_identity_card(target_uid)
+            t_idols = t_card.get('idols') or []
+            target_label = f"{t_idols[0]} ({t_card['handle']})" if t_idols else t_card['handle']
+
+            my_idols_q = list(IdolProfile.objects.filter(telegram_user_id=tg_id).values_list('stage_name', flat=True))
+            asker_disp = f"{my_idols_q[0]} ({tg_username})" if my_idols_q else tg_username
+            q_item = store.create_ask_question(
+                target_tg_id=target_uid,
+                target_label=target_label,
+                asker_tg_id=tg_id,
+                asker_label=asker_disp,
+                question_text=question_text,
+                is_anonymous=is_anon,
+            )
+
+            from_lbl = "🎭 Anónimo" if is_anon else py_html.escape(asker_disp)
+            send_telegram_msg(
+                chat_id=target_uid,
+                text=(
+                    f"🔥 <b>¡Nueva Pregunta en tu Buzón Ask (#{q_item['id']})!</b> ✨\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"👤 <b>De:</b> {from_lbl}\n"
+                    f"❓ <i>«{py_html.escape(q_item['question'])}»</i>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"Responde desde la pestaña <b>🔥 Ask</b> del Portal o con:\n"
+                    f"<code>/responder {q_item['id']} Tu respuesta aquí</code>"
+                ),
+                button_text="🔥 Responder en mi Buzón Ask",
+                button_url=f"{_app_url()}/celestia/portal/?tg_id={target_uid}&tab=ask",
+            )
+            gid = _group_id_or_none()
+            if gid:
+                send_telegram_msg(
+                    chat_id=gid,
+                    text=(
+                        f"🔥 <b>NUEVA PREGUNTA (#{q_item['id']}) — ASK CELESTIA</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"🎯 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n"
+                        f"👤 <b>De:</b> {from_lbl}\n"
+                        f"❓ <i>«{py_html.escape(q_item['question'])}»</i>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"💬 <i>Responde desde el Portal o con <code>/responder {q_item['id']} tu respuesta</code>.</i>"
+                    ),
+                    button_text="🔥 Abrir Buzón Ask",
+                    button_url=_bot_url("ask"),
+                )
+            messages.success(request, f"🔥 ¡Pregunta #{q_item['id']} enviada al buzón de {target_label}!")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=ask")
+
+        elif action == 'answer_ask_question':
+            qid_raw = (request.POST.get('question_id') or '').strip()
+            answer_text = (request.POST.get('answer_text') or '').strip()
+            answered_item, err_msg = store.answer_ask_question(qid_raw, tg_id, answer_text, is_mod=is_mod)
+            if not answered_item:
+                messages.error(request, err_msg)
+                return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=ask")
+
+            gid = _group_id_or_none()
+            if gid:
+                from_who = "🎭 Pregunta Anónima" if answered_item.get('is_anonymous', True) else f"👤 Pregunta de {py_html.escape(answered_item.get('asker_label', 'Miembro'))}"
+                send_telegram_msg(
+                    chat_id=gid,
+                    text=(
+                        f"🔥 <b>ASK CELESTIA — PREGUNTA RESPONDIDA (#{answered_item['id']})</b> ✨\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"🎀 <b>Responde:</b> <b>{py_html.escape(answered_item['target_label'])}</b>\n"
+                        f"{from_who}:\n"
+                        f"<i>«{py_html.escape(answered_item['question'])}»</i>\n\n"
+                        f"💬 <b>Respuesta:</b>\n"
+                        f"<b>«{py_html.escape(answered_item['answer'])}»</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"💡 <i>Envía preguntas anónimas con <code>/preguntar @usuario</code> o desde el Portal.</i>"
+                    ),
+                    button_text="🔥 Hacer una Pregunta Anónima",
+                    button_url=_bot_url("ask"),
+                )
+            messages.success(request, f"✨ ¡Respuesta a la pregunta #{answered_item['id']} publicada en el grupo y en el Muro Ask!")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=ask")
+
+        elif action == 'delete_ask_question':
+            qid_raw = (request.POST.get('question_id') or '').strip()
+            store.delete_ask_question(qid_raw, tg_id, is_mod=is_mod)
+            messages.info(request, "Pregunta descartada de tu buzón.")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=ask")
+
     guide = store.get_guide_config()
     my_activity = store.get_member_activity(tg_id)
     my_tickets = store.list_tickets(only_tg_id=tg_id)
@@ -273,6 +367,7 @@ def member_portal(request):
         'daily_couple': store.get_or_draw_daily_couple(force_new=False),
         'daily_couple_cfg': store.get_daily_couple_config(),
         'members_directory': store.get_public_members_directory(),
+        'ask_box': store.get_ask_box_data(tg_id),
         'months_list': [
             (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
             (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),
@@ -1160,6 +1255,7 @@ def staff_panel(request):
     inspected_member = None
     inspected_dossier = None
     inspected_role = None
+    inspected_identity = None
     if inspect_tg_raw.isdigit():
         ins_id = int(inspect_tg_raw)
         inspected_member = next((m for m in members if m['tg_id'] == ins_id), {
@@ -1179,6 +1275,7 @@ def staff_panel(request):
         elif str(ins_id) == str(ADMIN_TG_ID):
             eff_staff = 'admin'
         inspected_role = {'role': eff_game, 'staff_role': eff_staff}
+        inspected_identity = store.build_member_identity_card(ins_id)
 
     return render(request, 'celestia/staff_panel.html', {
         'tg_id': tg_id,
@@ -1211,6 +1308,7 @@ def staff_panel(request):
         'inspected_member': inspected_member,
         'inspected_dossier': inspected_dossier,
         'inspected_role': inspected_role,
+        'inspected_identity': inspected_identity,
         'has_group_id': bool(gid),
         'broadcast_active': KingdomSetting.get_val('broadcast_active', 'false') == 'true',
         'quick_templates': store.list_quick_templates(),
