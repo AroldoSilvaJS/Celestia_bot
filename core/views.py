@@ -762,6 +762,39 @@ def _process_telegram_update(data):
                         edit_message_text(cb_chat_id, cb_msg_id, f"{label} por @{cb_from.get('username') or cb_uid} (ID: <code>{target_uid}</code>)")
                 return
 
+        # 1b. EVENTO chat_member (cuando alguien entra por enlace de invitación y Telegram no emite mensaje de servicio)
+        cm = data.get('chat_member')
+        if cm:
+            cm_chat = cm.get('chat', {})
+            cm_chat_id = cm_chat.get('id')
+            old_st = (cm.get('old_chat_member') or {}).get('status', 'left')
+            new_member_obj = cm.get('new_chat_member') or {}
+            new_st = new_member_obj.get('status', '')
+            nm_user = new_member_obj.get('user') or {}
+            if old_st in ('left', 'kicked') and new_st in ('member', 'restricted') and not nm_user.get('is_bot'):
+                nm_id = nm_user.get('id')
+                nm_fname = nm_user.get('first_name') or 'Miembro'
+                nm_uname = nm_user.get('username') or ''
+                from django.core.cache import cache as _wcache
+                w_key = f"celestia_welcomed_{cm_chat_id}_{nm_id}"
+                if not _wcache.get(w_key):
+                    _wcache.set(w_key, True, timeout=120)
+                    from core.telegram_auth import invalidate_member_cache
+                    invalidate_member_cache(nm_id)
+                    store.record_membership_event('join')
+                    store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
+                    guide_cfg_cm = store.get_guide_config()
+                    if guide_cfg_cm.get('welcome_enabled', True):
+                        raw_welcome = guide_cfg_cm.get('welcome_message') or '¡Bienvenida/o a Celestia, {name}!'
+                        w_text = py_html.escape(raw_welcome).replace('{name}', f"<b>{py_html.escape(nm_fname)}</b>")
+                        send_telegram_msg(
+                            chat_id=cm_chat_id,
+                            text=f"✨ {w_text}",
+                            button_text="📖 Abrir Guía de Celestia",
+                            button_url=_bot_url("guia"),
+                        )
+            return
+
         # 2. SOLICITUDES DE UNIÓN AL GRUPO (chat_join_request)
         jr = data.get('chat_join_request')
         if jr:
@@ -814,17 +847,28 @@ def _process_telegram_update(data):
         mod_cfg = store.get_mod_config()
         guide_cfg = store.get_guide_config()
 
-        # 3a. Altas y bajas en el grupo (bienvenida automática + borrado de mensajes de servicio)
+        # 3a. Altas y bajas en el grupo (bienvenida automática + borrado diferido para no bloquear a Group Help)
         new_members = msg.get('new_chat_members') or []
         if is_group and new_members:
             if mod_cfg.get('delete_service_msgs') and message_id:
-                delete_telegram_message(chat_id, message_id)
+                def _delayed_del_service(cid, mid):
+                    import time as _t
+                    _t.sleep(4)
+                    delete_telegram_message(cid, mid)
+                threading.Thread(target=_delayed_del_service, args=(chat_id, message_id), daemon=True).start()
+            from django.core.cache import cache as _wcache
+            from core.telegram_auth import invalidate_member_cache
             for nm in new_members:
                 if nm.get('is_bot'):
                     continue
                 nm_id = nm.get('id')
                 nm_fname = nm.get('first_name') or 'Miembro'
                 nm_uname = nm.get('username') or ''
+                invalidate_member_cache(nm_id)
+                w_key = f"celestia_welcomed_{chat_id}_{nm_id}"
+                if _wcache.get(w_key):
+                    continue
+                _wcache.set(w_key, True, timeout=120)
                 store.record_membership_event('join')
                 store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
                 if guide_cfg.get('welcome_enabled', True):

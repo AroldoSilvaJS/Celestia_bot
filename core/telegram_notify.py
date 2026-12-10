@@ -232,7 +232,7 @@ def setup_bot_webhook_and_commands(base_url):
     bot_user = (me.get('result') or {}).get('username') or ''
     wh = tg_api_call('setWebhook', {
         'url': webhook_url,
-        'allowed_updates': ['message', 'edited_message', 'channel_post', 'callback_query', 'chat_join_request'],
+        'allowed_updates': ['message', 'edited_message', 'channel_post', 'callback_query', 'chat_join_request', 'chat_member'],
     }, timeout=10)
 
     commands = [

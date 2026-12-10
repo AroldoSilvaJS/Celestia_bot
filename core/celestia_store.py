@@ -35,7 +35,7 @@ DEFAULT_GUIDE = {
 
 DEFAULT_MOD_CONFIG = {
     'anti_links': False,
-    'delete_service_msgs': True,
+    'delete_service_msgs': False,
     'night_mode_enabled': False,
     'night_start_hour': 2,
     'night_end_hour': 8,
