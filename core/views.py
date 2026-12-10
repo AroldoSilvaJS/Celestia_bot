@@ -902,6 +902,7 @@ def _process_telegram_update(data):
                 store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
                 try:
                     store.auto_check_and_celebrate_birthdays(chat_id)
+                    store.auto_check_and_announce_daily_couple(chat_id)
                 except Exception:
                     pass
 
@@ -909,18 +910,31 @@ def _process_telegram_update(data):
         text = raw_text.lower()
 
         # 3a-bis. Contador automático de posts por hashtag (#Ig, #Of, #Hot, #Antojo)
+        # Solo cuenta publicaciones reales (con foto/video/archivo, o un #Antojo individual) y nunca comunicados/reglas que mencionan los 4 hashtags juntos.
         if is_group and user_id and not user.get('is_bot') and raw_text:
-            try:
-                store.record_hashtag_posts(
-                    user_id,
-                    raw_text,
-                    media_group_id=msg.get('media_group_id') or '',
-                    msg_id=message_id,
-                    username=username or '',
-                    first_name=first_name,
-                )
-            except Exception as _he:
-                print(f"⚠️ Error contando hashtags: {_he}")
+            has_media_attachment = bool(
+                msg.get('photo') or msg.get('video') or msg.get('animation') or msg.get('document') or msg.get('video_note')
+            )
+            detected_tags = store.extract_post_hashtags(raw_text)
+            is_rule_or_announcement = (len(detected_tags) >= 3) or ('COMUNICADO OFICIAL' in raw_text.upper())
+            if detected_tags and not is_rule_or_announcement:
+                valid_tags_for_msg = [
+                    t for t in detected_tags
+                    if has_media_attachment or t == 'antojo'
+                ]
+                if valid_tags_for_msg:
+                    filtered_text = ' '.join(f'#{t}' for t in valid_tags_for_msg)
+                    try:
+                        store.record_hashtag_posts(
+                            user_id,
+                            filtered_text,
+                            media_group_id=msg.get('media_group_id') or '',
+                            msg_id=message_id,
+                            username=username or '',
+                            first_name=first_name,
+                        )
+                    except Exception as _he:
+                        print(f"⚠️ Error contando hashtags: {_he}")
 
         # 3a-ter. Detección automática de música (@DeezerMusicBot, @VoiceShazamBot y audio)
         try:
@@ -1391,6 +1405,194 @@ def _process_telegram_update(data):
             )
             return
 
+        # ==============================================================
+        # COMANDOS DE JUEGOS RANDOM Y PAREJA DEL DÍA (/parejadeldia, /juegos, /match, /kmb, /botella, /boda, /duelo, /oraculo)
+        # ==============================================================
+        if text.startswith(('/juegos', '/dinamicas', '/dinámicas', '!juegos')):
+            cfg_dc = store.get_daily_couple_config()
+            hr_lbl = cfg_dc.get('target_hour', '14:00')
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    "🎮 <b>JUEGOS Y DINÁMICAS RANDOM — CELESTIA</b> ✨\n"
+                    "<i>Funcionan en cualquier topic del grupo:</i>\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    f"💘 <code>/parejadeldia</code> — Ver la Pareja Oficial del Día (se sortea cada día a las {py_html.escape(hr_lbl)})\n"
+                    "🥂 <code>/match</code> — Cita sorpresa con alguien al azar del grupo\n"
+                    "💋 <code>/kmb</code> — Beso, Boda o Bloqueo con 3 personas al azar\n"
+                    "🍾 <code>/botella</code> — Girar la botella en el chat con reto rápido\n"
+                    "💍 <code>/boda</code> — Boda relámpago de rol (al azar o <code>/boda @a @b</code>)\n"
+                    "⚔️ <code>/duelo</code> — Duelo random de carisma/tensión entre 2 miembros\n"
+                    "🔮 <code>/oraculo ¿pregunta?</code> — Consultar al Oráculo de Celestia\n"
+                    "💞 <code>/ship @a @b</code> — Compatibilidad entre 2 personas\n"
+                    "🎲 <code>/reto</code> y <code>/verdad</code> — Retos y verdades de rol\n"
+                    "💌 <code>/confesar texto</code> — Enviar confesión anónima"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/parejadeldia', '/pareja_del_dia', '/cupido')) or text in ('/pareja', f'/pareja@{getattr(settings, "TELEGRAM_BOT_USERNAME", "CelestiaKpop_bot").lower()}'):
+            parts_dc = raw_text.split()
+            arg_dc = parts_dc[1].strip().lower() if len(parts_dc) > 1 else ''
+            force_new = False
+            if arg_dc in ('nuevo', 'nueva', 'sortear', 'reroll', 'reset'):
+                u_role = UserRole.objects.filter(telegram_id=user_id).first()
+                is_staff_user = (str(user_id) == ADMIN_TG_ID) or bool(u_role and (u_role.is_admin or u_role.is_moderator))
+                if is_staff_user:
+                    force_new = True
+            couple = store.get_or_draw_daily_couple(force_new=force_new)
+            msg_html = store.format_daily_couple_message(couple, is_auto=force_new)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=msg_html,
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/match', '/cita', '!match')):
+            parts_m = raw_text.split()
+            is_random_pair = len(parts_m) > 1 and parts_m[1].strip().lower() in ('random', 'azar', 'todos')
+            my_idols_m = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
+            req_display = f"{my_idols_m[0]} ({handle_real})" if my_idols_m else handle_real
+            res_m = store.generate_instant_match(
+                requester_label=req_display,
+                requester_tg_id=user_id,
+                random_pair=is_random_pair,
+            )
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"🥂 <b>MATCH SORPRESA — CELESTIA</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"✨ <b>{py_html.escape(res_m['name_a'])}</b>\n"
+                    f"        💘  ×  💘\n"
+                    f"✨ <b>{py_html.escape(res_m['name_b'])}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔥 <b>Química del encuentro:</b> <b>{res_m['pct']}%</b>\n\n"
+                    f"🎬 <b>Cita asignada:</b>\n"
+                    f"<i>«{py_html.escape(res_m['scenario'])}»</i>"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/kmb', '/besoboda', '/bmb', '!kmb')):
+            trio = store.generate_kmb_trio(exclude_tg_id=user_id)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"💋 <b>BESO · BODA · BLOQUEO — CELESTIA</b>\n"
+                    f"👤 Turno de: <b>{py_html.escape(handle_real)}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"1️⃣ <b>{py_html.escape(trio[0])}</b>\n"
+                    f"2️⃣ <b>{py_html.escape(trio[1])}</b>\n"
+                    f"3️⃣ <b>{py_html.escape(trio[2])}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔥 <i>Responde en el chat a quién le das 💋 <b>Beso</b>, con quién aceptas 💍 <b>Boda</b> y a quién le das 🚫 <b>Bloqueo</b>.</i>"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/botella', '/ruleta', '!botella')):
+            res_b = store.generate_spin_bottle(requester_label=handle_real, requester_tg_id=user_id)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"🍾 <b>LA BOTELLA DE CELESTIA</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔄 <b>{py_html.escape(res_b['from'])}</b> giró la botella en el centro de la sala...\n\n"
+                    f"👉 Apunta directo hacia: <b>{py_html.escape(res_b['target'])}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔥 <b>Penitencia / Acción:</b>\n"
+                    f"<i>Debes {py_html.escape(res_b['action'])}</i>"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/boda', '/casar', '!boda')):
+            parts_w = raw_text.split()
+            reply_w = msg.get('reply_to_message')
+            w_a = None
+            w_b = None
+            if len(parts_w) >= 3:
+                w_a = parts_w[1].strip()[:50]
+                w_b = " ".join(parts_w[2:]).strip()[:50]
+            elif len(parts_w) == 2:
+                w_a = handle_real
+                w_b = parts_w[1].strip()[:50]
+            elif reply_w and reply_w.get('from'):
+                rf = reply_w['from']
+                w_a = handle_real
+                w_b = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Miembro')
+            res_w = store.generate_random_wedding(name_a=w_a, name_b=w_b, requester_tg_id=user_id)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"💍 <b>ACTA DE BODA OFICIAL — CELESTIA</b> ✨\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"👰🤵 <b>Recién casados:</b>\n"
+                    f"  ❤️ <b>{py_html.escape(res_w['name_a'])}</b>\n"
+                    f"  ❤️ <b>{py_html.escape(res_w['name_b'])}</b>\n\n"
+                    f"🥂 <b>Padrino / Testigo de honor:</b> {py_html.escape(res_w['witness'])}\n"
+                    f"✈️ <b>Luna de miel en:</b> {py_html.escape(res_w['honeymoon'])}\n"
+                    f"🔮 <b>Pronóstico:</b> <i>{py_html.escape(res_w['forecast'])}</i>"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/duelo', '/versus', '/vs', '!duelo')):
+            parts_d = raw_text.split()
+            reply_d = msg.get('reply_to_message')
+            d_a = None
+            d_b = None
+            if len(parts_d) >= 3:
+                d_a = parts_d[1].strip()[:50]
+                d_b = " ".join(parts_d[2:]).strip()[:50]
+            elif len(parts_d) == 2:
+                d_a = handle_real
+                d_b = parts_d[1].strip()[:50]
+            elif reply_d and reply_d.get('from'):
+                rf = reply_d['from']
+                d_a = handle_real
+                d_b = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Rival')
+            res_d = store.generate_random_duel(name_a=d_a, name_b=d_b)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"⚔️ <b>{py_html.escape(res_d['title'].upper())}</b>\n"
+                    f"<i>({py_html.escape(res_d['desc'])})</i>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔥 <b>{py_html.escape(res_d['name_a'])}</b> — <b>{res_d['score_a']} pts</b>\n"
+                    f"⚡ <b>{py_html.escape(res_d['name_b'])}</b> — <b>{res_d['score_b']} pts</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"👑 <b>Victoria para:</b> <b>{py_html.escape(res_d['winner'])}</b>"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/oraculo', '/oráculo', '/destino', '/bola8', '!oraculo')):
+            parts_o = raw_text.split(None, 1)
+            q_txt = parts_o[1].strip() if len(parts_o) > 1 else ''
+            res_o = store.consult_celestia_oracle(q_txt)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"🔮 <b>ORÁCULO DE CELESTIA</b>\n"
+                    f"👤 Consulta de: <b>{py_html.escape(handle_real)}</b>\n"
+                    f"❓ <i>«{py_html.escape(res_o['question'])}»</i>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"✨ <b>Respuesta:</b> <b>{py_html.escape(res_o['verdict'])}</b> <i>({res_o['probability']}% prob.)</i>\n"
+                    f"💬 {py_html.escape(res_o['detail'])}"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
         if text.startswith(('/ship', '/pareja', '!ship')):
             parts = raw_text.split()
             reply_msg = msg.get('reply_to_message')
@@ -1571,6 +1773,29 @@ def _process_telegram_update(data):
             return
 
         if text.startswith(('/start', '/id', '/menu', '/app', 'entrar')):
+            # En el grupo: /id y todos los demás comandos (/perfil, /ranking, /idols, /libre, /reto, /verdad, /ship, /cumples, /hiatus, /reglas)
+            # funcionan en CUALQUIER topic; pero invocar la Mini App (/start, /app, /menu, entrar) solo se permite en el Topic exclusivo de la App.
+            if is_group and not text.startswith('/id'):
+                allowed_app_topic_raw = (mod_cfg.get('app_topic_id') or '').strip() or str(getattr(settings, 'TELEGRAM_TOPIC_ID', '') or '').strip()
+                if mod_cfg.get('app_only_in_topic', True) and allowed_app_topic_raw.isdigit():
+                    allowed_tid = int(allowed_app_topic_raw)
+                    current_tid = int(message_thread_id) if (message_thread_id and str(message_thread_id).isdigit()) else 0
+                    if current_tid != allowed_tid:
+                        if message_id:
+                            try:
+                                delete_telegram_message(chat_id, message_id)
+                            except Exception:
+                                pass
+                        send_telegram_msg(
+                            chat_id=chat_id,
+                            text=(
+                                f"✨ <b>{py_html.escape(first_name)}</b>, los comandos rápidos (<code>/perfil</code>, <code>/ranking</code>, <code>/idols</code>, <code>/libre</code>, <code>/ship</code>, <code>/reto</code>, <code>/verdad</code>) "
+                                f"puedes usarlos en cualquier topic, pero el acceso a la <b>Mini App</b> se usa en su topic oficial (ID <code>{allowed_tid}</code>) o en tu chat privado con el bot."
+                            ),
+                            message_thread_id=message_thread_id,
+                        )
+                        return
+
             if not is_group and not text.startswith('/id') and str(user_id) != ADMIN_TG_ID:
                 in_grp = is_user_in_group(user_id, force_refresh=True)
                 has_role = UserRole.objects.filter(telegram_id=user_id).exists()

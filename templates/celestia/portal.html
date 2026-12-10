@@ -144,8 +144,20 @@
             </div>
 
             <p class="text-[11px] text-slate-400 leading-relaxed">
-                Al finalizar un post en los topics con <span class="font-mono text-amber-200">#Ig</span>, <span class="font-mono text-sky-200">#Of</span>, <span class="font-mono text-rose-200">#Hot</span> o <span class="font-mono text-amber-300">#Antojo</span>, Celestia lo suma automáticamente. Los álbumes de varias fotos cuentan como 1 solo post.
+                Al subir tu foto o video en los topics con <span class="font-mono text-amber-200">#Ig</span>, <span class="font-mono text-sky-200">#Of</span> o <span class="font-mono text-rose-200">#Hot</span> (o un <span class="font-mono text-amber-300">#Antojo</span>), Celestia lo suma automáticamente. Los álbumes de varias fotos cuentan como 1 solo post.
             </p>
+            {% if profile_summary.total_posts_all > 0 %}
+            <form method="POST" action="/celestia/portal/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="pt-1">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="action" value="clear_post_stats">
+                <button type="submit" onclick="return confirm('¿Reiniciar a 0 tu contador de #Ig, #Of, #Hot y #Antojo?')"
+                        class="w-full min-h-[34px] rounded-xl bg-slate-900 border border-white/10 text-[11px] text-rose-300">
+                    Reiniciar mi contador de # posts a 0
+                </button>
+            </form>
+            {% endif %}
         </div>
 
         <!-- Radar Musical Automático (@DeezerMusicBot / @VoiceShazamBot) -->
@@ -349,17 +361,44 @@
             </form>
         </div>
 
-        <!-- Guía rápida de Dinámicas de Rol en el Chat -->
+        <!-- 💘 Pareja Oficial del Día en Celestia -->
+        {% if daily_couple %}
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-rose-400/35 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-rose-300">💘 Pareja Oficial del Día ({{ daily_couple.date_pretty }})</h3>
+                <span class="font-mono text-xs font-bold text-amber-300">{{ daily_couple.pct }}% química</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950/85 border border-rose-500/25 text-center space-y-1.5">
+                <p class="text-xs font-bold text-white">🌟 {{ daily_couple.person_a.display }}</p>
+                <p class="text-xs text-rose-400 font-black">💞 × 💞</p>
+                <p class="text-xs font-bold text-white">🌟 {{ daily_couple.person_b.display }}</p>
+                <p class="text-[11px] text-slate-300 italic pt-1">«{{ daily_couple.scenario }}»</p>
+                <p class="text-[11px] text-amber-300 font-semibold pt-0.5">🎯 {{ daily_couple.mission }}</p>
+            </div>
+            <p class="text-[10.5px] text-slate-400 text-center">
+                Se sortea automáticamente cada día a las <strong class="text-slate-200">{{ daily_couple_cfg.target_hour|default:'14:00' }}</strong> o consultando <code>/parejadeldia</code> en el chat.
+            </p>
+        </div>
+        {% endif %}
+
+        <!-- Guía rápida de Juegos Random y Dinámicas en el Chat -->
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-sky-400/30 flex flex-col gap-2.5">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">🎲 Dinámicas de Rol en el Chat del Grupo</h3>
+            <div class="flex items-center justify-between">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">🎮 Juegos Random en el Chat del Grupo</h3>
+                <span class="text-[11px] font-mono text-sky-300">/juegos</span>
+            </div>
             <div class="grid grid-cols-1 gap-2 text-xs text-slate-300">
                 <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
-                    <span class="font-mono font-bold text-amber-300">/ship @persona1 @persona2</span>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Calcula el % de química, barra de corazones y veredicto entre dos Idols o miembros.</p>
+                    <span class="font-mono font-bold text-rose-300">/parejadeldia</span> · <span class="font-mono font-bold text-amber-300">/match</span>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Muestra la Pareja del Día o te arma una cita sorpresa al instante con alguien al azar del grupo.</p>
                 </div>
                 <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
-                    <span class="font-mono font-bold text-rose-300">/reto</span> o <span class="font-mono font-bold text-sky-300">/verdad</span>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Lanza un reto o pregunta picante de rol K-Pop (puedes responder al mensaje de alguien para retarlo).</p>
+                    <span class="font-mono font-bold text-pink-300">/kmb</span> · <span class="font-mono font-bold text-emerald-300">/botella</span> · <span class="font-mono font-bold text-purple-300">/boda</span>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Beso/Boda/Bloqueo con 3 personas al azar, girar la botella en el chat o acta de boda relámpago.</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                    <span class="font-mono font-bold text-sky-300">/duelo</span> · <span class="font-mono font-bold text-indigo-300">/oraculo</span> · <span class="font-mono font-bold text-amber-300">/ship</span> · <span class="font-mono font-bold text-rose-300">/reto</span> · <span class="font-mono font-bold text-sky-300">/verdad</span>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Duelos random entre 2 miembros, preguntas al Oráculo, compatibilidad y retos/verdades de rol.</p>
                 </div>
             </div>
         </div>

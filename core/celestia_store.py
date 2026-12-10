@@ -43,6 +43,8 @@ DEFAULT_MOD_CONFIG = {
     'auto_mute_minutes': 120,
     'inactive_warn_days': 4,
     'inactive_critical_days': 8,
+    'app_only_in_topic': True,
+    'app_topic_id': '',
 }
 
 
@@ -1548,6 +1550,15 @@ def clear_auto_music_stats(tg_id):
     return rec
 
 
+def clear_hashtag_post_stats(tg_id):
+    rec = _load_post_music(tg_id)
+    rec['posts_total'] = {k: 0 for k in POST_HASHTAG_KEYS}
+    rec['posts_week'] = {k: 0 for k in POST_HASHTAG_KEYS}
+    rec['dedup_media_groups'] = []
+    _save_post_music(tg_id, rec)
+    return rec
+
+
 def get_member_profile_summary(tg_id):
     """Devuelve resumen listo para /perfil y para el Portal (posts por hashtag + top música)."""
     rec = _load_post_music(tg_id)
@@ -1796,3 +1807,418 @@ def _app_url(path=''):
     base = getattr(_s, 'APP_BASE_URL', 'https://kingdom-pleasure-app.onrender.com').rstrip('/')
     return f"{base}{path}"
 
+
+
+# ==============================================================================
+# 13. PAREJA DEL DÍA AUTOMÁTICA Y JUEGOS RANDOM DE CELESTIA
+# ==============================================================================
+
+DEFAULT_DAILY_COUPLE_CONFIG = {
+    'enabled': True,
+    'target_hour': '14:00',
+    'topic_id': '',
+    'last_auto_date': '',
+}
+
+DAILY_COUPLE_SCENARIOS = [
+    "Cita clandestina a medianoche a orillas del río Han con café caliente y miradas que lo dicen todo.",
+    "Exclusiva de Dispatch: fueron captados saliendo juntos del mismo camerino tras el ensayo general.",
+    "Atrapados bajo la lluvia en Itaewon compartiendo un solo paraguas y un auricular cada uno.",
+    "Cena privada en un rooftop de Gangnam: empezaron discutiendo en rol y terminaron a centímetros de besarse.",
+    "Encerrados por accidente en el estudio de grabación: 2 horas a solas, luces bajas y tensión al 100%.",
+    "Encuentro secreto en el Cuarto Rojo de Celestia: miradas cómplices y una promesa que nadie más conoce.",
+    "Viaje improvisado de fin de semana a la isla de Jeju escapándose de sus agencias.",
+    "Reto de miradas en plena fiesta VIP de Celestia que terminó a solas en el balcón.",
+    "Compartiendo mesa en un bar oculto de Hongdae después de cruzarse toda la semana en el grupo.",
+    "Sesión de fotos en pareja donde la química traspasó la cámara y dejó a todo el staff en silencio.",
+]
+
+DAILY_COUPLE_MISSIONS = [
+    "Misión del día: Dedicarse una canción en el grupo con @DeezerMusicBot o responderse un mensaje en rol.",
+    "Misión del día: Subir o dedicarse un #Ig o #Antojo etiquetando a su pareja del día.",
+    "Misión del día: Escribir en el chat cuál sería su primera frase si se encontraran hoy a solas.",
+    "Misión del día: Lanzarse un /reto o /verdad mutuamente en el grupo hoy.",
+    "Misión del día: Mandarse una indirecta en el chat o en el buzón de /confesar.",
+]
+
+SPIN_BOTTLE_ACTIONS = [
+    "darle un beso robado en rol o confesar qué es lo más atractivo de su personaje.",
+    "dedicarle la próxima canción que ponga en el grupo o un post #Antojo.",
+    "invitarle una cita nocturna en rol y describir en 2 líneas a dónde irían.",
+    "hacerle una pregunta sin censura que la otra persona debe responder con la verdad.",
+    "susurrarle al oído en rol algo que nadie más en Celestia debería escuchar.",
+    "compartir una habitación en la próxima dinámica del grupo sin quejarse.",
+    "confesar del 1 al 10 cuánta tensión habría si sus personajes se quedaran a solas.",
+    "bailar una pieza lenta o un tema sensual juntos en medio de la pista de Celestia.",
+]
+
+DUEL_CATEGORIES = [
+    ("Duelo de Tensión Visual en la Alfombra Roja", "miradas que cortan la respiración frente a las cámaras"),
+    ("Batalla de Seducción en el Cuarto Rojo", "quién hace perder el control primero sin tocarse"),
+    ("Duelo de Carisma en el Escenario Principal", "presencia escénica, baile y dominio total del público"),
+    ("Reto de Resistencia a la Tentación", "quién aguanta más tiempo sin caer en la provocación del otro"),
+    ("Competencia de Cita Perfecta en Seúl", "quién organiza la noche más inolvidable y peligrosa"),
+    ("Duelo de Indirectas y Coqueteo Sutil", "quién deja sin palabras al otro con una sola frase"),
+]
+
+WEDDING_DESTINATIONS = [
+    "una suite privada frente al mar en la isla de Jeju 🏝️",
+    "un penthouse iluminado en el corazón de Gangnam 🥂",
+    "un viaje nocturno por Tokio y Kioto bajo los cerezos 🌸",
+    "una cabaña secreta en las montañas con chimenea y jacuzzi 🍷",
+    "un yate privado recorriendo la costa de Busan a medianoche 🛥️",
+    "una escapada VIP a París con reserva secreta para dos 🗼",
+]
+
+ORACLE_RESPONSES = [
+    ("🔥 Sí rotundo", 96, "Las estrellas de Celestia y la tensión acumulada dicen que es inevitable. Va a pasar antes de lo que imaginas."),
+    ("💘 Todo apunta a que sí", 84, "Hay miradas y señales claras. Si das el primer paso hoy, la respuesta será positiva."),
+    ("✨ Muy probable, pero con peligro", 78, "La química está ahí, aunque ninguno de los dos quiera admitirlo en público todavía."),
+    ("🌙 Secreto a voces", 72, "En el grupo ya varios lo sospechan... solo falta que alguien rompa el hielo esta noche."),
+    ("🎲 Depende de tu próximo movimiento", 55, "El destino está 50/50: una confesión o un #Antojo a tiempo puede inclinar la balanza a tu favor."),
+    ("🕵️ Misterio sin resolver", 45, "Hay demasiadas distracciones alrededor. Espera a que caiga la noche y vuelve a intentarlo."),
+    ("⚡ Tensión prohibida", 64, "No debería pasar según las reglas... pero precisamente por eso ambos lo están pensando."),
+    ("❄️ Por ahora no", 22, "El orgullo o la timidez están bloqueando el camino hoy. Mejor provocar un poco antes de lanzarte."),
+]
+
+
+def get_daily_couple_config():
+    cfg = _get_json('celestia_daily_couple_cfg_v1', None)
+    if not isinstance(cfg, dict):
+        return dict(DEFAULT_DAILY_COUPLE_CONFIG)
+    merged = dict(DEFAULT_DAILY_COUPLE_CONFIG)
+    merged.update(cfg)
+    return merged
+
+
+def save_daily_couple_config(enabled=True, target_hour='14:00', topic_id=''):
+    cfg = get_daily_couple_config()
+    cfg['enabled'] = bool(enabled)
+    raw_hr = (target_hour or '14:00').strip()
+    try:
+        parts = raw_hr.split(':')
+        hh = max(0, min(23, int(parts[0])))
+        mm = max(0, min(59, int(parts[1]))) if len(parts) > 1 else 0
+        cfg['target_hour'] = f"{hh:02d}:{mm:02d}"
+    except Exception:
+        cfg['target_hour'] = '14:00'
+    clean_tid = str(topic_id or '').strip()
+    cfg['topic_id'] = clean_tid if clean_tid.isdigit() else ''
+    _set_json('celestia_daily_couple_cfg_v1', cfg)
+    return cfg
+
+
+def get_group_participants_pool():
+    """Obtiene la lista de miembros/Idols reales del grupo para sorteos y juegos random."""
+    from core.models import UserProfile, UserRole
+    from idols.models import IdolProfile
+
+    profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.all()}
+    roles_map = {r.telegram_id: r for r in UserRole.objects.all() if not r.is_banned}
+    idols_by_tg = {}
+    all_idols_records = list(IdolProfile.objects.all().order_by('stage_name'))
+    for idl in all_idols_records:
+        label = f"{idl.stage_name} ({idl.group})" if idl.group else idl.stage_name
+        idols_by_tg.setdefault(idl.telegram_user_id, []).append(label)
+
+    act_map = {}
+    for row in KingdomSetting.objects.filter(key__startswith='activity:'):
+        try:
+            rec = json.loads(row.value)
+            uid = int(rec.get('tg_id'))
+            act_map[uid] = rec
+        except Exception:
+            continue
+
+    candidate_ids = set(roles_map.keys()) | set(idols_by_tg.keys()) | set(act_map.keys())
+    pool = []
+    for uid in candidate_ids:
+        r_obj = roles_map.get(uid)
+        if r_obj is None and UserRole.objects.filter(telegram_id=uid, is_banned=True).exists():
+            continue
+        prof = profiles_map.get(uid)
+        act = act_map.get(uid, {})
+        handle = (
+            (prof.username if prof and prof.username else '')
+            or (act.get('username') if act.get('username') else '')
+            or act.get('first_name')
+            or f"Miembro_{str(uid)[-4:]}"
+        )
+        if handle and not handle.startswith('@') and not handle.startswith('Miembro_') and not handle.startswith('Noble_'):
+            if not (' ' in handle):
+                handle = f"@{handle}"
+        idol_list = idols_by_tg.get(uid, [])
+        idol_label = ', '.join(idol_list) if idol_list else ''
+        if idol_label and handle:
+            display = f"{idol_label} · {handle}"
+            short_display = f"{idol_list[0]} ({handle})"
+        elif idol_label:
+            display = idol_label
+            short_display = idol_list[0]
+        else:
+            display = handle
+            short_display = handle
+        pool.append({
+            'tg_id': uid,
+            'handle': handle,
+            'idol_label': idol_label,
+            'display': display,
+            'short': short_display,
+        })
+
+    # Si un usuario tiene varias Idols o hay pocos usuarios únicos, expandir con Idols registradas individuales si hace falta para juegos de 2-3 personas
+    if len(pool) < 3:
+        existing_displays = {p['short'] for p in pool}
+        for idl in all_idols_records:
+            lbl = f"{idl.stage_name} ({idl.group})" if idl.group else idl.stage_name
+            if lbl not in existing_displays:
+                pool.append({
+                    'tg_id': idl.telegram_user_id,
+                    'handle': idl.get_display_owner(),
+                    'idol_label': lbl,
+                    'display': f"{lbl} · {idl.get_display_owner()}",
+                    'short': lbl,
+                })
+                existing_displays.add(lbl)
+
+    return pool
+
+
+def get_or_draw_daily_couple(force_new=False):
+    """Obtiene la Pareja del Día actual o sortea una nueva si es un nuevo día (o si force_new=True)."""
+    import random as _rnd
+    today_str = timezone.localtime().strftime('%Y-%m-%d')
+    current = _get_json('celestia_daily_couple_current_v1', None)
+    if not force_new and isinstance(current, dict) and current.get('date') == today_str and current.get('person_a') and current.get('person_b'):
+        return current
+
+    pool = get_group_participants_pool()
+    if len(pool) >= 2:
+        chosen = _rnd.sample(pool, 2)
+        p_a = chosen[0]
+        p_b = chosen[1]
+    elif len(pool) == 1:
+        p_a = pool[0]
+        p_b = {
+            'tg_id': 0,
+            'handle': '@AdmiradorSecreto',
+            'idol_label': 'Crush Misterioso de Celestia',
+            'display': 'Crush Misterioso de Celestia',
+            'short': 'Crush Misterioso de Celestia',
+        }
+    else:
+        p_a = {'tg_id': 0, 'handle': '@IdolA', 'idol_label': '', 'display': 'Idol Misteriosa A', 'short': 'Idol Misteriosa A'}
+        p_b = {'tg_id': 0, 'handle': '@IdolB', 'idol_label': '', 'display': 'Idol Misterioso B', 'short': 'Idol Misterioso B'}
+
+    pct = _rnd.randint(72, 100)
+    filled = max(1, min(10, int(round(pct / 10))))
+    bar = "💘" * filled + "🖤" * (10 - filled)
+    scenario = _rnd.choice(DAILY_COUPLE_SCENARIOS)
+    mission = _rnd.choice(DAILY_COUPLE_MISSIONS)
+
+    couple = {
+        'date': today_str,
+        'date_pretty': timezone.localtime().strftime('%d/%m/%Y'),
+        'person_a': p_a,
+        'person_b': p_b,
+        'pct': pct,
+        'bar': bar,
+        'scenario': scenario,
+        'mission': mission,
+        'drawn_at': _now_iso(),
+    }
+    _set_json('celestia_daily_couple_current_v1', couple)
+    return couple
+
+
+def format_daily_couple_message(couple, is_auto=False):
+    import html as _html
+    pa = couple.get('person_a') or {}
+    pb = couple.get('person_b') or {}
+    name_a = _html.escape(pa.get('display') or pa.get('short') or 'Miembro A')
+    name_b = _html.escape(pb.get('display') or pb.get('short') or 'Miembro B')
+    header = "💘 <b>¡PAREJA OFICIAL DEL DÍA EN CELESTIA!</b> ✨" if is_auto else "💘 <b>PAREJA DEL DÍA — CELESTIA</b> ✨"
+    return (
+        f"{header}\n"
+        f"📅 <i>Fecha: {_html.escape(couple.get('date_pretty', couple.get('date', '')))}</i>\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🌟 <b>{name_a}</b>\n"
+        f"        💞  ×  💞\n"
+        f"🌟 <b>{name_b}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔥 <b>Química del día:</b> <b>{couple.get('pct', 90)}%</b>\n"
+        f"{couple.get('bar', '💘💘💘💘💘💘💘💘💘🖤')}\n\n"
+        f"🎬 <b>Escenario de Rol:</b>\n"
+        f"<i>«{_html.escape(couple.get('scenario', ''))}»</i>\n\n"
+        f"🎯 <b>{_html.escape(couple.get('mission', ''))}</b>"
+    )
+
+
+def send_daily_couple_announcement(group_id, force_new=False, topic_id=None):
+    from core.telegram_notify import send_telegram_msg
+    if not group_id:
+        return None, False
+    cfg = get_daily_couple_config()
+    couple = get_or_draw_daily_couple(force_new=force_new)
+    use_topic = topic_id if topic_id is not None else cfg.get('topic_id', '')
+    tid = int(use_topic) if (use_topic and str(use_topic).isdigit()) else None
+
+    msg_html = format_daily_couple_message(couple, is_auto=True)
+    ok = send_telegram_msg(
+        chat_id=group_id,
+        text=msg_html,
+        message_thread_id=tid,
+        sync=True,
+    )
+    today_str = timezone.localtime().strftime('%Y-%m-%d')
+    cfg['last_auto_date'] = today_str
+    _set_json('celestia_daily_couple_cfg_v1', cfg)
+    return couple, bool(ok)
+
+
+def auto_check_and_announce_daily_couple(group_id):
+    """Revisa pasivamente con la actividad del grupo si ya llegó la hora programada para anunciar la Pareja del Día."""
+    from django.core.cache import cache
+    if not group_id:
+        return
+    now_local = timezone.localtime()
+    today_str = now_local.strftime('%Y-%m-%d')
+    done_cache_key = f"celestia_daily_couple_done_{today_str}"
+    if cache.get(done_cache_key):
+        return
+
+    cfg = get_daily_couple_config()
+    if not cfg.get('enabled', True):
+        cache.set(done_cache_key, True, timeout=1800)
+        return
+    if cfg.get('last_auto_date') == today_str:
+        cache.set(done_cache_key, True, timeout=43200)
+        return
+
+    target_hour = (cfg.get('target_hour') or '14:00').strip()
+    now_hm = now_local.strftime('%H:%M')
+    if now_hm < target_hour:
+        return
+
+    # Ya es la hora configurada o posterior y aún no se ha anunciado hoy -> sortear y anunciar
+    cache.set(done_cache_key, True, timeout=43200)
+    send_daily_couple_announcement(group_id, force_new=False, topic_id=cfg.get('topic_id'))
+
+
+def _pick_random_members(count=2, exclude_tg_id=None):
+    import random as _rnd
+    pool = get_group_participants_pool()
+    if exclude_tg_id is not None:
+        filtered = [p for p in pool if str(p.get('tg_id')) != str(exclude_tg_id)]
+        if len(filtered) >= count:
+            pool = filtered
+    if len(pool) >= count:
+        return _rnd.sample(pool, count)
+    fallbacks = [
+        {'tg_id': 0, 'handle': '@IdolMisteriosa', 'display': 'Karina (aespa) · Idol Invitada', 'short': 'Karina (aespa)'},
+        {'tg_id': 0, 'handle': '@CrushSecreto', 'display': 'Wonyoung (IVE) · Idol Invitada', 'short': 'Wonyoung (IVE)'},
+        {'tg_id': 0, 'handle': '@VIPCelestia', 'display': 'Jennie (BLACKPINK) · Idol Invitada', 'short': 'Jennie (BLACKPINK)'},
+    ]
+    combined = list(pool)
+    for fb in fallbacks:
+        if len(combined) >= count:
+            break
+        combined.append(fb)
+    return combined[:count]
+
+
+def generate_instant_match(requester_label=None, requester_tg_id=None, random_pair=False):
+    """Empareja al usuario con alguien al azar del grupo (o a 2 personas al azar) con una cita sorpresa."""
+    import random as _rnd
+    if random_pair or not requester_label:
+        pair = _pick_random_members(2)
+        name_a = pair[0]['display']
+        name_b = pair[1]['display']
+    else:
+        partner = _pick_random_members(1, exclude_tg_id=requester_tg_id)[0]
+        name_a = requester_label
+        name_b = partner['display']
+    scenario = _rnd.choice(DAILY_COUPLE_SCENARIOS)
+    pct = _rnd.randint(60, 100)
+    return {
+        'name_a': name_a,
+        'name_b': name_b,
+        'pct': pct,
+        'scenario': scenario,
+    }
+
+
+def generate_kmb_trio(exclude_tg_id=None):
+    """Elige 3 miembros/Idols al azar del grupo para el juego Beso, Boda o Bloqueo (/kmb)."""
+    trio = _pick_random_members(3, exclude_tg_id=exclude_tg_id)
+    return [p['display'] for p in trio]
+
+
+def generate_spin_bottle(requester_label, requester_tg_id=None):
+    """Gira la botella y elige a un miembro al azar del grupo con una acción o reto rápido."""
+    import random as _rnd
+    target = _pick_random_members(1, exclude_tg_id=requester_tg_id)[0]
+    action = _rnd.choice(SPIN_BOTTLE_ACTIONS)
+    return {
+        'from': requester_label,
+        'target': target['display'],
+        'action': action,
+    }
+
+
+def generate_random_wedding(name_a=None, name_b=None, requester_tg_id=None):
+    """Genera un acta de boda simbólica/rol entre 2 miembros del grupo con padrino y luna de miel."""
+    import random as _rnd
+    picked = _pick_random_members(3, exclude_tg_id=None)
+    bride_a = (name_a or '').strip() or picked[0]['display']
+    bride_b = (name_b or '').strip() or (picked[1]['display'] if len(picked) > 1 else 'Crush de Celestia')
+    witness = picked[2]['display'] if len(picked) > 2 else picked[0]['display']
+    honeymoon = _rnd.choice(WEDDING_DESTINATIONS)
+    duration = _rnd.choice([
+        "Eterno (hasta que un escándalo de Dispatch los separe)",
+        "Intenso y pasional — luna de miel de 48 horas sin salir de la suite",
+        "Matrimonio por contrato que termina en amor real en menos de una semana",
+        "Peligrosamente adictivo: todo el grupo hablará de esta boda",
+    ])
+    return {
+        'name_a': bride_a,
+        'name_b': bride_b,
+        'witness': witness,
+        'honeymoon': honeymoon,
+        'forecast': duration,
+    }
+
+
+def generate_random_duel(name_a=None, name_b=None):
+    """Enfrenta a 2 miembros/Idols al azar en una categoría de rol y decide quién gana."""
+    import random as _rnd
+    picked = _pick_random_members(2)
+    fighter_a = (name_a or '').strip() or picked[0]['display']
+    fighter_b = (name_b or '').strip() or picked[1]['display']
+    title, desc = _rnd.choice(DUEL_CATEGORIES)
+    score_a = _rnd.randint(70, 99)
+    score_b = _rnd.randint(70, 99)
+    if score_a == score_b:
+        score_a += 1
+    winner = fighter_a if score_a > score_b else fighter_b
+    return {
+        'name_a': fighter_a,
+        'name_b': fighter_b,
+        'title': title,
+        'desc': desc,
+        'score_a': score_a,
+        'score_b': score_b,
+        'winner': winner,
+    }
+
+
+def consult_celestia_oracle(question_text=''):
+    """Responde una pregunta de destino con el Oráculo de Celestia."""
+    import random as _rnd
+    label, prob, detail = _rnd.choice(ORACLE_RESPONSES)
+    return {
+        'question': (question_text or '¿Qué me depara el destino hoy en Celestia?').strip()[:220],
+        'verdict': label,
+        'probability': prob,
+        'detail': detail,
+    }

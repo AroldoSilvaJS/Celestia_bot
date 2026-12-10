@@ -237,19 +237,25 @@ def setup_bot_webhook_and_commands(base_url):
 
     commands = [
         {'command': 'start', 'description': 'Abrir Portal Celestia'},
-        {'command': 'perfil', 'description': 'Ver perfil, posts y radar musical'},
-        {'command': 'ranking', 'description': 'Ver Top semanal de Idols y chat'},
-        {'command': 'confesar', 'description': 'Enviar confesión anónima al grupo'},
+        {'command': 'parejadeldia', 'description': 'Ver la Pareja Oficial del Día'},
+        {'command': 'juegos', 'description': 'Ver todos los juegos y dinámicas random'},
+        {'command': 'match', 'description': 'Cita sorpresa con alguien al azar'},
+        {'command': 'kmb', 'description': 'Juego Beso, Boda o Bloqueo (3 al azar)'},
+        {'command': 'botella', 'description': 'Girar la botella con reto rápido'},
+        {'command': 'boda', 'description': 'Acta de boda de rol entre 2 miembros'},
+        {'command': 'duelo', 'description': 'Duelo random entre 2 miembros'},
+        {'command': 'oraculo', 'description': 'Consultar una pregunta al Oráculo'},
+        {'command': 'ship', 'description': 'Calcular compatibilidad entre 2 personas'},
         {'command': 'reto', 'description': 'Lanzar un reto de rol en el chat'},
         {'command': 'verdad', 'description': 'Lanzar una pregunta de verdad en rol'},
-        {'command': 'ship', 'description': 'Calcular compatibilidad entre 2 personas'},
+        {'command': 'confesar', 'description': 'Enviar confesión anónima al grupo'},
+        {'command': 'perfil', 'description': 'Ver perfil, posts y radar musical'},
+        {'command': 'ranking', 'description': 'Ver Top semanal de Idols y chat'},
         {'command': 'idols', 'description': 'Ver lista oficial de Idols'},
         {'command': 'libre', 'description': 'Comprobar si una Idol está libre'},
         {'command': 'hiatus', 'description': 'Activar permiso de ausencia'},
         {'command': 'cumples', 'description': 'Ver próximos cumpleaños'},
         {'command': 'reglas', 'description': 'Ver normas de Celestia'},
-        {'command': 'ticket', 'description': 'Enviar consulta privada al Staff'},
-        {'command': 'id', 'description': 'Ver tu ID y diagnóstico del chat'},
     ]
     cmd_res = tg_api_call('setMyCommands', {'commands': commands}, timeout=8)
     info = tg_api_call('getWebhookInfo', {}, timeout=8)

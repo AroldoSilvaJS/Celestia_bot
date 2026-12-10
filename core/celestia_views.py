@@ -205,6 +205,10 @@ def member_portal(request):
             store.clear_auto_music_stats(tg_id)
             messages.info(request, "Historial automático de música reiniciado.")
             return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=perfil")
+        elif action == 'clear_post_stats':
+            store.clear_hashtag_post_stats(tg_id)
+            messages.info(request, "Tu contador de publicaciones (#Ig, #Of, #Hot, #Antojo) fue reiniciado a 0.")
+            return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=perfil")
         elif action == 'send_confession':
             conf_text = (request.POST.get('confession_text') or '').strip()
             target_to = (request.POST.get('target_to') or '').strip()[:80]
@@ -265,6 +269,8 @@ def member_portal(request):
         'profile_summary': profile_summary,
         'weekly_leaderboard': weekly_leaderboard,
         'confessions_list': confessions_list,
+        'daily_couple': store.get_or_draw_daily_couple(force_new=False),
+        'daily_couple_cfg': store.get_daily_couple_config(),
         'months_list': [
             (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
             (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),
@@ -701,6 +707,9 @@ def staff_panel(request):
             except (ValueError, TypeError):
                 ns, ne, am, iw, ic = 2, 8, 120, 4, 8
 
+            app_tid_clean = (request.POST.get('app_topic_id') or '').strip()
+            if app_tid_clean and not app_tid_clean.isdigit():
+                app_tid_clean = ''
             store.save_mod_config({
                 'anti_links': request.POST.get('anti_links') == '1',
                 'delete_service_msgs': request.POST.get('delete_service_msgs') == '1',
@@ -711,6 +720,8 @@ def staff_panel(request):
                 'auto_mute_minutes': am,
                 'inactive_warn_days': iw,
                 'inactive_critical_days': ic,
+                'app_only_in_topic': request.POST.get('app_only_in_topic') == '1',
+                'app_topic_id': app_tid_clean,
             })
             messages.success(request, "Configuración de moderación y filtros guardada.")
             return redirect(base_redirect)
@@ -837,6 +848,29 @@ def staff_panel(request):
             messages.info(request, "Plantilla eliminada.")
             return redirect(base_redirect)
 
+        # --- J-0. PAREJA DEL DÍA AUTOMÁTICA ---
+        elif action == 'save_daily_couple_config':
+            dc_enabled = request.POST.get('dc_enabled') == '1'
+            dc_hour = request.POST.get('dc_target_hour', '14:00').strip()
+            dc_topic = request.POST.get('dc_topic_id', '').strip()
+            saved_dc = store.save_daily_couple_config(enabled=dc_enabled, target_hour=dc_hour, topic_id=dc_topic)
+            messages.success(request, f"💘 Configuración de Pareja del Día guardada (sorteo diario a las {saved_dc['target_hour']}).")
+            return redirect(base_redirect)
+
+        elif action == 'draw_daily_couple_now':
+            if not gid:
+                messages.error(request, "TELEGRAM_GROUP_ID no está configurado.")
+                return redirect(base_redirect)
+            dc_cfg = store.get_daily_couple_config()
+            couple, sent_ok = store.send_daily_couple_announcement(gid, force_new=True, topic_id=dc_cfg.get('topic_id'))
+            if sent_ok:
+                pa_lbl = (couple.get('person_a') or {}).get('short', 'A')
+                pb_lbl = (couple.get('person_b') or {}).get('short', 'B')
+                messages.success(request, f"💘 ¡Nueva Pareja del Día sorteada y publicada en el grupo ({pa_lbl} × {pb_lbl})!")
+            else:
+                messages.warning(request, "Pareja del Día sorteada, pero no se pudo enviar al grupo (revisa permisos del bot).")
+            return redirect(base_redirect)
+
         # --- J. CUMPLEAÑOS DE CELESTIA ---
         elif action == 'save_bday_config':
             enabled = request.POST.get('bday_enabled') == '1'
@@ -947,6 +981,7 @@ def staff_panel(request):
         'interviews': interviews,
         'pending_interviews_count': pending_interviews_count,
         'mod_config': mod_config,
+        'default_topic_id': getattr(settings, 'TELEGRAM_TOPIC_ID', '') or '',
         'night_mode_now': store.is_night_mode_active(mod_config),
         'guide_config': guide_config,
         'guide_steps_text': "\n".join(guide_config.get('steps', [])),
@@ -966,6 +1001,8 @@ def staff_panel(request):
         'bday_config': store.get_birthday_config(),
         'upcoming_birthdays': store.list_upcoming_birthdays()[:12],
         'todays_birthdays': store.get_todays_birthdays(),
+        'daily_couple_cfg': store.get_daily_couple_config(),
+        'daily_couple_current': store.get_or_draw_daily_couple(force_new=False),
     })
 
 

@@ -524,6 +524,19 @@
                     <input type="checkbox" name="night_mode_enabled" value="1" {% if mod_config.night_mode_enabled %}checked{% endif %} class="w-4 h-4 accent-amber-400">
                 </label>
 
+                <div class="p-3 rounded-xl bg-slate-950/85 border border-sky-400/30 flex flex-col gap-2">
+                    <label class="flex items-center justify-between text-xs text-sky-200 font-semibold cursor-pointer">
+                        <span>📌 Abrir Mini App en el grupo solo en 1 Topic</span>
+                        <input type="checkbox" name="app_only_in_topic" value="1" {% if mod_config.app_only_in_topic %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                    </label>
+                    <p class="text-[11px] text-slate-400 leading-snug">
+                        Los comandos (<code>/perfil</code>, <code>/ranking</code>, <code>/idols</code>, <code>/libre</code>, <code>/ship</code>, <code>/reto</code>, <code>/verdad</code>) funcionan en <strong>cualquier topic</strong>, pero invocar el botón de la Mini App (<code>/start</code>, <code>/app</code>, <code>/menu</code>) solo se permite en este Topic ID (usa <code>/id</code> en ese topic para verlo):
+                    </p>
+                    <input type="text" name="app_topic_id" value="{{ mod_config.app_topic_id|default:default_topic_id }}"
+                           placeholder="ID del Topic (ej: {{ default_topic_id|default:'156264' }})"
+                           class="w-full min-h-[38px] rounded-xl bg-black border border-sky-400/40 px-3 text-xs text-white font-mono">
+                </div>
+
                 <div class="grid grid-cols-2 gap-2 pt-1">
                     <div>
                         <label class="block text-[11px] text-slate-400 mb-1">Inicio nocturno (0-23h)</label>
@@ -710,6 +723,74 @@
                 </label>
                 <button type="submit" class="w-full min-h-[42px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs">
                     Guardar Plantilla Rápida
+                </button>
+            </form>
+        </div>
+
+        <!-- 💘 Pareja del Día Automática y Juegos Random -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-rose-400/35 flex flex-col gap-3">
+            <div class="flex items-start justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-semibold text-white">💘 Pareja del Día Automática</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Empareja a 2 miembros/Idols al azar cada día a la hora programada y lo anuncia en el grupo (o con <code>/parejadeldia</code>).
+                    </p>
+                </div>
+                <span class="text-[11px] font-mono text-rose-300 shrink-0">/parejadeldia</span>
+            </div>
+
+            {% if daily_couple_current %}
+            <div class="p-3 rounded-xl bg-slate-950/85 border border-rose-400/25 flex flex-col gap-1">
+                <div class="flex items-center justify-between text-[11px]">
+                    <span class="text-rose-300 font-bold">Pareja actual ({{ daily_couple_current.date_pretty }})</span>
+                    <span class="font-mono text-amber-300 font-bold">{{ daily_couple_current.pct }}% química</span>
+                </div>
+                <p class="text-xs font-bold text-white">
+                    🌟 {{ daily_couple_current.person_a.display }} <span class="text-rose-400 mx-1">×</span> 🌟 {{ daily_couple_current.person_b.display }}
+                </p>
+                <p class="text-[11px] text-slate-300 italic mt-0.5">«{{ daily_couple_current.scenario }}»</p>
+            </div>
+            {% endif %}
+
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2.5">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="save_daily_couple_config">
+
+                <label class="flex items-center gap-2 text-xs text-slate-200">
+                    <input type="checkbox" name="dc_enabled" value="1" {% if daily_couple_cfg.enabled %}checked{% endif %} class="w-4 h-4 accent-rose-400">
+                    <span>Anunciar automáticamente la Pareja del Día en el grupo cada día</span>
+                </label>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[10.5px] text-slate-400 mb-1">Hora diaria (HH:MM)</label>
+                        <input type="time" name="dc_target_hour" value="{{ daily_couple_cfg.target_hour|default:'14:00' }}"
+                               class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-[10.5px] text-slate-400 mb-1">Topic ID (vacío = General)</label>
+                        <input type="text" name="dc_topic_id" value="{{ daily_couple_cfg.topic_id|default:'' }}"
+                               placeholder="Ej: 156264 o vacío"
+                               class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full min-h-[40px] rounded-xl bg-slate-800 border border-rose-400/40 text-rose-200 text-xs font-bold">
+                    Guardar Horario de Pareja del Día
+                </button>
+            </form>
+
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="draw_daily_couple_now">
+                <button type="submit" class="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-rose-500 to-amber-400 text-slate-950 text-xs font-black shadow">
+                    🎲 Sortear Nueva Pareja del Día y Anunciar en el Grupo Ahora
                 </button>
             </form>
         </div>
