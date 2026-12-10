@@ -8,7 +8,7 @@ import json
 import uuid
 from datetime import datetime, timedelta
 from django.utils import timezone
-from core.models import KingdomSetting, UserProfile, UserRole
+from core.models import KingdomSetting, UserProfile, UserRole, AdminAuditLog
 from idols.models import IdolProfile
 
 
@@ -416,25 +416,35 @@ def sync_unregistered_group_members(force=False):
         pass
 
     # 3. Recolectar todos los IDs candidatos vistos en cualquier tabla o store de Celestia
+    import time as _time
+    start_ts = _time.monotonic()
     candidate_ids = set()
-    candidate_ids.update(UserProfile.objects.values_list('telegram_user_id', flat=True))
-    candidate_ids.update(IdolProfile.objects.values_list('telegram_user_id', flat=True))
-    candidate_ids.update(AdminAuditLog.objects.exclude(target_tg_id__isnull=True).values_list('target_tg_id', flat=True))
-    candidate_ids.update(AdminAuditLog.objects.values_list('admin_tg_id', flat=True))
+
+    def _add_cand_iter(iterable):
+        for val in iterable:
+            if val is not None and str(val).strip().isdigit():
+                candidate_ids.add(int(str(val).strip()))
+
+    try:
+        _add_cand_iter(UserProfile.objects.values_list('telegram_user_id', flat=True))
+        _add_cand_iter(IdolProfile.objects.values_list('telegram_user_id', flat=True))
+        _add_cand_iter(AdminAuditLog.objects.exclude(target_tg_id__isnull=True).values_list('target_tg_id', flat=True))
+        _add_cand_iter(AdminAuditLog.objects.values_list('admin_tg_id', flat=True))
+    except Exception:
+        pass
 
     for row in KingdomSetting.objects.filter(key__startswith='activity:'):
         try:
-            uid_k = int(row.key.split(':', 1)[1])
-            candidate_ids.add(uid_k)
+            uid_part = row.key.split(':', 1)[1].strip()
+            if uid_part.isdigit():
+                candidate_ids.add(int(uid_part))
         except Exception:
             pass
 
     for store_key in ('celestia_member_profile_v1', 'celestia_birthdays_v1'):
         data_dict = _get_json(store_key, {})
         if isinstance(data_dict, dict):
-            for k in data_dict.keys():
-                if str(k).isdigit():
-                    candidate_ids.add(int(k))
+            _add_cand_iter(data_dict.keys())
 
     for list_key, id_field in (
         ('celestia_interviews_v1', 'tg_id'),
@@ -450,11 +460,18 @@ def sync_unregistered_group_members(force=False):
         else:
             items_iter = []
         for it in items_iter:
-            if isinstance(it, dict) and str(it.get(id_field, '')).isdigit():
-                candidate_ids.add(int(it[id_field]))
+            if isinstance(it, dict):
+                _add_cand_iter([it.get(id_field)])
 
     # 4. Verificar cada candidato que no tenga rol activo contra getChatMember en el grupo oficial
-    for uid in sorted(candidate_ids):
+    # Priorizar primero los que aún NO tienen UserRole para que queden registrados de inmediato
+    sorted_candidates = sorted(
+        candidate_ids,
+        key=lambda u: (0 if (u not in existing_roles or existing_roles[u].role in ('none', '')) else 1, u)
+    )
+    for uid in sorted_candidates:
+        if (_time.monotonic() - start_ts) > 18.0:
+            break
         if uid <= 0 or str(uid) in SERVICE_OR_BOT_IDS:
             continue
         cur_role = existing_roles.get(uid)

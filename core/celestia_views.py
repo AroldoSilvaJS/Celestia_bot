@@ -990,11 +990,14 @@ def staff_panel(request):
 
         # --- K-SYNC. AUTO-REGISTRAR MIEMBROS DEL GRUPO COMO CLIENTES (SIN BOTS) ---
         elif action == 'sync_group_members':
-            res_s = store.sync_unregistered_group_members(force=True)
-            messages.success(
-                request,
-                f"🔄 Sincronización completada: {res_s['registered_count']} miembro(s) del grupo quedaron registrados como Clientes ({res_s['bots_removed']} bots excluidos)."
-            )
+            try:
+                res_s = store.sync_unregistered_group_members(force=True)
+                messages.success(
+                    request,
+                    f"🔄 Sincronización completada: {res_s.get('registered_count', 0)} miembro(s) del grupo quedaron registrados como Clientes ({res_s.get('bots_removed', 0)} bots excluidos)."
+                )
+            except Exception as _sync_err:
+                messages.error(request, f"⚠️ Error durante la sincronización: {_sync_err}")
             return redirect(base_redirect)
 
         # --- K-0. AVISAR A MIEMBROS INACTIVOS EN 1 CLIC ---
