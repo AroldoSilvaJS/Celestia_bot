@@ -249,7 +249,271 @@ def get_member_activity(tg_id):
     return rec
 
 
+SERVICE_OR_BOT_IDS = {'0', '777000', '1087968824', '136817688', '123456789'}
+
+
+def is_bot_account(tg_id=None, username='', first_name='', is_bot_flag=False):
+    """Detecta si una cuenta es un bot de Telegram o cuenta de servicio para excluirla del registro."""
+    if is_bot_flag:
+        return True
+    if tg_id is not None and str(tg_id).strip() in SERVICE_OR_BOT_IDS:
+        return True
+    clean_u = (username or '').strip().lstrip('@').lower()
+    if clean_u and (clean_u.endswith('bot') or clean_u.endswith('_bot')):
+        return True
+    clean_f = (first_name or '').strip().lstrip('@').lower()
+    if clean_f and (clean_f.endswith('_bot') or clean_f in ('groupanonymousbot', 'channel_bot', 'telegram')):
+        return True
+    return False
+
+
+def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=False):
+    """
+    Registra automáticamente como Cliente ('cliente') a cualquier miembro humano del grupo oficial
+    que aún no tenga UserRole (excepto bots). Si ya tiene Idol registrada, su rol queda como 'idol'.
+    """
+    if not tg_id or is_bot_account(tg_id, username, first_name, is_bot):
+        return None
+    try:
+        uid = int(tg_id)
+    except (ValueError, TypeError):
+        return None
+    if uid <= 0 or str(uid) in SERVICE_OR_BOT_IDS:
+        return None
+
+    clean_u = (username or '').strip().lstrip('@')
+    clean_f = (first_name or '').strip()
+    display_handle = f"@{clean_u}" if clean_u else (clean_f or None)
+
+    has_idol = IdolProfile.objects.filter(telegram_user_id=uid).exists()
+    is_main_admin = (str(uid) == '7474444797')
+
+    ur = UserRole.objects.filter(telegram_id=uid).first()
+    if ur:
+        if ur.is_banned:
+            return ur
+        updated_fields = []
+        if is_main_admin and ur.staff_role != 'admin':
+            ur.staff_role = 'admin'
+            updated_fields.append('staff_role')
+        if ur.role in ('none', '') or (has_idol and ur.role == 'cliente'):
+            ur.role = 'idol' if has_idol else ('admin' if is_main_admin else 'cliente')
+            updated_fields.append('role')
+        if updated_fields:
+            ur.save(update_fields=updated_fields)
+    else:
+        default_role = 'idol' if has_idol else ('admin' if is_main_admin else 'cliente')
+        default_staff = 'admin' if is_main_admin else 'none'
+        ur = UserRole.objects.create(
+            telegram_id=uid,
+            role=default_role,
+            staff_role=default_staff,
+        )
+
+    prof, _ = UserProfile.objects.get_or_create(
+        telegram_user_id=uid,
+        defaults={'username': display_handle or f"Miembro_{str(uid)[-4:]}"},
+    )
+    if display_handle:
+        cur_p_u = (prof.username or '').strip()
+        if not cur_p_u or cur_p_u.startswith(('Miembro_', 'Noble_', 'Usuario_')) or display_handle.startswith('@'):
+            if prof.username != display_handle:
+                prof.username = display_handle
+                prof.save(update_fields=['username'])
+        if has_idol and display_handle.startswith('@'):
+            IdolProfile.objects.filter(telegram_user_id=uid).update(owner_username=display_handle)
+
+    act_key = f"activity:{uid}"
+    rec = _get_json(act_key, None)
+    if not isinstance(rec, dict):
+        rec = {
+            'tg_id': uid,
+            'username': prof.username or display_handle or f"Miembro_{str(uid)[-4:]}",
+            'first_name': clean_f,
+            'msg_total': 0,
+            'msg_week': 0,
+            'week_key': _current_week_key(),
+            'last_seen': _now_iso(),
+            'hiatus_reason': '',
+        }
+        _set_json(act_key, rec)
+    elif display_handle and (not rec.get('username') or str(rec.get('username')).startswith(('Miembro_', 'Noble_')) or display_handle.startswith('@')):
+        if rec.get('username') != display_handle:
+            rec['username'] = display_handle
+            if clean_f:
+                rec['first_name'] = clean_f
+            _set_json(act_key, rec)
+
+    return ur
+
+
+def sync_unregistered_group_members(force=False):
+    """
+    Escanea administradores del grupo y todos los IDs conocidos en el sistema, verifica contra
+    el Grupo Oficial de Telegram (getChatMember / getChatAdministrators) y registra automáticamente
+    como Clientes ('cliente') a todos los miembros humanos que están en el grupo y no estaban registrados,
+    excluyendo y limpiando cualquier bot.
+    """
+    from django.core.cache import cache as _scache
+    from django.conf import settings as _settings
+    from core.telegram_notify import tg_api_call
+
+    cache_key = 'celestia_auto_group_sync_v1'
+    if not force and _scache.get(cache_key):
+        return {'registered_count': 0, 'bots_removed': 0, 'cached': True}
+    _scache.set(cache_key, True, timeout=180)
+
+    group_id = getattr(_settings, 'TELEGRAM_GROUP_ID', None)
+    if not group_id or str(group_id).strip() in ('', 'None', '0'):
+        return {'registered_count': 0, 'bots_removed': 0, 'cached': False}
+
+    registered_count = 0
+    bots_removed = 0
+
+    # 1. Eliminar cualquier cuenta bot que se haya colado en UserRole o UserProfile
+    profiles_by_id = {p.telegram_user_id: p for p in UserProfile.objects.all()}
+    for r_obj in list(UserRole.objects.all()):
+        p_obj = profiles_by_id.get(r_obj.telegram_id)
+        p_uname = p_obj.username if p_obj else ''
+        if is_bot_account(r_obj.telegram_id, username=p_uname):
+            r_obj.delete()
+            if p_obj:
+                p_obj.delete()
+            KingdomSetting.objects.filter(key=f"activity:{r_obj.telegram_id}").delete()
+            bots_removed += 1
+
+    existing_roles = {r.telegram_id: r for r in UserRole.objects.all()}
+
+    # 2. Consultar getChatAdministrators del grupo oficial para registrar admins/mods humanos
+    try:
+        adm_res = tg_api_call('getChatAdministrators', {'chat_id': group_id}, timeout=5)
+        if adm_res.get('ok') and isinstance(adm_res.get('result'), list):
+            for item in adm_res['result']:
+                u_info = (item or {}).get('user') or {}
+                uid = u_info.get('id')
+                if not uid:
+                    continue
+                if is_bot_account(uid, u_info.get('username', ''), u_info.get('first_name', ''), u_info.get('is_bot', False)):
+                    if uid in existing_roles:
+                        UserRole.objects.filter(telegram_id=uid).delete()
+                        UserProfile.objects.filter(telegram_user_id=uid).delete()
+                        KingdomSetting.objects.filter(key=f"activity:{uid}").delete()
+                        existing_roles.pop(uid, None)
+                        bots_removed += 1
+                    continue
+                was_missing = (uid not in existing_roles) or (existing_roles[uid].role in ('none', ''))
+                ur = ensure_group_member_registered(
+                    uid,
+                    username=u_info.get('username', ''),
+                    first_name=u_info.get('first_name', ''),
+                    is_bot=False,
+                )
+                if ur:
+                    existing_roles[uid] = ur
+                    if was_missing:
+                        registered_count += 1
+    except Exception:
+        pass
+
+    # 3. Recolectar todos los IDs candidatos vistos en cualquier tabla o store de Celestia
+    candidate_ids = set()
+    candidate_ids.update(UserProfile.objects.values_list('telegram_user_id', flat=True))
+    candidate_ids.update(IdolProfile.objects.values_list('telegram_user_id', flat=True))
+    candidate_ids.update(AdminAuditLog.objects.exclude(target_tg_id__isnull=True).values_list('target_tg_id', flat=True))
+    candidate_ids.update(AdminAuditLog.objects.values_list('admin_tg_id', flat=True))
+
+    for row in KingdomSetting.objects.filter(key__startswith='activity:'):
+        try:
+            uid_k = int(row.key.split(':', 1)[1])
+            candidate_ids.add(uid_k)
+        except Exception:
+            pass
+
+    for store_key in ('celestia_member_profile_v1', 'celestia_birthdays_v1'):
+        data_dict = _get_json(store_key, {})
+        if isinstance(data_dict, dict):
+            for k in data_dict.keys():
+                if str(k).isdigit():
+                    candidate_ids.add(int(k))
+
+    for list_key, id_field in (
+        ('celestia_interviews_v1', 'tg_id'),
+        ('celestia_join_requests_v1', 'tg_id'),
+        ('celestia_tickets_v1', 'tg_id'),
+        ('celestia_confessions_v1', 'author_tg_id'),
+    ):
+        items_raw = _get_json(list_key, [])
+        if isinstance(items_raw, dict):
+            items_iter = items_raw.values()
+        elif isinstance(items_raw, list):
+            items_iter = items_raw
+        else:
+            items_iter = []
+        for it in items_iter:
+            if isinstance(it, dict) and str(it.get(id_field, '')).isdigit():
+                candidate_ids.add(int(it[id_field]))
+
+    # 4. Verificar cada candidato que no tenga rol activo contra getChatMember en el grupo oficial
+    for uid in sorted(candidate_ids):
+        if uid <= 0 or str(uid) in SERVICE_OR_BOT_IDS:
+            continue
+        cur_role = existing_roles.get(uid)
+        if cur_role and cur_role.is_banned:
+            continue
+
+        # Verificar también si es un miembro ya registrado sin @username actualizado o un no registrado
+        needs_role = (cur_role is None) or (cur_role.role in ('none', ''))
+        prof_obj = profiles_by_id.get(uid)
+        needs_handle = (not prof_obj) or (not prof_obj.username) or str(prof_obj.username).startswith(('Miembro_', 'Noble_', 'Usuario_'))
+
+        if not needs_role and not (force and needs_handle):
+            continue
+
+        try:
+            cm_res = tg_api_call('getChatMember', {'chat_id': group_id, 'user_id': uid}, timeout=4)
+            if not cm_res.get('ok'):
+                continue
+            res_obj = cm_res.get('result') or {}
+            st = res_obj.get('status', '')
+            u_info = res_obj.get('user') or {}
+            is_in_group = (
+                st in ('creator', 'administrator', 'member')
+                or (st == 'restricted' and res_obj.get('is_member', True) is not False)
+            )
+            if is_bot_account(uid, u_info.get('username', ''), u_info.get('first_name', ''), u_info.get('is_bot', False)):
+                UserRole.objects.filter(telegram_id=uid).delete()
+                UserProfile.objects.filter(telegram_user_id=uid).delete()
+                KingdomSetting.objects.filter(key=f"activity:{uid}").delete()
+                existing_roles.pop(uid, None)
+                bots_removed += 1
+                continue
+            if is_in_group:
+                ur = ensure_group_member_registered(
+                    uid,
+                    username=u_info.get('username', ''),
+                    first_name=u_info.get('first_name', ''),
+                    is_bot=False,
+                )
+                if ur:
+                    existing_roles[uid] = ur
+                    if needs_role:
+                        registered_count += 1
+        except Exception:
+            continue
+
+    return {
+        'registered_count': registered_count,
+        'bots_removed': bots_removed,
+        'cached': False,
+    }
+
+
 def get_all_member_activities(idols_by_tg=None):
+    try:
+        sync_unregistered_group_members(force=False)
+    except Exception:
+        pass
+
     cfg = get_mod_config()
     warn_days = int(cfg.get('inactive_warn_days', 4))
     crit_days = int(cfg.get('inactive_critical_days', 8))
@@ -268,15 +532,17 @@ def get_all_member_activities(idols_by_tg=None):
         except Exception:
             continue
 
-    # Solo mostrar miembros registrados oficialmente (con UserRole o IdolProfile).
-    # Limpiar automáticamente cualquier registro activity:<uid> o UserProfile huérfano
-    # (por ejemplo, aspirantes que solo entraron al grupo de entrevistas sin estar registrados en Celestia).
-    registered_ids = set(roles_map.keys()) | {7474444797}
-    if idols_by_tg:
-        registered_ids |= set(idols_by_tg.keys())
-    else:
-        registered_ids |= set(IdolProfile.objects.values_list('telegram_user_id', flat=True))
+    # Asegurar que cualquier dueño de Idol tenga UserRole y que no haya bots
+    idol_owner_ids = set(idols_by_tg.keys()) if idols_by_tg else set(IdolProfile.objects.values_list('telegram_user_id', flat=True))
+    for i_uid in idol_owner_ids:
+        if i_uid not in roles_map:
+            ur_i = ensure_group_member_registered(i_uid)
+            if ur_i:
+                roles_map[i_uid] = ur_i
 
+    registered_ids = set(roles_map.keys()) | {7474444797} | idol_owner_ids
+
+    # Limpiar únicamente registros huérfanos que NO pertenecen al grupo oficial (ya verificados arriba) o que sean bots
     orphan_act_ids = set(activity_map.keys()) - registered_ids
     if orphan_act_ids:
         KingdomSetting.objects.filter(key__in=[f"activity:{uid}" for uid in orphan_act_ids]).delete()
@@ -285,7 +551,14 @@ def get_all_member_activities(idols_by_tg=None):
             activity_map.pop(uid, None)
             profiles_map.pop(uid, None)
 
-    all_ids = registered_ids
+    all_ids = [
+        uid for uid in registered_ids
+        if not is_bot_account(
+            uid,
+            username=(activity_map.get(uid, {}).get('username') or (profiles_map.get(uid).username if profiles_map.get(uid) else '')),
+            first_name=activity_map.get(uid, {}).get('first_name', ''),
+        )
+    ]
 
     members = []
     for uid in all_ids:

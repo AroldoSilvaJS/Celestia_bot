@@ -123,9 +123,9 @@ def member_portal(request):
     tg_id = _resolve_tg_id(request)
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
         return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
-    if str(tg_id) != ADMIN_TG_ID and not UserRole.objects.filter(telegram_id=tg_id).exists():
-        raw_u = (request.GET.get('tg_username') or '').strip()
-        return redirect(f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(raw_u)}")
+    raw_u = (request.GET.get('tg_username') or '').strip()
+    if not UserRole.objects.filter(telegram_id=tg_id).exists():
+        store.ensure_group_member_registered(tg_id, username=raw_u)
 
     tg_username = _resolve_username(request, tg_id)
     is_admin, is_mod, _ = _get_staff_flags(tg_id)
@@ -290,9 +290,9 @@ def idols_directory(request):
     tg_id = _resolve_tg_id(request)
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
         return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
-    if str(tg_id) != ADMIN_TG_ID and not UserRole.objects.filter(telegram_id=tg_id).exists():
-        raw_u = (request.GET.get('tg_username') or '').strip()
-        return redirect(f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(raw_u)}")
+    raw_u = (request.GET.get('tg_username') or '').strip()
+    if not UserRole.objects.filter(telegram_id=tg_id).exists():
+        store.ensure_group_member_registered(tg_id, username=raw_u)
 
     tg_username = _resolve_username(request, tg_id)
     is_admin, is_mod, _ = _get_staff_flags(tg_id)
@@ -988,6 +988,15 @@ def staff_panel(request):
             messages.success(request, "🎂 ¡Felicitación de cumpleaños enviada al grupo!")
             return redirect(base_redirect)
 
+        # --- K-SYNC. AUTO-REGISTRAR MIEMBROS DEL GRUPO COMO CLIENTES (SIN BOTS) ---
+        elif action == 'sync_group_members':
+            res_s = store.sync_unregistered_group_members(force=True)
+            messages.success(
+                request,
+                f"🔄 Sincronización completada: {res_s['registered_count']} miembro(s) del grupo quedaron registrados como Clientes ({res_s['bots_removed']} bots excluidos)."
+            )
+            return redirect(base_redirect)
+
         # --- K-0. AVISAR A MIEMBROS INACTIVOS EN 1 CLIC ---
         elif action == 'notify_inactive_members':
             single_uid = request.POST.get('target_tg_id', '').strip()
@@ -1184,11 +1193,10 @@ def interview_view(request):
     tg_username = _resolve_username(request, tg_id, create_profile=False)
     cfg = store.get_interview_config()
     already_member = (str(tg_id) == ADMIN_TG_ID) or is_user_in_group(tg_id)
-    # Si ya es Admin principal o miembro ya registrado en el grupo, entrar directo a Celestia
+    # Si ya está dentro del Grupo Oficial de Celestia, se registra automáticamente como Cliente y entra directo
     if request.method == 'GET' and request.GET.get('force') != '1':
-        existing_role = UserRole.objects.filter(telegram_id=tg_id).first()
-        is_staff_or_admin = (str(tg_id) == ADMIN_TG_ID) or (existing_role and existing_role.is_admin)
-        if is_staff_or_admin or (already_member and existing_role):
+        if already_member:
+            store.ensure_group_member_registered(tg_id, username=tg_username)
             return redirect(f"/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
     occupied_idols = list(
         IdolProfile.objects.all().order_by('stage_name').values('stage_name', 'group', 'owner_username')

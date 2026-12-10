@@ -64,12 +64,16 @@ def main_menu(request):
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
         return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
 
+    raw_u = (request.GET.get('tg_username') or '').strip()
     role_obj = UserRole.objects.filter(telegram_id=tg_id).first()
-    if not role_obj and str(tg_id) != ADMIN_TG_ID:
-        raw_u = (request.GET.get('tg_username') or '').strip()
-        return redirect(f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(raw_u)}")
+    if not role_obj or role_obj.role in ('none', ''):
+        role_obj = store.ensure_group_member_registered(tg_id, username=raw_u)
     if not role_obj:
-        role_obj = UserRole.objects.create(telegram_id=tg_id, role='admin', staff_role='admin')
+        role_obj = UserRole.objects.create(
+            telegram_id=tg_id,
+            role='admin' if str(tg_id) == ADMIN_TG_ID else 'cliente',
+            staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+        )
     role = role_obj.role
     is_admin = (str(tg_id) == ADMIN_TG_ID) or (getattr(role_obj, 'staff_role', 'none') == 'admin') or (role == 'admin')
     is_mod = is_admin or (getattr(role_obj, 'staff_role', 'none') == 'moderador') or (role == 'moderador')
@@ -165,9 +169,13 @@ def my_profile(request):
         defaults={'username': tg_username}
     )
     
+    from core import celestia_store as store
     role_obj = UserRole.objects.filter(telegram_id=tg_id).first()
     if not role_obj:
-        return redirect(f'/celestia/entrevista/?tg_id={tg_id}')
+        if str(tg_id) == ADMIN_TG_ID or is_user_in_group(tg_id):
+            role_obj = store.ensure_group_member_registered(tg_id, username=tg_username)
+        if not role_obj:
+            return redirect(f'/celestia/entrevista/?tg_id={tg_id}')
 
     has_idols_created = IdolProfile.objects.filter(telegram_user_id=tg_id).exists()
     is_idol = (role_obj.role == 'idol') or has_idols_created or (str(tg_id) == ADMIN_TG_ID and has_idols_created)
@@ -549,6 +557,15 @@ def admin_panel(request, admin_tg_id):
 
 
 
+        elif accion == 'sync_group_members':
+            from core import celestia_store as store
+            res_sync = store.sync_unregistered_group_members(force=True)
+            messages.success(
+                request,
+                f"🔄 Sincronización completada: {res_sync['registered_count']} miembro(s) del grupo auto-registrados como Clientes ({res_sync['bots_removed']} bots excluidos)."
+            )
+            return redirect(f"{request.path}?tg_id={admin_tg_id}")
+
         elif accion == 'purge_test_data':
             from core import celestia_store as store
             store.full_reset_from_zero(admin_tg_id)
@@ -557,11 +574,16 @@ def admin_panel(request, admin_tg_id):
             messages.success(request, "🔄 Reinicio total desde 0 completado. Todos los usuarios, idols, entrevistas y datos fueron borrados; todos deberán registrarse desde 0 (incluidos quienes ya están en el grupo).")
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
-    # Limpiar perfiles fantasma sin UserRole ni IdolProfile (cuentas que solo abrieron el bot o la entrevista sin aprobarse)
+    # Auto-registrar miembros humanos del grupo oficial como Clientes (excluyendo bots) antes de limpiar huérfanos
+    from core import celestia_store as store
+    try:
+        store.sync_unregistered_group_members(force=False)
+    except Exception:
+        pass
     existing_role_ids = set(UserRole.objects.values_list('telegram_id', flat=True))
     idol_owner_ids = set(IdolProfile.objects.values_list('telegram_user_id', flat=True))
     for m_id in (idol_owner_ids - existing_role_ids):
-        UserRole.objects.create(telegram_id=m_id, role='idol', staff_role='none')
+        store.ensure_group_member_registered(m_id)
         existing_role_ids.add(m_id)
     UserProfile.objects.exclude(telegram_user_id__in=existing_role_ids).exclude(telegram_user_id=int(ADMIN_TG_ID)).delete()
 
@@ -769,14 +791,10 @@ def _process_telegram_update(data):
             nm_user = new_member_obj.get('user') or {}
             if old_st in ('left', 'kicked') and new_st in ('member', 'restricted') and not nm_user.get('is_bot'):
                 nm_id = nm_user.get('id')
-                is_registered_member = (
-                    str(nm_id) == ADMIN_TG_ID
-                    or UserRole.objects.filter(telegram_id=nm_id).exists()
-                    or IdolProfile.objects.filter(telegram_user_id=nm_id).exists()
-                )
-                nm_id = nm_user.get('id')
                 nm_fname = nm_user.get('first_name') or 'Miembro'
                 nm_uname = nm_user.get('username') or ''
+                if not store.is_bot_account(nm_id, nm_uname, nm_fname, nm_user.get('is_bot', False)):
+                    store.ensure_group_member_registered(nm_id, username=nm_uname, first_name=nm_fname, is_bot=False)
                 from django.core.cache import cache as _wcache
                 w_key = f"celestia_welcomed_{cm_chat_id}_{nm_id}"
                 if not _wcache.get(w_key):
@@ -784,7 +802,7 @@ def _process_telegram_update(data):
                     from core.telegram_auth import invalidate_member_cache
                     invalidate_member_cache(nm_id)
                     store.record_membership_event('join')
-                    if is_registered_member:
+                    if not store.is_bot_account(nm_id, nm_uname, nm_fname, nm_user.get('is_bot', False)):
                         store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
                     guide_cfg_cm = store.get_guide_config()
                     if guide_cfg_cm.get('welcome_enabled', True):
@@ -889,12 +907,8 @@ def _process_telegram_update(data):
                     continue
                 _wcache.set(w_key, True, timeout=120)
                 store.record_membership_event('join')
-                is_reg_nm = (
-                    str(nm_id) == ADMIN_TG_ID
-                    or UserRole.objects.filter(telegram_id=nm_id).exists()
-                    or IdolProfile.objects.filter(telegram_user_id=nm_id).exists()
-                )
-                if is_reg_nm:
+                if not store.is_bot_account(nm_id, nm_uname, nm_fname, nm.get('is_bot', False)):
+                    store.ensure_group_member_registered(nm_id, username=nm_uname, first_name=nm_fname, is_bot=False)
                     store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
                 if guide_cfg.get('welcome_enabled', True):
                     raw_welcome = guide_cfg.get('welcome_message') or '¡Bienvenida/o a Celestia, {name}!'
@@ -915,28 +929,45 @@ def _process_telegram_update(data):
                     delete_telegram_message(chat_id, message_id)
             return
 
-        # Sincronizar perfil y actividad ÚNICAMENTE si ya tiene rol registrado en Celestia y escribe en el Grupo Oficial
-        if user_id and not user.get('is_bot'):
-            has_existing_role = (
-                (str(user_id) == ADMIN_TG_ID)
-                or UserRole.objects.filter(telegram_id=user_id).exists()
-                or IdolProfile.objects.filter(telegram_user_id=user_id).exists()
-            )
-            if has_existing_role:
-                user_prof, _ = UserProfile.objects.get_or_create(telegram_user_id=user_id)
-                if user_prof.username != handle_real:
-                    user_prof.username = handle_real
-                    user_prof.save(update_fields=['username'])
-                IdolProfile.objects.filter(telegram_user_id=user_id).update(owner_username=handle_real)
-            if is_official_group and has_existing_role:
-                store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
+        # En el Grupo Oficial de Celestia: cualquier miembro humano que no esté registrado se registra
+        # automáticamente como Cliente ('cliente'), excluyendo los bots.
+        if user_id and not store.is_bot_account(user_id, username or '', first_name, user.get('is_bot', False)):
             if is_official_group:
+                store.ensure_group_member_registered(
+                    user_id,
+                    username=username or '',
+                    first_name=first_name,
+                    is_bot=False,
+                )
+                store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
+                # Si responde al mensaje de otro miembro humano en el grupo oficial, asegurar también su registro como Cliente
+                rep_obj = msg.get('reply_to_message')
+                if rep_obj and rep_obj.get('from'):
+                    rf_u = rep_obj['from']
+                    rf_id = rf_u.get('id')
+                    rf_uname = rf_u.get('username') or ''
+                    rf_fname = rf_u.get('first_name') or ''
+                    if rf_id and not store.is_bot_account(rf_id, rf_uname, rf_fname, rf_u.get('is_bot', False)):
+                        store.ensure_group_member_registered(rf_id, username=rf_uname, first_name=rf_fname, is_bot=False)
                 try:
+                    store.sync_unregistered_group_members(force=False)
                     store.auto_check_and_celebrate_birthdays(chat_id)
                     store.auto_check_and_announce_daily_couple(chat_id)
                     store.auto_check_and_publish_dispatch(chat_id)
                 except Exception:
                     pass
+            else:
+                has_existing_role = (
+                    (str(user_id) == ADMIN_TG_ID)
+                    or UserRole.objects.filter(telegram_id=user_id).exists()
+                    or IdolProfile.objects.filter(telegram_user_id=user_id).exists()
+                )
+                if has_existing_role:
+                    user_prof, _ = UserProfile.objects.get_or_create(telegram_user_id=user_id)
+                    if user_prof.username != handle_real:
+                        user_prof.username = handle_real
+                        user_prof.save(update_fields=['username'])
+                    IdolProfile.objects.filter(telegram_user_id=user_id).update(owner_username=handle_real)
 
         raw_text = (msg.get('text') or msg.get('caption') or '').strip()
         text = raw_text.lower()
@@ -1006,6 +1037,24 @@ def _process_telegram_update(data):
         # ==============================================================
         # COMANDOS DE MODERACIÓN STAFF (Respondiendo a un mensaje)
         # ==============================================================
+        if text.startswith(('/sincronizar', '/censar', '/registrar_todos')):
+            if not _is_staff_id(user_id):
+                return
+            res_s = store.sync_unregistered_group_members(force=True)
+            total_censo = UserRole.objects.exclude(is_banned=True).count()
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"🔄 <b>Sincronización de Miembros — Celestia</b>\n\n"
+                    f"✅ <b>Nuevos registrados como Clientes:</b> {res_s['registered_count']}\n"
+                    f"🤖 <b>Bots excluidos/limpiados:</b> {res_s['bots_removed']}\n"
+                    f"👥 <b>Total miembros en censo:</b> {total_censo}\n\n"
+                    f"<i>Todo miembro humano que ya está en el grupo queda registrado automáticamente como Cliente (puedes cambiarle el rol a Idol en Administración).</i>"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
         if is_group and text.startswith(('/warn', '/mute', '/unmute', '/ban', '/expediente')):
             if not _is_staff_id(user_id):
                 return

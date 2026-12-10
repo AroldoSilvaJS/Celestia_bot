@@ -104,6 +104,24 @@
                        class="w-32 min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-xs text-white">
             </div>
 
+            <!-- Botón 1-Clic: Sincronizar y auto-registrar miembros del grupo como Clientes (excluyendo bots) -->
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                  class="p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-400/30 flex items-center justify-between gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="actividad">
+                <input type="hidden" name="action" value="sync_group_members">
+                <div class="min-w-0">
+                    <p class="text-xs font-bold text-emerald-200">👥 Auto-Registro de Miembros del Grupo</p>
+                    <p class="text-[10.5px] text-slate-400">Registra como Clientes a todos los miembros del grupo (sin bots)</p>
+                </div>
+                <button type="submit"
+                        class="min-h-[36px] px-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs shadow shrink-0 active:scale-95 transition-transform">
+                    🔄 Sincronizar
+                </button>
+            </form>
+
             <!-- Botón 1-Clic: Avisar por privado a todos los inactivos / en riesgo -->
             <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
                   class="p-3 rounded-xl bg-rose-950/30 border border-rose-400/30 flex flex-col gap-2">
