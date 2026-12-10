@@ -483,40 +483,65 @@ def sync_unregistered_group_members(force=False):
     except Exception:
         pass
 
-    # 4. Verificar cada candidato que no tenga rol activo contra getChatMember en el grupo oficial
-    # Priorizar primero los que aún NO tienen UserRole para que queden registrados de inmediato
+    # Incluir también todos los UserRole existentes para verificar que realmente SIGUEN dentro del grupo
+    for existing_uid in list(existing_roles.keys()):
+        if existing_uid and str(existing_uid).isdigit():
+            candidate_ids.add(int(existing_uid))
+
+    ex_members_removed = 0
+
+    def _purge_non_member(u_id):
+        """Elimina del censo activo a alguien que ya salió del grupo oficial (conservando solo baneos explícitos)."""
+        r_cur = existing_roles.get(u_id)
+        had_record = bool(r_cur and not r_cur.is_banned) or UserProfile.objects.filter(telegram_user_id=u_id).exists()
+        if r_cur and not r_cur.is_banned:
+            r_cur.delete()
+            existing_roles.pop(u_id, None)
+        UserProfile.objects.filter(telegram_user_id=u_id).delete()
+        IdolProfile.objects.filter(telegram_user_id=u_id).delete()
+        KingdomSetting.objects.filter(key=f"activity:{u_id}").delete()
+        return had_record
+
+    # 4. Verificar contra getChatMember en el grupo oficial:
+    # Primero verificamos a los que YA están en existing_roles (para depurar de inmediato a quien ya se salió del grupo),
+    # y luego a los demás candidatos.
     sorted_candidates = sorted(
         candidate_ids,
-        key=lambda u: (0 if (u not in existing_roles or existing_roles[u].role in ('none', '')) else 1, u)
+        key=lambda u: (0 if u in existing_roles else 1, u)
     )
     for uid in sorted_candidates:
-        if (_time.monotonic() - start_ts) > 18.0:
+        if (_time.monotonic() - start_ts) > 20.0:
             break
         if uid <= 0 or str(uid) in SERVICE_OR_BOT_IDS:
+            continue
+        if str(uid) == '7474444797':
             continue
         cur_role = existing_roles.get(uid)
         if cur_role and cur_role.is_banned:
             continue
 
-        # Verificar también si es un miembro ya registrado sin @username actualizado o un no registrado
         needs_role = (cur_role is None) or (cur_role.role in ('none', ''))
-        prof_obj = profiles_by_id.get(uid)
-        needs_handle = (not prof_obj) or (not prof_obj.username) or str(prof_obj.username).startswith(('Miembro_', 'Noble_', 'Usuario_'))
-
-        if not needs_role and not (force and needs_handle):
-            continue
-
+        # Si force=False y ya tiene rol, igual lo verificamos si no se ha verificado recientemente
         try:
-            cm_res = tg_api_call('getChatMember', {'chat_id': group_id, 'user_id': uid}, timeout=4)
+            cm_res = tg_api_call('getChatMember', {'chat_id': group_id, 'user_id': uid}, timeout=3)
             if not cm_res.get('ok'):
+                err_txt = str(cm_res.get('error', '')).lower()
+                if cm_res.get('status') == 400 or 'user not found' in err_txt or 'participant_id_invalid' in err_txt or 'invalid user_id' in err_txt:
+                    if _purge_non_member(uid):
+                        ex_members_removed += 1
                 continue
+
             res_obj = cm_res.get('result') or {}
             st = res_obj.get('status', '')
             u_info = res_obj.get('user') or {}
+
+            # ESTRICTO: Solo está en el grupo si su status actual es creator, administrator, member,
+            # o restricted CON is_member=True. Si status es "left" o "kicked" (estuvo antes pero ya se salió), NO está en el grupo.
             is_in_group = (
                 st in ('creator', 'administrator', 'member')
-                or (st == 'restricted' and res_obj.get('is_member', True) is not False)
+                or (st == 'restricted' and bool(res_obj.get('is_member', False)))
             )
+
             if is_bot_account(uid, u_info.get('username', ''), u_info.get('first_name', ''), u_info.get('is_bot', False)):
                 UserRole.objects.filter(telegram_id=uid).delete()
                 UserProfile.objects.filter(telegram_user_id=uid).delete()
@@ -524,6 +549,7 @@ def sync_unregistered_group_members(force=False):
                 existing_roles.pop(uid, None)
                 bots_removed += 1
                 continue
+
             if is_in_group:
                 ur = ensure_group_member_registered(
                     uid,
@@ -535,6 +561,10 @@ def sync_unregistered_group_members(force=False):
                     existing_roles[uid] = ur
                     if needs_role:
                         registered_count += 1
+            else:
+                # Estuvo antes en el grupo (status="left" o "kicked"), pero YA NO ESTÁ en el grupo: eliminarlo del censo
+                if _purge_non_member(uid):
+                    ex_members_removed += 1
         except Exception:
             continue
 
@@ -549,6 +579,7 @@ def sync_unregistered_group_members(force=False):
 
     return {
         'registered_count': registered_count,
+        'ex_members_removed': ex_members_removed,
         'bots_removed': bots_removed,
         'total_censo': total_censo,
         'tg_group_total': tg_group_total,

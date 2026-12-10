@@ -995,10 +995,12 @@ def staff_panel(request):
                 tot_c = res_s.get('total_censo', 0)
                 tg_tot = res_s.get('tg_group_total', 0)
                 new_c = res_s.get('registered_count', 0)
-                grp_info = f" de {tg_tot} cuentas en el grupo (incluyendo bots)" if tg_tot else ""
+                ex_rem = res_s.get('ex_members_removed', 0)
+                bots_rem = res_s.get('bots_removed', 0)
+                grp_info = f" (Telegram reporta {tg_tot} cuentas en el grupo contando bots)" if tg_tot else ""
                 messages.success(
                     request,
-                    f"🔄 Sincronización completada: +{new_c} nuevos en este escaneo · Total registrados en el Censo: {tot_c} miembros{grp_info}. (Quienes no hayan escrito ni abierto la app nunca se registran al instante al enviar 1 mensaje o tocar el botón de Pase de Lista)."
+                    f"🔄 Censo verificado en vivo contra Telegram: +{new_c} nuevos registrados · 🧹 {ex_rem} ex-miembros eliminados (ya no están en el grupo) · 🤖 {bots_rem} bots excluidos · Total real activo: {tot_c} miembros{grp_info}."
                 )
             except Exception as _sync_err:
                 messages.error(request, f"⚠️ Error durante la sincronización: {_sync_err}")

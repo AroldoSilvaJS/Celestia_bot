@@ -814,6 +814,16 @@ def _process_telegram_update(data):
             new_member_obj = cm.get('new_chat_member') or {}
             new_st = new_member_obj.get('status', '')
             nm_user = new_member_obj.get('user') or {}
+            if (new_st in ('left', 'kicked') or (new_st == 'restricted' and not new_member_obj.get('is_member', False))) and nm_user.get('id'):
+                left_uid = nm_user.get('id')
+                if str(left_uid) != ADMIN_TG_ID:
+                    from core.telegram_auth import invalidate_member_cache
+                    invalidate_member_cache(left_uid)
+                    UserRole.objects.filter(telegram_id=left_uid, is_banned=False).delete()
+                    UserProfile.objects.filter(telegram_user_id=left_uid).delete()
+                    IdolProfile.objects.filter(telegram_user_id=left_uid).delete()
+                    KingdomSetting.objects.filter(key=f"activity:{left_uid}").delete()
+                return
             if old_st in ('left', 'kicked') and new_st in ('member', 'restricted') and not nm_user.get('is_bot'):
                 nm_id = nm_user.get('id')
                 nm_fname = nm_user.get('first_name') or 'Miembro'
@@ -949,6 +959,15 @@ def _process_telegram_update(data):
 
         if is_group and msg.get('left_chat_member'):
             if is_official_group:
+                left_u = msg.get('left_chat_member') or {}
+                left_uid = left_u.get('id')
+                if left_uid and str(left_uid) != ADMIN_TG_ID:
+                    from core.telegram_auth import invalidate_member_cache
+                    invalidate_member_cache(left_uid)
+                    UserRole.objects.filter(telegram_id=left_uid, is_banned=False).delete()
+                    UserProfile.objects.filter(telegram_user_id=left_uid).delete()
+                    IdolProfile.objects.filter(telegram_user_id=left_uid).delete()
+                    KingdomSetting.objects.filter(key=f"activity:{left_uid}").delete()
                 store.record_membership_event('leave')
                 if mod_cfg.get('delete_service_msgs') and message_id:
                     delete_telegram_message(chat_id, message_id)
