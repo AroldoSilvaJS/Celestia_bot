@@ -415,53 +415,73 @@ def sync_unregistered_group_members(force=False):
     except Exception:
         pass
 
-    # 3. Recolectar todos los IDs candidatos vistos en cualquier tabla o store de Celestia
+    # 3. Recolectar todos los IDs candidatos vistos en CUALQUIER tabla, sesión de Django o store de Celestia
     import time as _time
+    import re as _re
     start_ts = _time.monotonic()
     candidate_ids = set()
 
     def _add_cand_iter(iterable):
         for val in iterable:
-            if val is not None and str(val).strip().isdigit():
-                candidate_ids.add(int(str(val).strip()))
+            if val is not None:
+                s_val = str(val).strip()
+                if s_val.isdigit() and 5 <= len(s_val) <= 13:
+                    candidate_ids.add(int(s_val))
 
     try:
         _add_cand_iter(UserProfile.objects.values_list('telegram_user_id', flat=True))
         _add_cand_iter(IdolProfile.objects.values_list('telegram_user_id', flat=True))
         _add_cand_iter(AdminAuditLog.objects.exclude(target_tg_id__isnull=True).values_list('target_tg_id', flat=True))
         _add_cand_iter(AdminAuditLog.objects.values_list('admin_tg_id', flat=True))
+        for det_txt in AdminAuditLog.objects.values_list('details', flat=True):
+            if det_txt:
+                _add_cand_iter(_re.findall(r'\b[1-9]\d{6,11}\b', str(det_txt)))
     except Exception:
         pass
 
-    for row in KingdomSetting.objects.filter(key__startswith='activity:'):
-        try:
-            uid_part = row.key.split(':', 1)[1].strip()
-            if uid_part.isdigit():
-                candidate_ids.add(int(uid_part))
-        except Exception:
-            pass
+    # 3b. Escanear todas las sesiones de Django (django_session conserva tg_id de todo quien abrió la Web App alguna vez)
+    try:
+        from django.contrib.sessions.models import Session
+        for sess in Session.objects.all():
+            try:
+                s_data = sess.get_decoded()
+                if isinstance(s_data, dict) and s_data.get('tg_id'):
+                    _add_cand_iter([s_data.get('tg_id')])
+            except Exception:
+                continue
+    except Exception:
+        pass
 
-    for store_key in ('celestia_member_profile_v1', 'celestia_birthdays_v1'):
-        data_dict = _get_json(store_key, {})
-        if isinstance(data_dict, dict):
-            _add_cand_iter(data_dict.keys())
+    # 3c. Escanear todas las tablas secundarias de idols/models.py que guardan IDs de Telegram
+    try:
+        from idols.models import (
+            PostUnlock, CustomRequest, Review, PostComment,
+            UserPhotocard, PhotocardTrade, IdolTribute, RoleSessionRequest, Photocard
+        )
+        _add_cand_iter(PostUnlock.objects.values_list('client_telegram_id', flat=True))
+        _add_cand_iter(CustomRequest.objects.values_list('client_telegram_id', flat=True))
+        _add_cand_iter(Review.objects.values_list('client_telegram_id', flat=True))
+        _add_cand_iter(PostComment.objects.values_list('author_telegram_id', flat=True))
+        _add_cand_iter(UserPhotocard.objects.values_list('telegram_user_id', flat=True))
+        _add_cand_iter(PhotocardTrade.objects.values_list('sender_telegram_id', flat=True))
+        _add_cand_iter(PhotocardTrade.objects.values_list('receiver_telegram_id', flat=True))
+        _add_cand_iter(IdolTribute.objects.values_list('client_telegram_id', flat=True))
+        _add_cand_iter(RoleSessionRequest.objects.values_list('client_telegram_id', flat=True))
+        _add_cand_iter(Photocard.objects.values_list('created_by_tg_id', flat=True))
+    except Exception:
+        pass
 
-    for list_key, id_field in (
-        ('celestia_interviews_v1', 'tg_id'),
-        ('celestia_join_requests_v1', 'tg_id'),
-        ('celestia_tickets_v1', 'tg_id'),
-        ('celestia_confessions_v1', 'author_tg_id'),
-    ):
-        items_raw = _get_json(list_key, [])
-        if isinstance(items_raw, dict):
-            items_iter = items_raw.values()
-        elif isinstance(items_raw, list):
-            items_iter = items_raw
-        else:
-            items_iter = []
-        for it in items_iter:
-            if isinstance(it, dict):
-                _add_cand_iter([it.get(id_field)])
+    # 3d. Escanear absolutamente todas las filas de KingdomSetting (postmusic:<uid>, bday:<uid>, interview:<uid>, joinreq:<uid>, etc.)
+    try:
+        for row in KingdomSetting.objects.all():
+            if ':' in row.key:
+                tail = row.key.split(':', 1)[1].strip()
+                if tail.isdigit():
+                    _add_cand_iter([tail])
+            if row.value:
+                _add_cand_iter(_re.findall(r'\b[1-9]\d{6,11}\b', str(row.value)))
+    except Exception:
+        pass
 
     # 4. Verificar cada candidato que no tenga rol activo contra getChatMember en el grupo oficial
     # Priorizar primero los que aún NO tienen UserRole para que queden registrados de inmediato
@@ -518,9 +538,21 @@ def sync_unregistered_group_members(force=False):
         except Exception:
             continue
 
+    total_censo = UserRole.objects.exclude(is_banned=True).count()
+    tg_group_total = 0
+    try:
+        cnt_res = tg_api_call('getChatMemberCount', {'chat_id': group_id}, timeout=4)
+        if cnt_res.get('ok'):
+            tg_group_total = int(cnt_res.get('result') or 0)
+    except Exception:
+        pass
+
     return {
         'registered_count': registered_count,
         'bots_removed': bots_removed,
+        'total_censo': total_censo,
+        'tg_group_total': tg_group_total,
+        'candidates_checked': len(candidate_ids),
         'cached': False,
     }
 

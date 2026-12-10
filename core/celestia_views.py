@@ -992,12 +992,43 @@ def staff_panel(request):
         elif action == 'sync_group_members':
             try:
                 res_s = store.sync_unregistered_group_members(force=True)
+                tot_c = res_s.get('total_censo', 0)
+                tg_tot = res_s.get('tg_group_total', 0)
+                new_c = res_s.get('registered_count', 0)
+                grp_info = f" de {tg_tot} cuentas en el grupo (incluyendo bots)" if tg_tot else ""
                 messages.success(
                     request,
-                    f"🔄 Sincronización completada: {res_s.get('registered_count', 0)} miembro(s) del grupo quedaron registrados como Clientes ({res_s.get('bots_removed', 0)} bots excluidos)."
+                    f"🔄 Sincronización completada: +{new_c} nuevos en este escaneo · Total registrados en el Censo: {tot_c} miembros{grp_info}. (Quienes no hayan escrito ni abierto la app nunca se registran al instante al enviar 1 mensaje o tocar el botón de Pase de Lista)."
                 )
             except Exception as _sync_err:
                 messages.error(request, f"⚠️ Error durante la sincronización: {_sync_err}")
+            return redirect(base_redirect)
+
+        elif action == 'post_group_checkin':
+            gid = _group_id_or_none()
+            if not gid:
+                messages.error(request, "No hay TELEGRAM_GROUP_ID configurado.")
+                return redirect(base_redirect)
+            res_s = store.sync_unregistered_group_members(force=True)
+            tot_c = res_s.get('total_censo', 0)
+            ok_post = send_telegram_msg(
+                chat_id=gid,
+                text=(
+                    f"📋 <b>CENSO OFICIAL DE CELESTIA — REGISTRO EN 1 TOQUE</b> ✨\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"👥 <b>Miembros registrados actualmente:</b> {tot_c}\n\n"
+                    f"Para quedar registrado/a automáticamente en el sistema de <b>Celestia</b> como <b>Cliente</b> (sin llenar formularios), "
+                    f"<b>toca el botón de abajo una sola vez</b> o escribe cualquier mensaje en el chat:"
+                ),
+                inline_keyboard=[[
+                    {'text': '✨ Registrarme en 1 Toque (Automático)', 'callback_data': 'auto_reg_click'}
+                ]],
+                sync=True,
+            )
+            if ok_post:
+                messages.success(request, "📢 Tarjeta de Registro en 1 Toque publicada en el grupo. Cualquier miembro silencioso que toque el botón quedará registrado al instante como Cliente.")
+            else:
+                messages.error(request, "No se pudo publicar la tarjeta en el grupo.")
             return redirect(base_redirect)
 
         # --- K-0. AVISAR A MIEMBROS INACTIVOS EN 1 CLIC ---

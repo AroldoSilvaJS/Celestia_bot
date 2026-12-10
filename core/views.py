@@ -733,6 +733,17 @@ def _process_telegram_update(data):
             cb_chat_id = cb_msg.get('chat', {}).get('id')
             cb_msg_id = cb_msg.get('message_id')
 
+            if cb_data == 'auto_reg_click':
+                cb_uname = cb_from.get('username') or ''
+                cb_fname = cb_from.get('first_name') or 'Miembro'
+                if store.is_bot_account(cb_uid, cb_uname, cb_fname, cb_from.get('is_bot', False)):
+                    answer_callback_query(cb_id, "Los bots están excluidos del censo.")
+                    return
+                store.ensure_group_member_registered(cb_uid, username=cb_uname, first_name=cb_fname, is_bot=False)
+                store.record_group_activity(cb_uid, username=cb_uname, first_name=cb_fname, is_group_msg=False)
+                answer_callback_query(cb_id, "✅ ¡Listo! Ya quedaste registrado/a automáticamente en Celestia.")
+                return
+
             if cb_data.startswith(('iv_approve:', 'iv_reject:')):
                 if not _is_staff_id(cb_uid):
                     answer_callback_query(cb_id, "Solo el Staff de Celestia puede evaluar entrevistas.")
@@ -777,6 +788,20 @@ def _process_telegram_update(data):
                 return
 
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
+
+        # 1a-bis. EVENTO message_reaction en el Grupo Oficial: auto-registrar como Cliente a quien reaccione a un mensaje
+        mr = data.get('message_reaction')
+        if mr:
+            mr_chat_id = (mr.get('chat') or {}).get('id')
+            if not official_gid_str or str(mr_chat_id) == official_gid_str:
+                mr_user = mr.get('user') or {}
+                mr_uid = mr_user.get('id')
+                mr_uname = mr_user.get('username') or ''
+                mr_fname = mr_user.get('first_name') or 'Miembro'
+                if mr_uid and not store.is_bot_account(mr_uid, mr_uname, mr_fname, mr_user.get('is_bot', False)):
+                    store.ensure_group_member_registered(mr_uid, username=mr_uname, first_name=mr_fname, is_bot=False)
+                    store.record_group_activity(mr_uid, username=mr_uname, first_name=mr_fname, is_group_msg=True)
+            return
 
         # 1b. EVENTO chat_member (solo para el Grupo Oficial de Celestia, nunca para el Grupo de Entrevistas)
         cm = data.get('chat_member')
@@ -1037,20 +1062,27 @@ def _process_telegram_update(data):
         # ==============================================================
         # COMANDOS DE MODERACIÓN STAFF (Respondiendo a un mensaje)
         # ==============================================================
-        if text.startswith(('/sincronizar', '/censar', '/registrar_todos')):
+        if text.startswith(('/sincronizar', '/censar', '/registrar_todos', '/censo')):
             if not _is_staff_id(user_id):
                 return
             res_s = store.sync_unregistered_group_members(force=True)
-            total_censo = UserRole.objects.exclude(is_banned=True).count()
+            total_censo = res_s.get('total_censo', UserRole.objects.exclude(is_banned=True).count())
+            tg_tot = res_s.get('tg_group_total', 0)
             send_telegram_msg(
                 chat_id=chat_id,
                 text=(
-                    f"🔄 <b>Sincronización de Miembros — Celestia</b>\n\n"
-                    f"✅ <b>Nuevos registrados como Clientes:</b> {res_s['registered_count']}\n"
-                    f"🤖 <b>Bots excluidos/limpiados:</b> {res_s['bots_removed']}\n"
-                    f"👥 <b>Total miembros en censo:</b> {total_censo}\n\n"
-                    f"<i>Todo miembro humano que ya está en el grupo queda registrado automáticamente como Cliente (puedes cambiarle el rol a Idol en Administración).</i>"
+                    f"📋 <b>CENSO Y AUTO-REGISTRO OFICIAL — CELESTIA</b> ✨\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"✅ <b>Miembros registrados en el censo:</b> {total_censo}"
+                    + (f" (de {tg_tot} cuentas en el grupo, excluyendo bots)\n" if tg_tot else "\n")
+                    + f"🆕 <b>Detectados en este escaneo:</b> +{res_s.get('registered_count', 0)}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"👇 <b>¿Aún no apareces en la lista?</b>\n"
+                    f"Toca el botón de abajo <b>una sola vez</b> (o escribe cualquier mensaje en el chat) para quedar registrado/a automáticamente como <b>Cliente</b> sin llenar formularios:"
                 ),
+                inline_keyboard=[[
+                    {'text': '✨ Registrarme en 1 Toque (Automático)', 'callback_data': 'auto_reg_click'}
+                ]],
                 message_thread_id=message_thread_id,
             )
             return
