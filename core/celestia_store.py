@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timedelta
 from django.utils import timezone
 from core.models import KingdomSetting, UserProfile, UserRole
+from idols.models import IdolProfile
 
 
 DEFAULT_GUIDE = {
