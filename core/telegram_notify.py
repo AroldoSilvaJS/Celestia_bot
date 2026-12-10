@@ -242,6 +242,7 @@ def setup_bot_webhook_and_commands(base_url):
     commands = [
         {'command': 'start', 'description': 'Abrir Portal Celestia'},
         {'command': 'parejadeldia', 'description': 'Ver la Pareja Oficial del Día'},
+        {'command': 'dispatch', 'description': 'Lanzar exclusiva o rumor de Dispatch Celestia'},
         {'command': 'juegos', 'description': 'Ver todos los juegos y dinámicas random'},
         {'command': 'match', 'description': 'Cita sorpresa con alguien al azar'},
         {'command': 'kmb', 'description': 'Juego Beso, Boda o Bloqueo (3 al azar)'},

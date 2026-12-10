@@ -934,6 +934,7 @@ def _process_telegram_update(data):
                 try:
                     store.auto_check_and_celebrate_birthdays(chat_id)
                     store.auto_check_and_announce_daily_couple(chat_id)
+                    store.auto_check_and_publish_dispatch(chat_id)
                 except Exception:
                     pass
 
@@ -1450,6 +1451,7 @@ def _process_telegram_update(data):
                     "<i>Funcionan en cualquier topic del grupo:</i>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
                     f"💘 <code>/parejadeldia</code> — Ver la Pareja Oficial del Día (se sortea cada día a las {py_html.escape(hr_lbl)})\n"
+                    "📰 <code>/dispatch</code> — Lanzar una exclusiva o rumor estilo Dispatch Korea\n"
                     "🥂 <code>/match</code> — Cita sorpresa con alguien al azar del grupo\n"
                     "💋 <code>/kmb</code> — Beso, Boda o Bloqueo con 3 personas al azar\n"
                     "🍾 <code>/botella</code> — Girar la botella en el chat con reto rápido\n"
@@ -1478,6 +1480,32 @@ def _process_telegram_update(data):
             send_telegram_msg(
                 chat_id=chat_id,
                 text=msg_html,
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/dispatch', '/chisme', '/rumor', '/paparazzi', '!dispatch')):
+            parts_dp = raw_text.split()
+            reply_dp = msg.get('reply_to_message')
+            dp_a = None
+            dp_b = None
+            if len(parts_dp) >= 3:
+                dp_a = parts_dp[1].strip()[:50]
+                dp_b = " ".join(parts_dp[2:]).strip()[:50]
+            elif len(parts_dp) == 2 and parts_dp[1].strip().lower() not in ('random', 'azar'):
+                my_idols_dp = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
+                dp_a = f"{my_idols_dp[0]} ({handle_real})" if my_idols_dp else handle_real
+                dp_b = parts_dp[1].strip()[:50]
+            elif reply_dp and reply_dp.get('from') and not reply_dp['from'].get('is_bot'):
+                rf = reply_dp['from']
+                my_idols_dp = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
+                dp_a = f"{my_idols_dp[0]} ({handle_real})" if my_idols_dp else handle_real
+                dp_b = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Miembro')
+
+            dp_item = store.generate_dispatch_exclusive(name_a=dp_a, name_b=dp_b, save_history=True)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=store.format_dispatch_message(dp_item),
                 message_thread_id=message_thread_id,
             )
             return

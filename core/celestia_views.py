@@ -875,6 +875,36 @@ def staff_panel(request):
                 messages.warning(request, "Pareja del Día sorteada, pero no se pudo enviar al grupo (revisa permisos del bot).")
             return redirect(base_redirect)
 
+        # --- J-0B. DISPATCH CELESTIA ---
+        elif action == 'save_dispatch_config':
+            dp_enabled = request.POST.get('dp_enabled') == '1'
+            dp_hour = request.POST.get('dp_target_hour', '21:00').strip()
+            dp_topic = request.POST.get('dp_topic_id', '').strip()
+            saved_dp = store.save_dispatch_config(enabled=dp_enabled, target_hour=dp_hour, topic_id=dp_topic)
+            messages.success(request, f"📰 Configuración de Dispatch Celestia guardada (exclusiva diaria a las {saved_dp['target_hour']}).")
+            return redirect(base_redirect)
+
+        elif action == 'publish_dispatch_now':
+            if not gid:
+                messages.error(request, "TELEGRAM_GROUP_ID no está configurado.")
+                return redirect(base_redirect)
+            dp_cfg = store.get_dispatch_config()
+            custom_rumor = request.POST.get('custom_rumor', '').strip()
+            name_a = request.POST.get('dp_name_a', '').strip()
+            name_b = request.POST.get('dp_name_b', '').strip()
+            dp_item, sent_ok = store.send_dispatch_to_group(
+                gid,
+                name_a=name_a or None,
+                name_b=name_b or None,
+                custom_text=custom_rumor,
+                topic_id=dp_cfg.get('topic_id'),
+            )
+            if sent_ok:
+                messages.success(request, f"📰 ¡Exclusiva #{dp_item['issue']} de Dispatch Celestia publicada en el grupo!")
+            else:
+                messages.warning(request, "Exclusiva generada, pero no se pudo enviar al grupo (revisa permisos del bot).")
+            return redirect(base_redirect)
+
         # --- J. CUMPLEAÑOS DE CELESTIA ---
         elif action == 'save_bday_config':
             enabled = request.POST.get('bday_enabled') == '1'
@@ -1007,6 +1037,7 @@ def staff_panel(request):
         'todays_birthdays': store.get_todays_birthdays(),
         'daily_couple_cfg': store.get_daily_couple_config(),
         'daily_couple_current': store.get_or_draw_daily_couple(force_new=False),
+        'dispatch_cfg': store.get_dispatch_config(),
     })
 
 

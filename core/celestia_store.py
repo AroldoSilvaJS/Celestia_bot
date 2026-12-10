@@ -966,6 +966,7 @@ def full_reset_from_zero(actor_tg_id):
         'celestia_stats_v1',
         'celestia_confession_seq',
         'celestia_daily_couple_current_v1',
+        'celestia_dispatch_history_v1',
         'broadcast_active',
         'broadcast_message',
         'upcoming_box_active',
@@ -2368,3 +2369,166 @@ def estimate_telegram_account_age(tg_id):
         'risk': risk,
         'badge_text': badge,
     }
+
+
+# ==============================================================================
+# 14. DISPATCH CELESTIA (BOLETÍN DE EXCLUSIVAS, PAPARAZZI Y RUMORES DE ROL)
+# ==============================================================================
+
+DEFAULT_DISPATCH_CONFIG = {
+    'enabled': True,
+    'target_hour': '21:00',
+    'topic_id': '',
+    'last_auto_date': '',
+}
+
+DISPATCH_EXCLUSIVES = [
+    "📸 <b>Captados a las 02:15 AM:</b> Los paparazzis de Dispatch fotografiaron a <b>{a}</b> y <b>{b}</b> saliendo por la puerta trasera del Cuarto Rojo con miradas cómplices y subiendo al mismo vehículo.",
+    "🚨 <b>Visita nocturna en Hannam-dong:</b> <b>{a}</b> fue visto/a entrando en secreto al penthouse de <b>{b}</b> con gorra negra, dos copas y sin guardaespaldas. Las luces se apagaron minutos después.",
+    "🔥 <b>Puerta cerrada en el camerino:</b> Testigos del staff aseguran que <b>{a}</b> y <b>{b}</b> se encerraron en el camerino VIP tras la última dinámica del grupo y nadie pudo abrir durante 40 minutos.",
+    "💋 <b>Cita clandestina en Itaewon:</b> <b>{a}</b> y <b>{b}</b> compartieron una mesa reservada al fondo de un bar oculto. Hubo manos entrelazadas bajo la mesa y susurros a centímetros de distancia.",
+    "⚡ <b>Tensión en los pasillos:</b> Lo que parecía una discusión entre <b>{a}</b> y <b>{b}</b> detrás del escenario terminó con ambos acorralados contra la pared lejos de las cámaras.",
+    "💎 <b>Dedicatoria filtrada:</b> Fuentes cercanas revelaron que el último post <code>#Hot</code> / <code>#Of</code> en Celestia tenía como destinatario directo un mensaje privado entre <b>{a}</b> y <b>{b}</b>.",
+    "🌙 <b>Escapada de medianoche:</b> El auto de <b>{a}</b> fue captado recogiendo a <b>{b}</b> frente a su agencia rumbo a un hotel boutique frente al río Han.",
+    "🍾 <b>Desaparición en la fiesta VIP:</b> Durante la reunión nocturna de Celestia, <b>{a}</b> y <b>{b}</b> desaparecieron hacia la terraza privada y regresaron media hora después evitando cruzar miradas en público.",
+    "🎧 <b>Secreto en el estudio:</b> <b>{a}</b> y <b>{b}</b> reservaron el estudio de grabación toda la madrugada, pero según los técnicos no se grabó ni una sola pista musical.",
+    "✈️ <b>Reserva para dos en Jeju:</b> Dispatch descubrió dos boletos en primera clase bajo seudónimos que coinciden exactamente con las agendas de <b>{a}</b> y <b>{b}</b> para este fin de semana.",
+]
+
+DISPATCH_AGENCY_STATEMENTS = [
+    "Ambas agencias declararon: «Solo se reunieron para practicar un guion a altas horas de la noche», pero nadie en Celestia les cree.",
+    "La agencia emitió un comunicado urgente: «Es parte de su vida privada, pedimos no difundir las fotografías del estacionamiento».",
+    "Representantes oficiales guardaron silencio absoluto tras publicarse las pruebas fotográficas de la madrugada.",
+    "Comunicado exprés: «Solo son buenos amigos dentro de Celestia», aunque testigos confirman que llevan días buscándose.",
+    "Las acciones de ambas agencias se dispararon tras hacerse viral el hashtag del escándalo en todo el grupo.",
+]
+
+
+def get_dispatch_config():
+    cfg = _get_json('celestia_dispatch_cfg_v1', None)
+    if not isinstance(cfg, dict):
+        return dict(DEFAULT_DISPATCH_CONFIG)
+    merged = dict(DEFAULT_DISPATCH_CONFIG)
+    merged.update(cfg)
+    return merged
+
+
+def save_dispatch_config(enabled=True, target_hour='21:00', topic_id=''):
+    cfg = get_dispatch_config()
+    cfg['enabled'] = bool(enabled)
+    raw_hr = (target_hour or '21:00').strip()
+    try:
+        parts = raw_hr.split(':')
+        hh = max(0, min(23, int(parts[0])))
+        mm = max(0, min(59, int(parts[1]))) if len(parts) > 1 else 0
+        cfg['target_hour'] = f"{hh:02d}:{mm:02d}"
+    except Exception:
+        cfg['target_hour'] = '21:00'
+    clean_tid = str(topic_id or '').strip()
+    cfg['topic_id'] = clean_tid if clean_tid.isdigit() else ''
+    _set_json('celestia_dispatch_cfg_v1', cfg)
+    return cfg
+
+
+def generate_dispatch_exclusive(name_a=None, name_b=None, custom_text='', save_history=True):
+    """Genera una exclusiva de rol estilo Dispatch Korea entre 2 miembros del grupo (o con texto personalizado)."""
+    import random as _rnd
+    import html as _html
+
+    picked = _pick_random_members(2)
+    raw_a = (name_a or '').strip() or picked[0]['display']
+    raw_b = (name_b or '').strip() or (picked[1]['display'] if len(picked) > 1 else 'Idol Misteriosa')
+
+    safe_a = _html.escape(raw_a)
+    safe_b = _html.escape(raw_b)
+
+    if custom_text and custom_text.strip():
+        headline_html = f"📸 <b>EXCLUSIVA DE ÚLTIMA HORA:</b> {_html.escape(custom_text.strip()[:600])}"
+    else:
+        tpl = _rnd.choice(DISPATCH_EXCLUSIVES)
+        headline_html = tpl.format(a=safe_a, b=safe_b)
+
+    statement = _rnd.choice(DISPATCH_AGENCY_STATEMENTS)
+    scandal_lvl = _rnd.randint(78, 100)
+    issue_num = _rnd.randint(104, 999)
+
+    item = {
+        'issue': issue_num,
+        'name_a': raw_a,
+        'name_b': raw_b,
+        'headline_html': headline_html,
+        'agency_statement': statement,
+        'scandal_pct': scandal_lvl,
+        'created_at': _now_iso(),
+        'date_pretty': timezone.localtime().strftime('%d/%m/%Y · %H:%M'),
+    }
+
+    if save_history:
+        history = _get_json('celestia_dispatch_history_v1', [])
+        if not isinstance(history, list):
+            history = []
+        history.insert(0, item)
+        _set_json('celestia_dispatch_history_v1', history[:15])
+
+    return item
+
+
+def format_dispatch_message(item):
+    import html as _html
+    return (
+        f"📰 <b>[DISPATCH CELESTIA · EXCLUSIVA #{item.get('issue', 101)}]</b> 🚨\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"{item.get('headline_html', '')}\n\n"
+        f"🎙️ <b>Respuesta de las Agencias:</b>\n"
+        f"<i>«{_html.escape(item.get('agency_statement', ''))}»</i>\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔥 <b>Nivel de Escándalo:</b> <b>{item.get('scandal_pct', 92)}%</b> · <i>#DispatchCelestia</i>"
+    )
+
+
+def send_dispatch_to_group(group_id, name_a=None, name_b=None, custom_text='', topic_id=None):
+    from core.telegram_notify import send_telegram_msg
+    if not group_id:
+        return None, False
+    cfg = get_dispatch_config()
+    item = generate_dispatch_exclusive(name_a=name_a, name_b=name_b, custom_text=custom_text, save_history=True)
+    use_topic = topic_id if topic_id is not None else cfg.get('topic_id', '')
+    tid = int(use_topic) if (use_topic and str(use_topic).isdigit()) else None
+    msg_html = format_dispatch_message(item)
+    ok = send_telegram_msg(
+        chat_id=group_id,
+        text=msg_html,
+        message_thread_id=tid,
+        sync=True,
+    )
+    today_str = timezone.localtime().strftime('%Y-%m-%d')
+    cfg['last_auto_date'] = today_str
+    _set_json('celestia_dispatch_cfg_v1', cfg)
+    return item, bool(ok)
+
+
+def auto_check_and_publish_dispatch(group_id):
+    """Publica pasivamente una exclusiva diaria de Dispatch Celestia cuando se alcanza la hora configurada."""
+    from django.core.cache import cache
+    if not group_id:
+        return
+    now_local = timezone.localtime()
+    today_str = now_local.strftime('%Y-%m-%d')
+    done_key = f"celestia_dispatch_done_{today_str}"
+    if cache.get(done_key):
+        return
+
+    cfg = get_dispatch_config()
+    if not cfg.get('enabled', True):
+        cache.set(done_key, True, timeout=1800)
+        return
+    if cfg.get('last_auto_date') == today_str:
+        cache.set(done_key, True, timeout=43200)
+        return
+
+    target_hour = (cfg.get('target_hour') or '21:00').strip()
+    if now_local.strftime('%H:%M') < target_hour:
+        return
+
+    cache.set(done_key, True, timeout=43200)
+    send_dispatch_to_group(group_id, topic_id=cfg.get('topic_id'))
