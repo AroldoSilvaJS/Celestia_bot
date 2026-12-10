@@ -1394,6 +1394,52 @@ def _process_telegram_update(data):
         # ==============================================================
         # COMANDOS DE DINÁMICAS DE ROL: /reto, /verdad, /ship
         # ==============================================================
+        # ==============================================================
+        # COMANDOS DE ACCIÓN / CONTACTO EN ROL CON CONTADOR (/besar, /morder, /abrazar, /acorralar, /seducir, /susurrar)
+        # ==============================================================
+        rp_cmd_map = {
+            '/besar': 'besar', '/beso': 'besar', '/kiss': 'besar', '!besar': 'besar',
+            '/morder': 'morder', '/mordisco': 'morder', '/bite': 'morder', '!morder': 'morder',
+            '/abrazar': 'abrazar', '/abrazo': 'abrazar', '/hug': 'abrazar', '!abrazar': 'abrazar',
+            '/acorralar': 'acorralar', '/pin': 'acorralar', '!acorralar': 'acorralar',
+            '/seducir': 'seducir', '/provocar': 'seducir', '/coquetear': 'seducir', '!seducir': 'seducir',
+            '/susurrar': 'susurrar', '/susurro': 'susurrar', '!susurrar': 'susurrar',
+        }
+        first_token_cmd = text.split()[0].split('@')[0] if text.split() else ''
+        if first_token_cmd in rp_cmd_map:
+            act_key = rp_cmd_map[first_token_cmd]
+            my_idols_rp = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
+            actor_disp = f"{my_idols_rp[0]} ({handle_real})" if my_idols_rp else handle_real
+
+            target_disp = ''
+            parts_rp = raw_text.split(None, 1)
+            reply_rp = msg.get('reply_to_message')
+            if len(parts_rp) > 1 and parts_rp[1].strip():
+                target_disp = parts_rp[1].strip()[:60]
+            elif reply_rp and reply_rp.get('from') and not reply_rp['from'].get('is_bot'):
+                rf = reply_rp['from']
+                rf_uid = rf.get('id')
+                rf_handle = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Miembro')
+                rf_idols = list(IdolProfile.objects.filter(telegram_user_id=rf_uid).values_list('stage_name', flat=True)) if rf_uid else []
+                target_disp = f"{rf_idols[0]} ({rf_handle})" if rf_idols else rf_handle
+            else:
+                picked_t = store._pick_random_members(1, exclude_tg_id=user_id)[0]
+                target_disp = picked_t['display']
+
+            rp_res = store.execute_rp_interaction(act_key, actor_disp, target_disp)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"{rp_res['title']}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"{rp_res['narrative_html']}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"📊 <i>Contador entre ustedes: <b>{rp_res['action_count']} {rp_res['action_noun']}</b> ({rp_res['total_count']} interacciones en total)</i>"
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
         if text.startswith(('/reto', '!reto')):
             target_label = handle_real
             reply_msg = msg.get('reply_to_message')
@@ -1459,6 +1505,7 @@ def _process_telegram_update(data):
                     "⚔️ <code>/duelo</code> — Duelo random de carisma/tensión entre 2 miembros\n"
                     "🔮 <code>/oraculo ¿pregunta?</code> — Consultar al Oráculo de Celestia\n"
                     "💞 <code>/ship @a @b</code> — Compatibilidad entre 2 personas\n"
+                    "💋 <code>/besar</code> · <code>/morder</code> · <code>/abrazar</code> · <code>/acorralar</code> · <code>/seducir</code> — Acciones de rol con contador (respondiendo a alguien o con @usuario)\n"
                     "🎲 <code>/reto</code> y <code>/verdad</code> — Retos y verdades de rol\n"
                     "💌 <code>/confesar texto</code> — Enviar confesión anónima"
                 ),

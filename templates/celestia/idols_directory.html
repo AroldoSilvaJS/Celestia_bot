@@ -28,7 +28,14 @@
             + Registrar nueva Idol ({{ my_idols|length }}/2)
         </button>
         {% else %}
-        <p class="text-xs text-slate-400 px-1">Ya tienes 2 Idols registradas. Libera una si deseas cambiar de personaje.</p>
+        <p class="text-xs text-slate-400 px-1">Ya tienes 2 Idols registradas. Usa el botón de abajo para cambiar una en 1 paso.</p>
+        {% endif %}
+
+        {% if my_idols %}
+        <button type="button" onclick="toggleChangeIdolForm()"
+                class="w-full min-h-[42px] rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-200 font-bold text-xs active:scale-[0.98] transition-transform">
+            🔄 Cambiar mi Idol actual por otra ({{ my_idols|length }})
+        </button>
         {% endif %}
     </div>
 
@@ -64,6 +71,53 @@
             </button>
         </form>
     </div>
+
+    {% if my_idols %}
+    <!-- Formulario: Cambiar Idol en 1 paso -->
+    <div id="changeIdolDrawer" class="hidden p-4 rounded-2xl bg-[#0e1b2d] border border-sky-400/40 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+            <div>
+                <h2 class="text-sm font-semibold text-white">🔄 Cambiar mi Idol en 1 paso</h2>
+                <p class="text-[11px] text-slate-400">Reemplaza tu Idol actual sin perder tu cupo y avisa al grupo automáticamente.</p>
+            </div>
+            <button type="button" onclick="toggleChangeIdolForm()" class="min-w-[36px] min-h-[36px] text-slate-400 hover:text-white text-sm">✕</button>
+        </div>
+        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" class="flex flex-col gap-3">
+            {% csrf_token %}
+            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+            <input type="hidden" name="action" value="change_idol">
+
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Idol actual a reemplazar *</label>
+                <select name="old_idol_id" id="changeIdolSelect" required
+                        class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-sky-400">
+                    {% for my_i in my_idols %}
+                    <option value="{{ my_i.id }}">{{ my_i.stage_name }}{% if my_i.group %} ({{ my_i.group }}){% else %} (Solista){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Nueva Idol (nombre artístico) *</label>
+                <input type="text" name="new_stage_name" maxlength="60" required placeholder="Ej: Ningning, Chaewon, Jennie..."
+                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-sky-400">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Nuevo Grupo K-Pop (dejar vacío si es solista)</label>
+                <input type="text" name="new_group" maxlength="60" placeholder="Ej: aespa, LE SSERAFIM, BLACKPINK..."
+                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-sky-400">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Nueva foto de referencia (opcional)</label>
+                <input type="file" name="photo" accept="image/*"
+                       class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:text-xs">
+            </div>
+            <button type="submit" class="w-full min-h-[44px] rounded-xl bg-sky-400 text-slate-950 font-bold text-xs shadow">
+                🔄 Confirmar Cambio en 1 Paso
+            </button>
+        </form>
+    </div>
+    {% endif %}
 
     <!-- Directorio agrupado -->
     <div id="idolGroupsContainer" class="flex flex-col gap-3.5">
@@ -128,6 +182,19 @@
 function toggleRegisterForm() {
     const d = document.getElementById('registerIdolDrawer');
     if (d) d.classList.toggle('hidden');
+}
+
+function toggleChangeIdolForm(preselectId) {
+    const d = document.getElementById('changeIdolDrawer');
+    if (!d) return;
+    if (preselectId) {
+        const sel = document.getElementById('changeIdolSelect');
+        if (sel) sel.value = String(preselectId);
+        d.classList.remove('hidden');
+        d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else {
+        d.classList.toggle('hidden');
+    }
 }
 
 function filterIdolDirectory() {

@@ -967,6 +967,7 @@ def full_reset_from_zero(actor_tg_id):
         'celestia_confession_seq',
         'celestia_daily_couple_current_v1',
         'celestia_dispatch_history_v1',
+        'celestia_rp_interactions_v1',
         'broadcast_active',
         'broadcast_message',
         'upcoming_box_active',
@@ -2532,3 +2533,207 @@ def auto_check_and_publish_dispatch(group_id):
 
     cache.set(done_key, True, timeout=43200)
     send_dispatch_to_group(group_id, topic_id=cfg.get('topic_id'))
+
+
+# ==============================================================================
+# 15. ACCIONES DE CONTACTO EN ROL CON CONTADOR POR PAREJA
+# ==============================================================================
+
+RP_INTERACTION_CATALOG = {
+    'besar': {
+        'title': '💋 BESO EN ROL — CELESTIA',
+        'noun_singular': 'beso',
+        'noun_plural': 'besos',
+        'templates': [
+            "<b>{a}</b> acorta la distancia sin previo aviso, toma a <b>{b}</b> del mentón y le roba un beso lento y profundo que deja el ambiente ardiendo.",
+            "En medio de las miradas del grupo, <b>{a}</b> atrae a <b>{b}</b> por la cintura y une sus labios en un beso intenso imposible de ignorar.",
+            "<b>{a}</b> arrincona suavemente a <b>{b}</b> lejos del ruido y le da un beso cargado de tensión acumulada.",
+            "Con una sonrisa peligrosa, <b>{a}</b> se acerca al rostro de <b>{b}</b> y le deja un beso lento en la comisura de los labios antes de besarle de lleno.",
+            "<b>{a}</b> sostiene la mirada de <b>{b}</b> por unos segundos y rompe la tensión con un beso apasionado que detiene el reloj en Celestia.",
+        ],
+    },
+    'morder': {
+        'title': '🔥 MORDISCO EN ROL — CELESTIA',
+        'noun_singular': 'mordisco',
+        'noun_plural': 'mordiscos',
+        'templates': [
+            "<b>{a}</b> se inclina hacia el cuello de <b>{b}</b> y le deja un mordisco lento y provocador que le eriza la piel.",
+            "Entre un beso y un susurro, <b>{a}</b> muerde suavemente el labio inferior de <b>{b}</b> con una mirada desafiante.",
+            "<b>{a}</b> se acerca por detrás a <b>{b}</b>, aparta su cabello y deja una marca sutil con un mordisco en su hombro.",
+            "Sin quitarle los ojos de encima, <b>{a}</b> atrapa el labio de <b>{b}</b> en un mordisco juguetón y peligroso.",
+        ],
+    },
+    'abrazar': {
+        'title': '🫂 ABRAZO EN ROL — CELESTIA',
+        'noun_singular': 'abrazo',
+        'noun_plural': 'abrazos',
+        'templates': [
+            "<b>{a}</b> rodea a <b>{b}</b> con sus brazos en un abrazo cálido y protector, negándose a soltarle.",
+            "<b>{a}</b> abraza a <b>{b}</b> por la espalda, apoyando el mentón en su hombro mientras le susurra al oído.",
+            "Después de todo el caos del día, <b>{a}</b> atrae a <b>{b}</b> contra su pecho en un abrazo largo que lo dice todo sin palabras.",
+            "<b>{a}</b> envuelve a <b>{b}</b> por la cintura y le sostiene cerca, sintiendo el latido acelerado de ambos.",
+        ],
+    },
+    'acorralar': {
+        'title': '⚡ ACORRALAD@ EN ROL — CELESTIA',
+        'noun_singular': 'acorralada',
+        'noun_plural': 'acorraladas',
+        'templates': [
+            "<b>{a}</b> apoya una mano en la pared junto al rostro de <b>{b}</b>, acorralándole sin dejarle escapatoria y respirando a centímetros de sus labios.",
+            "En un rincón oscuro del pasillo, <b>{a}</b> cierra el paso a <b>{b}</b> contra la puerta y le sostiene la mirada con tensión pura.",
+            "<b>{a}</b> da un paso al frente hasta dejar a <b>{b}</b> contra la pared, invadiendo su espacio personal con una sonrisa cómplice.",
+            "Sin decir una sola palabra, <b>{a}</b> bloquea la salida de <b>{b}</b> con ambos brazos y se inclina peligrosamente cerca.",
+        ],
+    },
+    'seducir': {
+        'title': '🍷 SEDUCCIÓN EN ROL — CELESTIA',
+        'noun_singular': 'provocación',
+        'noun_plural': 'provocaciones',
+        'templates': [
+            "<b>{a}</b> recorre con la mirada a <b>{b}</b>, se acerca despacio con una copa en la mano y le dedica una sonrisa que promete peligro esta noche.",
+            "<b>{a}</b> roza sutilmente los dedos de <b>{b}</b> al pasar a su lado y le lanza una mirada capaz de encender el Cuarto Rojo.",
+            "Con voz baja y pausada, <b>{a}</b> le dice a <b>{b}</b> exactamente lo que harían si se quedaran diez minutos a solas.",
+            "<b>{a}</b> juega con la tensión del momento, acercándose al oído de <b>{b}</b> para dejarle una provocación directa que le hace perder la concentración.",
+        ],
+    },
+    'susurrar': {
+        'title': '🌙 SUSURRO AL OÍDO — CELESTIA',
+        'noun_singular': 'susurro',
+        'noun_plural': 'susurros',
+        'templates': [
+            "<b>{a}</b> roza con sus labios la oreja de <b>{b}</b> y le susurra una confesión en voz baja que solo ellos dos pueden escuchar.",
+            "Acercándose por detrás, <b>{a}</b> le susurra al oído a <b>{b}</b> una propuesta indecente para cuando termine la noche en Celestia.",
+            "<b>{a}</b> aprovecha que nadie está mirando para inclinarse hacia <b>{b}</b> y susurrarle un secreto que le deja temblando.",
+        ],
+    },
+}
+
+
+def execute_rp_interaction(action_key, actor_label, target_label):
+    """Genera la narración en rol y actualiza el contador persistente entre esa pareja."""
+    import random as _rnd
+    import html as _html
+
+    spec = RP_INTERACTION_CATALOG.get(action_key) or RP_INTERACTION_CATALOG['besar']
+    a_clean = (actor_label or 'Miembro A').strip()[:60]
+    b_clean = (target_label or 'Miembro B').strip()[:60]
+
+    pair_ids = sorted([a_clean.lower(), b_clean.lower()])
+    pair_key = f"{pair_ids[0]}::{pair_ids[1]}"
+
+    stats_all = _get_json('celestia_rp_interactions_v1', {})
+    if not isinstance(stats_all, dict):
+        stats_all = {}
+    pair_rec = stats_all.get(pair_key)
+    if not isinstance(pair_rec, dict):
+        pair_rec = {'total': 0, 'by_action': {}}
+
+    by_act = pair_rec.get('by_action') if isinstance(pair_rec.get('by_action'), dict) else {}
+    act_count = int(by_act.get(action_key, 0)) + 1
+    by_act[action_key] = act_count
+    total_count = int(pair_rec.get('total', 0)) + 1
+    pair_rec['by_action'] = by_act
+    pair_rec['total'] = total_count
+    stats_all[pair_key] = pair_rec
+    # Limitar tamaño del diccionario a las 300 parejas más recientes
+    if len(stats_all) > 300:
+        first_k = next(iter(stats_all))
+        stats_all.pop(first_k, None)
+    _set_json('celestia_rp_interactions_v1', stats_all)
+
+    tpl = _rnd.choice(spec['templates'])
+    narrative_html = tpl.format(a=_html.escape(a_clean), b=_html.escape(b_clean))
+    noun = spec['noun_singular'] if act_count == 1 else spec['noun_plural']
+
+    return {
+        'title': spec['title'],
+        'narrative_html': narrative_html,
+        'action_count': act_count,
+        'action_noun': noun,
+        'total_count': total_count,
+    }
+
+
+# ==============================================================================
+# 16. DIRECTORIO PÚBLICO DE MIEMBROS («QUIÉN ES QUIÉN EN CELESTIA»)
+# ==============================================================================
+
+def get_public_members_directory():
+    """Devuelve el directorio público de miembros registrados con sus roles, Idols, posts y música."""
+    ADMIN_ID_STR = '7474444797'
+    profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.all()}
+    roles_map = {r.telegram_id: r for r in UserRole.objects.all() if not r.is_banned}
+
+    idols_by_tg = {}
+    for idl in IdolProfile.objects.all().order_by('stage_name'):
+        lbl = f"{idl.stage_name} ({idl.group})" if idl.group else idl.stage_name
+        idols_by_tg.setdefault(idl.telegram_user_id, []).append(lbl)
+
+    activities = {m['tg_id']: m for m in get_all_member_activities()}
+    candidate_ids = set(roles_map.keys()) | set(idols_by_tg.keys())
+
+    directory = []
+    for uid in candidate_ids:
+        r_obj = roles_map.get(uid)
+        if r_obj is None and UserRole.objects.filter(telegram_id=uid, is_banned=True).exists():
+            continue
+        prof = profiles_map.get(uid)
+        act = activities.get(uid, {})
+        handle = (
+            act.get('username')
+            or (prof.username if prof and prof.username else '')
+            or f"Miembro_{str(uid)[-4:]}"
+        )
+        if handle and not handle.startswith('@') and not handle.startswith('Miembro_') and not handle.startswith('Noble_'):
+            if ' ' not in handle:
+                handle = f"@{handle}"
+
+        idol_list = idols_by_tg.get(uid, [])
+        is_u_admin = (str(uid) == ADMIN_ID_STR) or bool(r_obj and r_obj.is_admin)
+        is_u_mod = (not is_u_admin) and bool(r_obj and r_obj.is_moderator)
+        is_u_idol = bool(idol_list) or bool(r_obj and r_obj.role == 'idol')
+        is_u_client = bool(r_obj and r_obj.role in ('cliente', 'client', 'vip')) and not is_u_idol
+
+        role_parts = []
+        if is_u_admin:
+            role_parts.append("👑 Admin")
+        elif is_u_mod:
+            role_parts.append("🛡️ Staff")
+        if is_u_idol:
+            role_parts.append("🎀 Idol")
+        elif is_u_client:
+            role_parts.append("💎 Cliente")
+        role_label = " · ".join(role_parts) if role_parts else "✨ Miembro"
+
+        p_sum = get_member_profile_summary(uid)
+        pt = p_sum.get('posts_total') or {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}
+        total_posts = sum(int(pt.get(k, 0)) for k in ('ig', 'of', 'hot', 'antojo'))
+
+        top_artists = p_sum.get('top_artists') or []
+        top_tracks = p_sum.get('top_tracks') or []
+        manual_groups = p_sum.get('manual_groups') or ''
+        manual_song = p_sum.get('manual_song') or ''
+
+        fav_artist = top_artists[0]['name'] if top_artists else manual_groups
+        fav_track = top_tracks[0]['name'] if top_tracks else manual_song
+
+        directory.append({
+            'tg_id': uid,
+            'handle': handle,
+            'role_label': role_label,
+            'is_admin': is_u_admin,
+            'is_mod': is_u_mod,
+            'is_idol': is_u_idol,
+            'idols': idol_list,
+            'idols_str': ', '.join(idol_list),
+            'status': act.get('status', 'active'),
+            'status_label': act.get('status_label', 'Activo'),
+            'msg_week': int(act.get('msg_week', 0)),
+            'posts_total': pt,
+            'total_posts': total_posts,
+            'fav_artist': fav_artist,
+            'fav_track': fav_track,
+        })
+
+    directory.sort(key=lambda x: (not x['is_admin'], not x['is_mod'], not x['is_idol'], -x['total_posts'], -x['msg_week'], x['handle'].lower()))
+    return directory

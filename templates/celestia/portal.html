@@ -18,7 +18,7 @@
     </div>
 
     <!-- Selector de pestañas -->
-    <div class="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
+    <div class="grid grid-cols-4 sm:grid-cols-7 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
         <button type="button" onclick="switchPortalTab('guia')" id="ptab-btn-guia"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'guia' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             📖 Guía
@@ -26,6 +26,10 @@
         <button type="button" onclick="switchPortalTab('perfil')" id="ptab-btn-perfil"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'perfil' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             🏆 Perfil/Top
+        </button>
+        <button type="button" onclick="switchPortalTab('miembros')" id="ptab-btn-miembros"
+                class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'miembros' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            👥 Miembros ({{ members_directory|length }})
         </button>
         <button type="button" onclick="switchPortalTab('confesiones')" id="ptab-btn-confesiones"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'confesiones' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
@@ -397,6 +401,10 @@
                     <p class="text-[11px] text-slate-400 mt-0.5">Beso/Boda/Bloqueo con 3 personas al azar, girar la botella en el chat o acta de boda relámpago.</p>
                 </div>
                 <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                    <span class="font-mono font-bold text-rose-300">/besar</span> · <span class="font-mono font-bold text-amber-300">/morder</span> · <span class="font-mono font-bold text-pink-300">/acorralar</span> · <span class="font-mono font-bold text-purple-300">/seducir</span> · <span class="font-mono font-bold text-sky-300">/abrazar</span>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Acciones de contacto en rol (respondiendo a un mensaje o con @usuario) con contador acumulado entre ambos.</p>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
                     <span class="font-mono font-bold text-sky-300">/duelo</span> · <span class="font-mono font-bold text-indigo-300">/oraculo</span> · <span class="font-mono font-bold text-amber-300">/ship</span> · <span class="font-mono font-bold text-rose-300">/reto</span> · <span class="font-mono font-bold text-sky-300">/verdad</span>
                     <p class="text-[11px] text-slate-400 mt-0.5">Duelos random entre 2 miembros, preguntas al Oráculo, compatibilidad y retos/verdades de rol.</p>
                 </div>
@@ -686,11 +694,74 @@
         </div>
     </section>
 
+    <!-- PESTAÑA MIEMBROS: DIRECTORIO QUIÉN ES QUIÉN -->
+    <section id="ptab-miembros" class="flex flex-col gap-4 {% if active_tab != 'miembros' %}hidden{% endif %}">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">👥 Quién es Quién en Celestia</h3>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Busca por @usuario, rol, Idol o gustos musicales</p>
+                </div>
+                <span class="text-xs font-mono font-bold text-amber-300 tabular-nums">{{ members_directory|length }}</span>
+            </div>
+
+            <input type="text" id="memberDirSearchInput" oninput="filterMembersDirectory()"
+                   placeholder="Buscar @usuario, Idol, grupo o canción..."
+                   class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+
+            <div class="flex flex-col divide-y divide-white/10 max-h-[520px] overflow-y-auto">
+                {% for m in members_directory %}
+                <div class="member-dir-row py-3 flex flex-col gap-1.5"
+                     data-search="{{ m.handle|lower }} {{ m.role_label|lower }} {{ m.idols_str|lower }} {{ m.fav_artist|lower }} {{ m.fav_track|lower }}">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-xs font-bold text-white truncate">{{ m.handle }}</span>
+                            <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-white/10 text-[10px] font-semibold text-amber-300 shrink-0">
+                                {{ m.role_label }}
+                            </span>
+                        </div>
+                        <span class="text-[10.5px] font-semibold shrink-0 {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
+                            {{ m.status_label }}
+                        </span>
+                    </div>
+
+                    {% if m.idols %}
+                    <p class="text-[11px] text-sky-200">
+                        🎀 <span class="font-semibold">Idol(s):</span> {{ m.idols_str }}
+                    </p>
+                    {% endif %}
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400 font-mono">
+                        <span>📸#Ig:{{ m.posts_total.ig }} · 💎#Of:{{ m.posts_total.of }} · 🔥#Hot:{{ m.posts_total.hot }} · 🍓#Ant:{{ m.posts_total.antojo }}</span>
+                        <span>💬 {{ m.msg_week }} msgs/sem</span>
+                    </div>
+
+                    {% if m.fav_artist or m.fav_track %}
+                    <p class="text-[10.5px] text-slate-300 truncate">
+                        🎧 {% if m.fav_artist %}<span class="text-amber-200">{{ m.fav_artist }}</span>{% endif %}{% if m.fav_artist and m.fav_track %} · {% endif %}{% if m.fav_track %}«{{ m.fav_track }}»{% endif %}
+                    </p>
+                    {% endif %}
+                </div>
+                {% empty %}
+                <p class="text-xs text-slate-400 text-center py-4">Aún no hay miembros registrados en el directorio.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
 </div>
 
 <script>
+function filterMembersDirectory() {
+    const q = (document.getElementById('memberDirSearchInput')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('.member-dir-row').forEach(row => {
+        const hay = row.getAttribute('data-search') || '';
+        row.classList.toggle('hidden', Boolean(q && !hay.includes(q)));
+    });
+}
+
 function switchPortalTab(tab) {
-    ['guia', 'perfil', 'confesiones', 'hiatus', 'cumples', 'tickets'].forEach(t => {
+    ['guia', 'perfil', 'miembros', 'confesiones', 'hiatus', 'cumples', 'tickets'].forEach(t => {
         const panel = document.getElementById('ptab-' + t);
         const btn = document.getElementById('ptab-btn-' + t);
         if (!panel || !btn) return;
