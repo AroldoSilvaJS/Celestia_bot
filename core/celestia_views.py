@@ -128,7 +128,7 @@ def member_portal(request):
         store.ensure_group_member_registered(tg_id, username=raw_u)
 
     tg_username = _resolve_username(request, tg_id)
-    is_admin, is_mod, _ = _get_staff_flags(tg_id)
+    is_admin, is_mod, role_obj = _get_staff_flags(tg_id)
     user_profile, _ = UserProfile.objects.get_or_create(telegram_user_id=tg_id)
     active_tab = request.GET.get('tab', 'guia')
     if active_tab not in ('guia', 'perfil', 'miembros', 'ask', 'confesiones', 'hiatus', 'cumples', 'tickets'):
@@ -344,9 +344,27 @@ def member_portal(request):
     my_idols = list(IdolProfile.objects.filter(telegram_user_id=tg_id).order_by('stage_name'))
     my_birthday = store.get_birthday(tg_id)
     upcoming_birthdays = store.list_upcoming_birthdays()[:20]
-    profile_summary = store.get_member_profile_summary(tg_id)
-    weekly_leaderboard = store.get_weekly_leaderboard(limit=7)
+    try:
+        profile_summary = store.get_member_profile_summary(tg_id)
+    except Exception:
+        profile_summary = {'posts_total': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}, 'posts_week': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}, 'top_artists': [], 'top_songs': [], 'total_plays': 0, 'manual_groups': [], 'manual_groups_csv': '', 'manual_song': ''}
+    try:
+        weekly_leaderboard = store.get_weekly_leaderboard(limit=7)
+    except Exception:
+        weekly_leaderboard = []
     confessions_list = store.list_confessions(limit=25)
+    try:
+        daily_couple = store.get_or_draw_daily_couple(force_new=False)
+    except Exception:
+        daily_couple = None
+    try:
+        members_directory = store.get_public_members_directory()
+    except Exception:
+        members_directory = []
+    try:
+        ask_box = store.get_ask_box_data(tg_id)
+    except Exception:
+        ask_box = {'pending_for_me': [], 'pending_count': 0, 'public_answered': []}
 
     is_idol_role = (len(my_idols) > 0) or bool(role_obj and role_obj.role == 'idol')
     is_client_role = not is_idol_role
@@ -370,10 +388,10 @@ def member_portal(request):
         'profile_summary': profile_summary,
         'weekly_leaderboard': weekly_leaderboard,
         'confessions_list': confessions_list,
-        'daily_couple': store.get_or_draw_daily_couple(force_new=False),
+        'daily_couple': daily_couple,
         'daily_couple_cfg': store.get_daily_couple_config(),
-        'members_directory': store.get_public_members_directory(),
-        'ask_box': store.get_ask_box_data(tg_id),
+        'members_directory': members_directory,
+        'ask_box': ask_box,
         'months_list': [
             (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
             (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),
@@ -398,7 +416,7 @@ def idols_directory(request):
         store.ensure_group_member_registered(tg_id, username=raw_u)
 
     tg_username = _resolve_username(request, tg_id)
-    is_admin, is_mod, _ = _get_staff_flags(tg_id)
+    is_admin, is_mod, role_obj = _get_staff_flags(tg_id)
     redir_idols = f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}"
 
     if request.method == 'POST':
@@ -949,7 +967,7 @@ def idols_directory(request):
 def staff_panel(request):
     tg_id = _resolve_tg_id(request)
     tg_username = _resolve_username(request, tg_id)
-    is_admin, is_mod, _ = _get_staff_flags(tg_id)
+    is_admin, is_mod, role_obj = _get_staff_flags(tg_id)
 
     if not is_mod:
         messages.error(request, "Esta sección está reservada al Staff de Celestia.")

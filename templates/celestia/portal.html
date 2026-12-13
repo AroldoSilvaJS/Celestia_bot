@@ -46,23 +46,23 @@
     </div>
     {% endif %}
 
-    <!-- Selector de pestañas -->
-    <div class="grid grid-cols-4 sm:grid-cols-7 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
+    <!-- Selector de pestañas (cuadrícula limpia 2x4) -->
+    <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
         <button type="button" onclick="switchPortalTab('guia')" id="ptab-btn-guia"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'guia' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             📖 Guía
         </button>
         <button type="button" onclick="switchPortalTab('perfil')" id="ptab-btn-perfil"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'perfil' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            🏆 Perfil/Top
+            🏆 Mi Perfil
         </button>
         <button type="button" onclick="switchPortalTab('miembros')" id="ptab-btn-miembros"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'miembros' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            👥 Miembros ({{ members_directory|length }})
+            👥 Quiénes ({{ members_directory|length }})
         </button>
         <button type="button" onclick="switchPortalTab('ask')" id="ptab-btn-ask"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'ask' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            🔥 Ask{% if ask_box.pending_count %} ({{ ask_box.pending_count }}){% endif %}
+            🔥 Preguntas{% if ask_box.pending_count %} ({{ ask_box.pending_count }}){% endif %}
         </button>
         <button type="button" onclick="switchPortalTab('confesiones')" id="ptab-btn-confesiones"
                 class="min-h-[40px] rounded-xl text-[11px] font-semibold transition-colors {% if active_tab == 'confesiones' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">

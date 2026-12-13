@@ -15,9 +15,17 @@
                 </h2>
             </div>
 
-            {% if user_profile.is_shield_active %}
+            {% if my_activity.status == 'hiatus' or user_profile.is_shield_active %}
             <span class="px-2.5 py-1 rounded-lg bg-sky-950/90 border border-sky-400/50 text-sky-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
-                🌙 En Hiatus ({{ user_profile.days_of_shield_remaining }}d)
+                🌙 En Hiatus{% if my_activity.hiatus_until %} ({{ my_activity.hiatus_until }}){% endif %}
+            </span>
+            {% elif my_activity.status == 'inactive' %}
+            <span class="px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-500/50 text-rose-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                🔴 Inactivo
+            </span>
+            {% elif my_activity.status == 'warning' %}
+            <span class="px-2.5 py-1 rounded-lg bg-amber-950/90 border border-amber-500/50 text-amber-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                🟡 Poco activo
             </span>
             {% else %}
             <span class="px-2.5 py-1 rounded-lg bg-emerald-950/90 border border-emerald-500/50 text-emerald-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
@@ -76,11 +84,28 @@
                         <h4 class="text-sm font-extrabold text-white">Lista de Idols Registradas</h4>
                         <span class="text-[10px] font-mono font-bold text-yellow-300">{{ total_idols }}</span>
                     </div>
-                    <p class="text-[11px] text-stone-400 mt-0.5">Consulta disponibilidad al instante, registra o libera tus idols.</p>
+                    <p class="text-[11px] text-stone-400 mt-0.5">Mira quién está libre, registra tu Idol o cambia de personaje.</p>
                 </div>
             </div>
             <span class="text-yellow-300 text-xs font-bold shrink-0">Ver →</span>
         </button>
+
+        {% if role != 'idol' and my_idols_count == 0 %}
+        <button type="button" onclick="universalNav('/celestia/idols/?debut=1')"
+                class="p-4 rounded-2xl bg-gradient-to-r from-[#23103b] via-[#131c3a] to-[#0d1930] border border-fuchsia-400/45 flex items-center justify-between gap-3 text-left shadow-lg active:scale-[0.98] transition-all">
+            <div class="flex items-center gap-3.5 min-w-0">
+                <div class="w-11 h-11 rounded-2xl bg-fuchsia-500/20 border border-fuchsia-400/45 flex items-center justify-center text-xl shrink-0">
+                    🎤
+                </div>
+                <div class="min-w-0">
+                    <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-fuchsia-300 block">🥂 Cliente ➜ 🎀 Idol</span>
+                    <h4 class="text-sm font-extrabold text-white">Quiero convertirme en Idol</h4>
+                    <p class="text-[11px] text-slate-300 mt-0.5">Elige un personaje libre y cambia tu cuenta a Idol al instante.</p>
+                </div>
+            </div>
+            <span class="text-amber-300 text-xs font-extrabold shrink-0">Debutar →</span>
+        </button>
+        {% endif %}
     </div>
 
     <!-- Sección 3: Centro de Control Staff -->
@@ -109,11 +134,13 @@
         <p class="text-[10px] font-mono uppercase tracking-widest text-stone-400 font-bold mb-2">
             Comandos útiles en el chat de Celestia
         </p>
-        <div class="grid grid-cols-2 gap-1.5 text-[11px] text-stone-300 font-mono">
-            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-yellow-300">/libre</span> &lt;idol&gt;</div>
-            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-yellow-300">/ocupadas</span></div>
-            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-sky-300">/hiatus</span> 7 motivo</div>
-            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="text-sky-300">/perfil</span> • <span class="text-sky-300">/cumples</span></div>
+        <div class="grid grid-cols-2 gap-1.5 text-[11px] text-stone-300">
+            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="font-mono text-yellow-300">/libre</span> · Ver cupo</div>
+            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="font-mono text-yellow-300">/ocupadas</span> · Lista</div>
+            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="font-mono text-fuchsia-300">/seridol</span> · Ser Idol</div>
+            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="font-mono text-sky-300">/hiatus</span> · Ausencia</div>
+            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="font-mono text-sky-300">/perfil</span> · Mis stats</div>
+            <div class="bg-black/35 rounded-lg px-2.5 py-1.5 border border-white/5"><span class="font-mono text-emerald-300">/preguntar</span> · Ask</div>
         </div>
     </section>
 

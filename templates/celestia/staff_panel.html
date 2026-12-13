@@ -21,31 +21,39 @@
     </div>
     {% endif %}
 
-    {% if is_admin %}
-    <button type="button" onclick="universalNav('/admin-panel/')"
-            class="w-full min-h-[44px] px-4 rounded-2xl bg-gradient-to-r from-amber-500/20 to-sky-500/20 border border-amber-400/50 text-xs font-extrabold text-amber-200 flex items-center justify-between active:scale-[0.98] transition-all">
-        <span>👑 Gestionar Roles (Añadir / Editar / Quitar)</span>
-        <span class="text-amber-300">→</span>
-    </button>
-    {% endif %}
+    <!-- Accesos directos de Staff -->
+    <div class="grid grid-cols-1 gap-2">
+        <button type="button" onclick="universalNav('/celestia/idols/')"
+                class="w-full min-h-[44px] px-4 rounded-2xl bg-gradient-to-r from-fuchsia-500/20 to-amber-500/20 border border-fuchsia-400/45 text-xs font-extrabold text-fuchsia-100 flex items-center justify-between active:scale-[0.98] transition-all">
+            <span>🎀 Radar de Actividad de Idols y Avisos</span>
+            <span class="text-amber-300">Abrir →</span>
+        </button>
+        {% if is_admin %}
+        <button type="button" onclick="universalNav('/admin-panel/')"
+                class="w-full min-h-[44px] px-4 rounded-2xl bg-gradient-to-r from-amber-500/20 to-sky-500/20 border border-amber-400/50 text-xs font-extrabold text-amber-200 flex items-center justify-between active:scale-[0.98] transition-all">
+            <span>👑 Gestionar Roles (Añadir / Editar / Quitar)</span>
+            <span class="text-amber-300">→</span>
+        </button>
+        {% endif %}
+    </div>
 
     <!-- Navegación Staff -->
     <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
         <button type="button" onclick="switchStaffTab('actividad')" id="stab-btn-actividad"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold {% if active_tab == 'actividad' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Actividad
+                class="min-h-[42px] rounded-xl text-[10.5px] font-semibold {% if active_tab == 'actividad' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            📊 Actividad
         </button>
         <button type="button" onclick="switchStaffTab('tickets')" id="stab-btn-tickets"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Tickets{% if open_tickets_count > 0 %} ({{ open_tickets_count }}){% endif %}
+                class="min-h-[42px] rounded-xl text-[10.5px] font-semibold {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            📩 Tickets{% if open_tickets_count > 0 %} ({{ open_tickets_count }}){% endif %}
         </button>
         <button type="button" onclick="switchStaffTab('moderacion')" id="stab-btn-moderacion"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold {% if active_tab == 'moderacion' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Mod
+                class="min-h-[42px] rounded-xl text-[10.5px] font-semibold {% if active_tab == 'moderacion' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            🛡️ Moderar
         </button>
         <button type="button" onclick="switchStaffTab('herramientas')" id="stab-btn-herramientas"
-                class="min-h-[42px] rounded-xl text-[11px] font-semibold {% if active_tab == 'herramientas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            Grupo
+                class="min-h-[42px] rounded-xl text-[10.5px] font-semibold {% if active_tab == 'herramientas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            ⚙️ Grupo
         </button>
     </div>
 
