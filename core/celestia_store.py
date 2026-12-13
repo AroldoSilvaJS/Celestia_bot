@@ -3650,3 +3650,162 @@ def get_ask_box_data(tg_id):
         'pending_count': len(pending_for_me),
         'public_answered': public_answered,
     }
+
+
+
+# ==============================================================================
+# 19. CONTROL MENSUAL DE CAMBIOS DE IDOL (MÁXIMO 3 CAMBIOS POR MES CALENDARIO)
+# ==============================================================================
+
+IDOL_MONTHLY_CHANGE_LIMIT = 3
+
+_SPANISH_MONTHS = {
+    1: 'Enero', 2: 'Febrero', 3: 'Marzo', 4: 'Abril',
+    5: 'Mayo', 6: 'Junio', 7: 'Julio', 8: 'Agosto',
+    9: 'Septiembre', 10: 'Octubre', 11: 'Noviembre', 12: 'Diciembre',
+}
+
+
+def _current_month_key():
+    now = timezone.localtime(timezone.now())
+    return now.strftime('%Y-%m')
+
+
+def _next_month_reset_label():
+    now = timezone.localtime(timezone.now())
+    next_m = 1 if now.month == 12 else (now.month + 1)
+    return f"1 de {_SPANISH_MONTHS.get(next_m, 'mes siguiente')}"
+
+
+def get_idol_change_quota(tg_id):
+    """
+    Devuelve el estado mensual de cambios de Idol para un usuario:
+    used (0..3+), limit (3), remaining, pending_release_swaps, month_key, next_reset, history.
+    Se reinicia automáticamente el día 1 de cada mes.
+    """
+    uid_str = str(int(tg_id)) if tg_id else '0'
+    m_key = _current_month_key()
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if not isinstance(all_q, dict):
+        all_q = {}
+
+    rec = all_q.get(uid_str)
+    if not isinstance(rec, dict) or rec.get('month_key') != m_key:
+        rec = {
+            'month_key': m_key,
+            'used': 0,
+            'pending_release_swaps': 0,
+            'history': [],
+        }
+
+    used = int(rec.get('used', 0))
+    pending_swaps = int(rec.get('pending_release_swaps', 0))
+    remaining = max(0, IDOL_MONTHLY_CHANGE_LIMIT - used)
+    now = timezone.localtime(timezone.now())
+
+    return {
+        'month_key': m_key,
+        'month_name': _SPANISH_MONTHS.get(now.month, m_key),
+        'used': used,
+        'limit': IDOL_MONTHLY_CHANGE_LIMIT,
+        'remaining': remaining,
+        'can_change': remaining > 0,
+        'pending_release_swaps': pending_swaps,
+        'next_reset': _next_month_reset_label(),
+        'history': list(rec.get('history') or []),
+    }
+
+
+def record_idol_change_usage(tg_id, old_name, new_name, consume_pending_release=False):
+    """Consume 1 de los 3 cambios mensuales de Idol permitidos y guarda el historial del mes."""
+    uid_str = str(int(tg_id))
+    m_key = _current_month_key()
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if not isinstance(all_q, dict):
+        all_q = {}
+
+    rec = all_q.get(uid_str)
+    if not isinstance(rec, dict) or rec.get('month_key') != m_key:
+        rec = {
+            'month_key': m_key,
+            'used': 0,
+            'pending_release_swaps': 0,
+            'history': [],
+        }
+
+    rec['used'] = int(rec.get('used', 0)) + 1
+    if consume_pending_release and int(rec.get('pending_release_swaps', 0)) > 0:
+        rec['pending_release_swaps'] = int(rec.get('pending_release_swaps', 0)) - 1
+
+    hist = list(rec.get('history') or [])
+    hist.insert(0, {
+        'old': (old_name or 'Cupo liberado')[:60],
+        'new': (new_name or '')[:60],
+        'date': timezone.localtime(timezone.now()).strftime('%d/%m %H:%M'),
+    })
+    rec['history'] = hist[:10]
+    all_q[uid_str] = rec
+    _set_json('celestia_idol_changes_v1', all_q)
+    return get_idol_change_quota(tg_id)
+
+
+def mark_idol_self_release(tg_id, released_name=''):
+    """
+    Marca que el usuario liberó voluntariamente una Idol este mes.
+    Si vuelve a registrar otra Idol este mismo mes, contará como 1 cambio mensual
+    (evitando evadir el límite de 3 cambios/mes liberando y registrando de nuevo).
+    """
+    uid_str = str(int(tg_id))
+    m_key = _current_month_key()
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if not isinstance(all_q, dict):
+        all_q = {}
+
+    rec = all_q.get(uid_str)
+    if not isinstance(rec, dict) or rec.get('month_key') != m_key:
+        rec = {
+            'month_key': m_key,
+            'used': 0,
+            'pending_release_swaps': 0,
+            'history': [],
+        }
+
+    rec['pending_release_swaps'] = min(5, int(rec.get('pending_release_swaps', 0)) + 1)
+    if released_name:
+        rec['last_released_name'] = released_name[:60]
+    all_q[uid_str] = rec
+    _set_json('celestia_idol_changes_v1', all_q)
+    return rec
+
+
+def reset_idol_change_quota(tg_id):
+    """Permite al Admin/Staff reiniciar el contador mensual de cambios de Idol de un miembro."""
+    uid_str = str(int(tg_id))
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if isinstance(all_q, dict) and uid_str in all_q:
+        all_q.pop(uid_str, None)
+        _set_json('celestia_idol_changes_v1', all_q)
+    return True
+
+
+def get_idol_activity_notices():
+    """Devuelve el mapa {str(tg_id): {sent_at, count, note, by}} de avisos de actividad enviados a Idols."""
+    raw = _get_json('celestia_idol_warnings_v1', {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def record_idol_activity_notice(target_tg_id, sent_by='Staff', note='', idol_names=''):
+    """Registra la fecha y cantidad de avisos de inactividad enviados a una Idol para visibilidad del Staff."""
+    uid_str = str(int(target_tg_id))
+    all_n = get_idol_activity_notices()
+    prev = all_n.get(uid_str) if isinstance(all_n.get(uid_str), dict) else {}
+    now_str = timezone.localtime(timezone.now()).strftime('%d/%m %H:%M')
+    all_n[uid_str] = {
+        'sent_at': now_str,
+        'count': int(prev.get('count', 0)) + 1,
+        'by': (sent_by or 'Staff')[:50],
+        'note': (note or '')[:140],
+        'idols': (idol_names or '')[:100],
+    }
+    _set_json('celestia_idol_warnings_v1', all_n)
+    return all_n[uid_str]

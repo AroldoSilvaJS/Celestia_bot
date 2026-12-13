@@ -455,6 +455,30 @@
                 </div>
                 {% endif %}
 
+                {% if inspected_idol_quota %}
+                <div class="p-3 rounded-xl bg-slate-950/80 border border-amber-400/25 flex items-center justify-between gap-2 text-xs">
+                    <div>
+                        <p class="font-bold text-amber-200">🔄 Cambios de Idol ({{ inspected_idol_quota.month_name }})</p>
+                        <p class="text-[11px] text-slate-300 font-mono">
+                            Usados: <strong>{{ inspected_idol_quota.used }}/{{ inspected_idol_quota.limit }}</strong> · Restantes: {{ inspected_idol_quota.remaining }}
+                        </p>
+                    </div>
+                    {% if inspected_idol_quota.used > 0 or inspected_idol_quota.pending_release_swaps > 0 %}
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="moderacion">
+                        <input type="hidden" name="action" value="reset_idol_change_quota">
+                        <input type="hidden" name="target_tg_id" value="{{ inspected_member.tg_id }}">
+                        <button type="submit" class="min-h-[34px] px-2.5 rounded-lg bg-amber-400/20 border border-amber-400/50 text-[11px] font-bold text-amber-200 shrink-0">
+                            Reiniciar 0/3
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endif %}
+
                 {% if inspected_identity %}
                 <div class="p-3 rounded-xl bg-slate-950/80 border border-sky-400/25 flex flex-col gap-1.5 text-xs">
                     <div class="flex items-center justify-between">

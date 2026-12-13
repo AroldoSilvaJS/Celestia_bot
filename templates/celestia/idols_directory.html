@@ -6,163 +6,573 @@
     <!-- Encabezado -->
     <div class="flex items-center justify-between px-1">
         <div>
-            <p class="text-[11px] text-amber-300/80 font-medium">Registro Oficial · Celestia</p>
-            <h1 class="font-serif text-xl font-bold text-white tracking-wide">Lista de Idols</h1>
+            <p class="text-[11px] text-amber-300/80 font-medium tracking-wide">Registro Oficial · Celestia</p>
+            <h1 class="font-serif text-xl font-bold text-white tracking-wide">Gestión & Lista de Idols</h1>
         </div>
-        <div class="text-right">
-            <p class="font-mono text-lg font-bold text-amber-300 tabular-nums leading-none">{{ total_idols }}</p>
-            <p class="text-[11px] text-slate-400">Registradas</p>
+        <div class="px-3 py-1.5 rounded-2xl bg-[#0b1930] border border-amber-400/25 text-right">
+            <p class="font-mono text-lg font-black text-amber-300 tabular-nums leading-none">{{ total_idols }}</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">Ocupadas</p>
         </div>
     </div>
 
-    <!-- Buscador instantáneo y verificador de cupo -->
-    <div class="p-3.5 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2.5">
-        <input type="text" id="idolSearchInput" oninput="filterIdolDirectory()"
-               placeholder="Buscar Idol, grupo K-Pop o @usuario..."
-               class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
-        <div id="availabilityHint" class="hidden text-xs text-emerald-300 px-1"></div>
-
-        {% if can_register_more %}
-        <button type="button" onclick="toggleRegisterForm()"
-                class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs active:scale-[0.98] transition-transform">
-            + Registrar nueva Idol ({{ my_idols|length }}/2)
-        </button>
-        {% else %}
-        <p class="text-xs text-slate-400 px-1">Ya tienes 2 Idols registradas. Usa el botón de abajo para cambiar una en 1 paso.</p>
-        {% endif %}
-
-        {% if my_idols %}
-        <button type="button" onclick="toggleChangeIdolForm()"
-                class="w-full min-h-[42px] rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-200 font-bold text-xs active:scale-[0.98] transition-transform">
-            🔄 Cambiar mi Idol actual por otra ({{ my_idols|length }})
-        </button>
-        {% endif %}
-    </div>
-
-    <!-- Formulario de registro rápido -->
-    <div id="registerIdolDrawer" class="hidden p-4 rounded-2xl bg-[#120e20] border border-amber-400/40 flex flex-col gap-3">
+    <!-- PANEL SUPERIOR: MIS CUPOS DE PERSONAJE Y LÍMITE MENSUAL (3/MES) -->
+    <div class="p-4 rounded-2xl bg-gradient-to-b from-[#102240] to-[#0a162b] border border-amber-400/25 flex flex-col gap-3 shadow-lg">
         <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-white">Registrar Idol en Celestia</h2>
-            <button type="button" onclick="toggleRegisterForm()" class="min-w-[36px] min-h-[36px] text-slate-400 hover:text-white text-sm">✕</button>
+            <div>
+                <h2 class="text-sm font-bold text-white">🎀 Mis Personajes</h2>
+                <p class="text-[11px] text-slate-400">
+                    Tienes <strong class="text-amber-300">{{ my_idol_cards|length }}</strong> de <strong>2</strong> cupos en uso
+                </p>
+            </div>
+            {% if is_mod %}
+            <span class="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-[10px] font-bold text-sky-200">
+                🛡️ Staff sin límite
+            </span>
+            {% else %}
+            <span class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold font-mono {% if change_quota.can_change %}bg-emerald-500/15 border border-emerald-400/40 text-emerald-200{% else %}bg-rose-500/20 border border-rose-400/40 text-rose-200{% endif %}">
+                🔄 {{ change_quota.remaining }}/{{ change_quota.limit }} cambios
+            </span>
+            {% endif %}
         </div>
-        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" class="flex flex-col gap-3">
+
+        <!-- Tarjetas de mis Idols activas -->
+        <div class="flex flex-col gap-2.5">
+            {% for my_i in my_idol_cards %}
+            <div class="p-3 rounded-xl bg-slate-950/90 border border-white/10 flex flex-col gap-2.5">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-2xl bg-slate-900 border border-amber-400/40 overflow-hidden shrink-0 flex items-center justify-center text-sm font-bold text-amber-300 shadow">
+                        {% if my_i.photo_url %}
+                            <img src="{{ my_i.photo_url }}" alt="{{ my_i.stage_name }}" class="w-full h-full object-cover object-top">
+                        {% else %}
+                            {{ my_i.stage_name|slice:":2"|upper }}
+                        {% endif %}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-[10px] font-bold uppercase tracking-wider text-amber-300/80">Cupo #{{ forloop.counter }} · Activo</p>
+                        <p class="text-sm font-bold text-white truncate">{{ my_i.stage_name }}</p>
+                        <p class="text-[11px] text-slate-400 truncate">{{ my_i.group_label }}</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-1.5">
+                    {% if can_change_now %}
+                    <button type="button"
+                            onclick="openChangeDrawer('{{ my_i.id }}', '{{ my_i.stage_name|escapejs }}')"
+                            class="min-h-[36px] px-2 rounded-lg bg-sky-500/20 border border-sky-400/40 text-[11px] font-bold text-sky-200 active:scale-95 transition-transform">
+                        🔄 Cambiar
+                    </button>
+                    {% else %}
+                    <button type="button" disabled
+                            class="min-h-[36px] px-2 rounded-lg bg-slate-900 border border-white/10 text-[10.5px] font-semibold text-slate-500 cursor-not-allowed">
+                        🔒 0/3 mes
+                    </button>
+                    {% endif %}
+
+                    <button type="button"
+                            onclick="openEditDrawer('{{ my_i.id }}', '{{ my_i.stage_name|escapejs }}', '{{ my_i.group|escapejs }}')"
+                            class="min-h-[36px] px-2 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200 active:scale-95 transition-transform">
+                        📷 Foto/Grupo
+                    </button>
+
+                    <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                          onsubmit="return confirm('¿Seguro que deseas liberar a {{ my_i.stage_name|escapejs }}?\n\nNota: si vuelves a registrar otra Idol este mismo mes, contará como 1 de tus 3 cambios mensuales.')">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="action" value="release_idol">
+                        <input type="hidden" name="idol_id" value="{{ my_i.id }}">
+                        <button type="submit"
+                                class="w-full min-h-[36px] px-2 rounded-lg bg-rose-950/60 border border-rose-500/35 text-[11px] font-semibold text-rose-200 active:scale-95 transition-transform">
+                            Liberar
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% endfor %}
+
+            <!-- Cupos vacíos disponibles -->
+            {% for slot_num in empty_slot_numbers %}
+                {% if can_register_more %}
+                <button type="button" onclick="openRegisterDrawer('')"
+                        class="w-full p-3.5 rounded-xl border border-dashed border-amber-400/50 bg-amber-400/5 hover:bg-amber-400/10 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition-all">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300 font-bold text-lg shrink-0">
+                            +
+                        </div>
+                        <div>
+                            <p class="text-xs font-bold text-amber-200">Cupo #{{ slot_num }} disponible</p>
+                            <p class="text-[11px] text-slate-400">Toca aquí para registrar una Idol en 3 pasos</p>
+                        </div>
+                    </div>
+                    <span class="text-xs font-bold text-amber-300 shrink-0">Registrar →</span>
+                </button>
+                {% else %}
+                <div class="p-3 rounded-xl border border-rose-400/30 bg-rose-950/20 text-[11px] text-rose-200">
+                    🔒 Cupo #{{ slot_num }} bloqueado hasta el <strong>{{ change_quota.next_reset }}</strong> porque ya usaste tus 3 cambios de personaje de {{ change_quota.month_name }}.
+                </div>
+                {% endif %}
+            {% endfor %}
+
+            {% if is_admin and my_idol_cards|length >= 2 %}
+            <button type="button" onclick="openRegisterDrawer('')"
+                    class="w-full min-h-[40px] rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-200 font-bold text-xs">
+                + Registrar Idol extra (Modo Admin)
+            </button>
+            {% endif %}
+        </div>
+
+        <!-- Barra de control mensual de 3 cambios -->
+        <div class="pt-2.5 border-t border-white/10 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between text-[11px]">
+                <span class="text-slate-300 font-medium">Cambios de personaje en {{ change_quota.month_name }}</span>
+                <span class="font-mono font-bold {% if change_quota.can_change %}text-amber-300{% else %}text-rose-300{% endif %}">
+                    {{ change_quota.used }} / {{ change_quota.limit }} usados
+                </span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+                <div class="h-1.5 rounded-full {% if change_quota.used >= 1 %}{% if change_quota.used >= 3 %}bg-rose-400{% else %}bg-amber-400{% endif %}{% else %}bg-slate-800{% endif %}"></div>
+                <div class="h-1.5 rounded-full {% if change_quota.used >= 2 %}{% if change_quota.used >= 3 %}bg-rose-400{% else %}bg-amber-400{% endif %}{% else %}bg-slate-800{% endif %}"></div>
+                <div class="h-1.5 rounded-full {% if change_quota.used >= 3 %}bg-rose-400{% else %}bg-slate-800{% endif %}"></div>
+            </div>
+            <p class="text-[10.5px] text-slate-400 leading-snug">
+                {% if not change_quota.can_change and not is_mod %}
+                    ⛔ Límite mensual alcanzado. Se reinicia el <strong class="text-white">{{ change_quota.next_reset }}</strong>. Editar foto o grupo no gasta cambios.
+                {% else %}
+                    Máximo <strong>3 cambios al mes</strong> (se reinicia el {{ change_quota.next_reset }}). Cambiar solo la foto o grupo es ilimitado.
+                {% endif %}
+            </p>
+            {% if change_quota.history %}
+            <details class="text-[10.5px] text-slate-400 pt-0.5">
+                <summary class="cursor-pointer text-sky-300 hover:text-sky-200 font-semibold">Ver mis cambios de este mes ({{ change_quota.history|length }})</summary>
+                <div class="mt-1.5 flex flex-col gap-1 pl-2 border-l border-white/10">
+                    {% for h in change_quota.history %}
+                    <p class="font-mono text-[10px]">{{ h.date }} · {{ h.old }} ➜ <strong class="text-white">{{ h.new }}</strong></p>
+                    {% endfor %}
+                </div>
+            </details>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if is_mod %}
+    <!-- PANEL RÁPIDO PARA STAFF/ADMIN: RADAR DE ACTIVIDAD DE IDOLS Y AVISOS EN 1 CLIC -->
+    <div class="p-4 rounded-2xl bg-gradient-to-b from-[#17122a] to-[#0c1428] border border-rose-400/35 flex flex-col gap-3 shadow-lg">
+        <div class="flex items-center justify-between gap-2">
+            <div>
+                <h2 class="text-sm font-bold text-white">🛡️ Control de Actividad de Idols</h2>
+                <p class="text-[11px] text-slate-400">Filtra por estado, revisa mensajes/posts y envía avisos directos</p>
+            </div>
+            <span class="px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-[10px] font-bold text-rose-200 shrink-0">
+                Staff
+            </span>
+        </div>
+
+        <!-- 4 Indicadores tocables para filtrar por estado al instante -->
+        <div class="grid grid-cols-4 gap-1.5">
+            <button type="button" onclick="selectStatusFilter('active', this)"
+                    class="status-kpi-btn p-2 rounded-xl bg-emerald-950/40 border border-emerald-400/30 text-center active:scale-95 transition-all">
+                <p class="font-mono text-base font-black text-emerald-300 leading-none">{{ idol_status_counts.active }}</p>
+                <p class="text-[10px] font-semibold text-emerald-200/90 mt-1">Activas</p>
+            </button>
+            <button type="button" onclick="selectStatusFilter('warning', this)"
+                    class="status-kpi-btn p-2 rounded-xl bg-amber-950/40 border border-amber-400/30 text-center active:scale-95 transition-all">
+                <p class="font-mono text-base font-black text-amber-300 leading-none">{{ idol_status_counts.warning }}</p>
+                <p class="text-[10px] font-semibold text-amber-200/90 mt-1">Riesgo</p>
+            </button>
+            <button type="button" onclick="selectStatusFilter('inactive', this)"
+                    class="status-kpi-btn p-2 rounded-xl bg-rose-950/50 border border-rose-500/40 text-center active:scale-95 transition-all">
+                <p class="font-mono text-base font-black text-rose-300 leading-none">{{ idol_status_counts.inactive }}</p>
+                <p class="text-[10px] font-semibold text-rose-200/90 mt-1">Inactivas</p>
+            </button>
+            <button type="button" onclick="selectStatusFilter('hiatus', this)"
+                    class="status-kpi-btn p-2 rounded-xl bg-sky-950/40 border border-sky-400/30 text-center active:scale-95 transition-all">
+                <p class="font-mono text-base font-black text-sky-300 leading-none">{{ idol_status_counts.hiatus }}</p>
+                <p class="text-[10px] font-semibold text-sky-200/90 mt-1">Hiatus</p>
+            </button>
+        </div>
+
+        <!-- Selector de vista: Por Grupo vs Radar de Inactividad -->
+        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/90 border border-white/10">
+            <button type="button" id="viewBtnGroups" onclick="switchIdolViewMode('groups')"
+                    class="min-h-[36px] rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 transition-colors">
+                📂 Lista por Grupos
+            </button>
+            <button type="button" id="viewBtnRadar" onclick="switchIdolViewMode('radar')"
+                    class="min-h-[36px] rounded-lg text-[11px] font-semibold text-slate-300 hover:text-white transition-colors">
+                🚨 Más Inactivas Primero
+            </button>
+        </div>
+
+        <!-- Aviso masivo en 1 clic a Idols inactivas/en riesgo -->
+        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+              class="p-2.5 rounded-xl bg-slate-950/80 border border-rose-400/30 flex flex-col gap-2">
+            {% csrf_token %}
+            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+            <input type="hidden" name="action" value="warn_all_inactive_idols">
+            <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] font-bold text-rose-200">📩 Aviso rápido a Idols en riesgo/inactivas</p>
+                <button type="submit"
+                        class="min-h-[34px] px-3 rounded-lg bg-rose-500 text-white font-bold text-[11px] shadow shrink-0 active:scale-95 transition-transform">
+                    Avisar ({{ idol_status_counts.at_risk }})
+                </button>
+            </div>
+            <input type="text" name="warning_note" maxlength="200"
+                   placeholder="Nota opcional (ej: Tienes 24h para participar o liberamos el cupo)..."
+                   class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-[11px] text-white placeholder-slate-500">
+        </form>
+    </div>
+    {% endif %}
+
+    <!-- ASISTENTE 1: REGISTRAR NUEVA IDOL (3 PASOS GUIADOS + VERIFICADOR EN VIVO) -->
+    <div id="registerIdolDrawer" class="hidden p-4 rounded-2xl bg-[#120e20] border border-amber-400/50 flex flex-col gap-3 shadow-lg">
+        <div class="flex items-center justify-between">
+            <div>
+                <h2 class="text-sm font-bold text-amber-200">✨ Registrar Nueva Idol</h2>
+                <p class="text-[11px] text-slate-400">Verificamos en tiempo real que el personaje esté libre</p>
+            </div>
+            <button type="button" onclick="closeAllDrawers()" class="min-w-[36px] min-h-[36px] rounded-lg bg-slate-900 text-slate-300 text-sm">✕</button>
+        </div>
+
+        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" class="flex flex-col gap-3.5">
             {% csrf_token %}
             <input type="hidden" name="tg_id" value="{{ tg_id }}">
             <input type="hidden" name="tg_username" value="{{ tg_username }}">
             <input type="hidden" name="action" value="register_idol">
 
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">Nombre artístico de la Idol *</label>
-                <input type="text" name="stage_name" maxlength="60" required placeholder="Ej: Karina, Wonyoung, Momo..."
-                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-amber-400">
+            <div class="flex flex-col gap-1">
+                <label class="text-xs font-semibold text-white">1. Nombre artístico de la Idol *</label>
+                <input type="text" id="regStageName" name="stage_name" maxlength="60" required autocomplete="off"
+                       oninput="checkNameAvailability('regStageName', 'regAvailBadge', 'regSubmitBtn', null)"
+                       placeholder="Ej: Karina, Wonyoung, Chaewon, Jennie..."
+                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white focus:outline-none focus:border-amber-400">
+                <div id="regAvailBadge" class="hidden text-[11px] font-semibold px-2.5 py-1.5 rounded-lg"></div>
             </div>
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">Grupo K-Pop (dejar vacío si es solista)</label>
-                <input type="text" name="group" maxlength="60" placeholder="Ej: aespa, IVE, TWICE, BLACKPINK..."
-                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-amber-400">
+
+            <div class="flex flex-col gap-1.5">
+                <label class="text-xs font-semibold text-white">2. Grupo K-Pop o Solista</label>
+                <input type="text" id="regGroupInput" name="group" list="kpopGroupsDatalist" maxlength="60" autocomplete="off"
+                       placeholder="Escribe o toca un grupo abajo (vacío = Solista)"
+                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white focus:outline-none focus:border-amber-400">
+                <div class="flex gap-1.5 overflow-x-auto pb-1">
+                    {% for g_sug in group_suggestions|slice:":12" %}
+                    <button type="button" onclick="pickGroupChip('regGroupInput', '{{ g_sug|escapejs }}')"
+                            class="px-2.5 py-1 rounded-lg bg-slate-900 border border-white/15 text-[10.5px] font-medium text-slate-200 hover:border-amber-400/60 shrink-0">
+                        {{ g_sug }}
+                    </button>
+                    {% endfor %}
+                </div>
             </div>
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">Foto de referencia (opcional)</label>
-                <input type="file" name="photo" accept="image/*"
-                       class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:text-xs">
+
+            <div class="flex flex-col gap-1.5">
+                <label class="text-xs font-semibold text-white">3. Foto de referencia <span class="text-slate-400 font-normal">(opcional)</span></label>
+                <div class="flex items-center gap-3">
+                    <div id="regPhotoPreviewBox" class="w-12 h-12 rounded-xl bg-slate-950 border border-white/15 overflow-hidden flex items-center justify-center text-slate-500 text-xs shrink-0">
+                        📷
+                    </div>
+                    <input type="file" name="photo" accept="image/*"
+                           onchange="previewPhotoInput(this, 'regPhotoPreviewBox')"
+                           class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:text-xs">
+                </div>
             </div>
-            <button type="submit" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow">
-                Confirmar Registro
+
+            <button type="submit" id="regSubmitBtn" class="w-full min-h-[44px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow active:scale-[0.98] transition-transform">
+                ✨ Confirmar Registro en Celestia
             </button>
         </form>
     </div>
 
-    {% if my_idols %}
-    <!-- Formulario: Cambiar Idol en 1 paso -->
-    <div id="changeIdolDrawer" class="hidden p-4 rounded-2xl bg-[#0e1b2d] border border-sky-400/40 flex flex-col gap-3">
+    {% if my_idol_cards %}
+    <!-- ASISTENTE 2: CAMBIAR IDOL EN 1 PASO (CON LÍMITE MENSUAL 3/MES) -->
+    <div id="changeIdolDrawer" class="hidden p-4 rounded-2xl bg-[#0e1b2d] border border-sky-400/50 flex flex-col gap-3 shadow-lg">
         <div class="flex items-center justify-between">
             <div>
-                <h2 class="text-sm font-semibold text-white">🔄 Cambiar mi Idol en 1 paso</h2>
-                <p class="text-[11px] text-slate-400">Reemplaza tu Idol actual sin perder tu cupo y avisa al grupo automáticamente.</p>
+                <h2 class="text-sm font-bold text-sky-200">🔄 Cambiar mi Idol en 1 paso</h2>
+                <p class="text-[11px] text-slate-400">
+                    {% if is_mod %}Modo Staff: sin límite mensual.{% else %}Consume 1 cambio (te quedan <strong>{{ change_quota.remaining }}/{{ change_quota.limit }}</strong> este mes).{% endif %}
+                </p>
             </div>
-            <button type="button" onclick="toggleChangeIdolForm()" class="min-w-[36px] min-h-[36px] text-slate-400 hover:text-white text-sm">✕</button>
+            <button type="button" onclick="closeAllDrawers()" class="min-w-[36px] min-h-[36px] rounded-lg bg-slate-900 text-slate-300 text-sm">✕</button>
         </div>
-        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" class="flex flex-col gap-3">
+
+        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" class="flex flex-col gap-3.5">
             {% csrf_token %}
             <input type="hidden" name="tg_id" value="{{ tg_id }}">
             <input type="hidden" name="tg_username" value="{{ tg_username }}">
             <input type="hidden" name="action" value="change_idol">
 
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">Idol actual a reemplazar *</label>
+            <div class="flex flex-col gap-1">
+                <label class="text-xs font-semibold text-white">1. Idol actual que vas a reemplazar *</label>
                 <select name="old_idol_id" id="changeIdolSelect" required
+                        onchange="checkNameAvailability('chgStageName', 'chgAvailBadge', 'chgSubmitBtn', this.value)"
                         class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-sky-400">
-                    {% for my_i in my_idols %}
-                    <option value="{{ my_i.id }}">{{ my_i.stage_name }}{% if my_i.group %} ({{ my_i.group }}){% else %} (Solista){% endif %}</option>
+                    {% for my_i in my_idol_cards %}
+                    <option value="{{ my_i.id }}">{{ my_i.stage_name }} ({{ my_i.group_label }})</option>
                     {% endfor %}
                 </select>
             </div>
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">Nueva Idol (nombre artístico) *</label>
-                <input type="text" name="new_stage_name" maxlength="60" required placeholder="Ej: Ningning, Chaewon, Jennie..."
-                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-sky-400">
+
+            <div class="flex flex-col gap-1">
+                <label class="text-xs font-semibold text-white">2. Nueva Idol (nombre artístico) *</label>
+                <input type="text" id="chgStageName" name="new_stage_name" maxlength="60" required autocomplete="off"
+                       oninput="checkNameAvailability('chgStageName', 'chgAvailBadge', 'chgSubmitBtn', document.getElementById('changeIdolSelect').value)"
+                       placeholder="Ej: Ningning, Winter, Haerin..."
+                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white focus:outline-none focus:border-sky-400">
+                <div id="chgAvailBadge" class="hidden text-[11px] font-semibold px-2.5 py-1.5 rounded-lg"></div>
             </div>
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">Nuevo Grupo K-Pop (dejar vacío si es solista)</label>
-                <input type="text" name="new_group" maxlength="60" placeholder="Ej: aespa, LE SSERAFIM, BLACKPINK..."
-                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-sky-400">
+
+            <div class="flex flex-col gap-1.5">
+                <label class="text-xs font-semibold text-white">3. Nuevo Grupo K-Pop o Solista</label>
+                <input type="text" id="chgGroupInput" name="new_group" list="kpopGroupsDatalist" maxlength="60" autocomplete="off"
+                       placeholder="Escribe o toca un grupo (vacío = Solista)"
+                       class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white focus:outline-none focus:border-sky-400">
+                <div class="flex gap-1.5 overflow-x-auto pb-1">
+                    {% for g_sug in group_suggestions|slice:":12" %}
+                    <button type="button" onclick="pickGroupChip('chgGroupInput', '{{ g_sug|escapejs }}')"
+                            class="px-2.5 py-1 rounded-lg bg-slate-900 border border-white/15 text-[10.5px] font-medium text-slate-200 hover:border-sky-400/60 shrink-0">
+                        {{ g_sug }}
+                    </button>
+                    {% endfor %}
+                </div>
             </div>
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">Nueva foto de referencia (opcional)</label>
-                <input type="file" name="photo" accept="image/*"
-                       class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:text-xs">
+
+            <div class="flex flex-col gap-1.5">
+                <label class="text-xs font-semibold text-white">4. Nueva foto <span class="text-slate-400 font-normal">(opcional)</span></label>
+                <div class="flex items-center gap-3">
+                    <div id="chgPhotoPreviewBox" class="w-12 h-12 rounded-xl bg-slate-950 border border-white/15 overflow-hidden flex items-center justify-center text-slate-500 text-xs shrink-0">
+                        📷
+                    </div>
+                    <input type="file" name="photo" accept="image/*"
+                           onchange="previewPhotoInput(this, 'chgPhotoPreviewBox')"
+                           class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:text-xs">
+                </div>
             </div>
-            <button type="submit" class="w-full min-h-[44px] rounded-xl bg-sky-400 text-slate-950 font-bold text-xs shadow">
-                🔄 Confirmar Cambio en 1 Paso
+
+            <button type="submit" id="chgSubmitBtn" class="w-full min-h-[44px] rounded-xl bg-sky-400 text-slate-950 font-bold text-xs shadow active:scale-[0.98] transition-transform">
+                🔄 Confirmar Cambio Oficial
+            </button>
+        </form>
+    </div>
+
+    <!-- ASISTENTE 3: EDITAR FOTO O GRUPO (0 CAMBIOS CONSUMIDOS) -->
+    <div id="editIdolDrawer" class="hidden p-4 rounded-2xl bg-[#0e1928] border border-emerald-400/40 flex flex-col gap-3 shadow-lg">
+        <div class="flex items-center justify-between">
+            <div>
+                <h2 class="text-sm font-bold text-emerald-200">📷 Actualizar Foto o Grupo</h2>
+                <p id="editIdolSubtitle" class="text-[11px] text-slate-400">Edita tu ficha sin gastar ninguno de tus 3 cambios mensuales.</p>
+            </div>
+            <button type="button" onclick="closeAllDrawers()" class="min-w-[36px] min-h-[36px] rounded-lg bg-slate-900 text-slate-300 text-sm">✕</button>
+        </div>
+
+        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" class="flex flex-col gap-3">
+            {% csrf_token %}
+            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+            <input type="hidden" name="action" value="edit_idol_details">
+            <input type="hidden" name="idol_id" id="editIdolIdInput" value="">
+
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Grupo K-Pop (dejar vacío si es Solista)</label>
+                <input type="text" id="editGroupInput" name="group" list="kpopGroupsDatalist" maxlength="60"
+                       class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-emerald-400">
+            </div>
+
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Nueva foto de referencia</label>
+                <div class="flex items-center gap-3">
+                    <div id="editPhotoPreviewBox" class="w-12 h-12 rounded-xl bg-slate-950 border border-white/15 overflow-hidden flex items-center justify-center text-slate-500 text-xs shrink-0">
+                        📷
+                    </div>
+                    <input type="file" name="photo" accept="image/*"
+                           onchange="previewPhotoInput(this, 'editPhotoPreviewBox')"
+                           class="w-full text-xs text-slate-300 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:text-xs">
+                </div>
+            </div>
+
+            <button type="submit" class="w-full min-h-[42px] rounded-xl bg-emerald-400 text-slate-950 font-bold text-xs shadow">
+                Guardar Foto / Grupo (Gratis)
             </button>
         </form>
     </div>
     {% endif %}
 
-    <!-- Directorio agrupado -->
-    <div id="idolGroupsContainer" class="flex flex-col gap-3.5">
+    <datalist id="kpopGroupsDatalist">
+        {% for g_sug in group_suggestions %}
+        <option value="{{ g_sug }}"></option>
+        {% endfor %}
+    </datalist>
+
+    <!-- BUSCADOR INTELIGENTE + FILTROS RÁPIDOS POR GRUPO -->
+    <div class="p-3.5 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2.5">
+        <div class="flex items-center gap-2">
+            <input type="text" id="idolSearchInput" oninput="filterIdolDirectory()"
+                   placeholder="🔍 Buscar Idol, grupo K-Pop o @usuario..."
+                   class="flex-1 min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+            <button type="button" id="clearFiltersBtn" onclick="resetAllFilters()"
+                    class="hidden min-h-[44px] px-3 rounded-xl bg-slate-900 border border-white/15 text-[11px] font-semibold text-amber-300 shrink-0">
+                Ver todas
+            </button>
+        </div>
+
+        <!-- Banner interactivo cuando el personaje buscado está LIBRE -->
+        <div id="availabilityHint" class="hidden p-3 rounded-xl bg-emerald-950/50 border border-emerald-400/40 flex items-center justify-between gap-2">
+            <p id="availabilityHintText" class="text-xs text-emerald-200 font-medium"></p>
+            {% if can_register_more %}
+            <button type="button" onclick="quickClaimSearchedIdol('register')"
+                    class="px-3 py-1.5 rounded-lg bg-emerald-400 text-slate-950 font-bold text-[11px] shrink-0">
+                + Registrar
+            </button>
+            {% elif my_idol_cards and can_change_now %}
+            <button type="button" onclick="quickClaimSearchedIdol('change')"
+                    class="px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 font-bold text-[11px] shrink-0">
+                🔄 Cambiar por esta
+            </button>
+            {% endif %}
+        </div>
+
+        <!-- Chips de filtro por grupo -->
+        {% if grouped_list %}
+        <div class="flex gap-1.5 overflow-x-auto pb-1">
+            <button type="button" id="chipGroupAll" onclick="selectGroupFilter('all', this)"
+                    class="group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 bg-amber-400 text-slate-950">
+                Todas ({{ total_idols }})
+            </button>
+            {% if my_idol_cards %}
+            <button type="button" onclick="selectGroupFilter('__mine__', this)"
+                    class="group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 bg-slate-900 border border-white/10 text-slate-300">
+                ⭐ Mis Idols ({{ my_idol_cards|length }})
+            </button>
+            {% endif %}
+            {% for grp in grouped_list %}
+            <button type="button" onclick="selectGroupFilter('{{ grp.name|lower|escapejs }}', this)"
+                    class="group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 bg-slate-900 border border-white/10 text-slate-300">
+                {{ grp.name }} ({{ grp.items|length }})
+            </button>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- VISTA 1: DIRECTORIO VISUAL AGRUPADO POR GRUPO K-POP -->
+    <div id="idolGroupsContainer" class="flex flex-col gap-4">
         {% for grp in grouped_list %}
-        <div class="idol-group-block p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2" data-group="{{ grp.name|lower }}">
-            <div class="flex items-center justify-between pb-2 border-b border-white/10">
-                <h2 class="text-xs font-bold text-amber-200 tracking-wide">{{ grp.name }}</h2>
-                <span class="text-[11px] font-mono text-slate-400 tabular-nums">{{ grp.items|length }}</span>
+        <div class="idol-group-block rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden shadow-md" data-group="{{ grp.name|lower }}">
+            <!-- Encabezado estilizado del grupo -->
+            <div class="px-4 py-2.5 bg-gradient-to-r from-amber-400/15 via-[#112445] to-[#0b1930] border-b border-white/10 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-1.5 h-4 rounded-full bg-amber-400 shrink-0"></span>
+                    <h2 class="text-xs font-extrabold text-amber-200 tracking-wider uppercase truncate">{{ grp.name }}</h2>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    {% if is_mod and grp.at_risk_count > 0 %}
+                    <span class="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-[10px] font-bold text-rose-200">
+                        ⚠️ {{ grp.at_risk_count }}
+                    </span>
+                    {% endif %}
+                    <span class="px-2 py-0.5 rounded-md bg-slate-950/70 border border-white/10 text-[10.5px] font-mono font-bold text-slate-300 tabular-nums">
+                        {{ grp.items|length }}
+                    </span>
+                </div>
             </div>
 
-            <div class="flex flex-col divide-y divide-white/5">
+            <!-- Tarjetas individuales de Idols -->
+            <div class="p-3 flex flex-col gap-2.5">
                 {% for item in grp.items %}
-                <div class="idol-row py-2.5 flex items-center justify-between gap-3"
+                <div class="idol-row p-3 rounded-xl bg-slate-950/75 border {% if item.activity_status == 'inactive' %}border-rose-500/35{% elif item.activity_status == 'warning' %}border-amber-400/35{% elif item.is_mine %}border-amber-400/50{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
+                     data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
+                     data-status="{{ item.activity_status }}"
                      data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }}">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-10 h-10 rounded-xl bg-slate-900 border border-white/10 overflow-hidden shrink-0 flex items-center justify-center text-xs font-bold text-amber-300">
-                            {% if item.photo_url %}
-                                <img src="{{ item.photo_url }}" alt="{{ item.stage_name }}" class="w-full h-full object-cover object-top">
-                            {% else %}
-                                {{ item.stage_name|slice:":2"|upper }}
-                            {% endif %}
+
+                    <div class="flex items-center gap-3">
+                        <!-- Avatar con aro de estado en vivo -->
+                        <div class="relative shrink-0">
+                            <div class="w-14 h-14 rounded-2xl bg-slate-900 overflow-hidden flex items-center justify-center text-sm font-black text-amber-300 ring-2 {% if item.activity_status == 'inactive' %}ring-rose-500/80{% elif item.activity_status == 'warning' %}ring-amber-400/80{% elif item.activity_status == 'hiatus' %}ring-sky-400/80{% else %}ring-emerald-400/75{% endif %}">
+                                {% if item.photo_url %}
+                                    <img src="{{ item.photo_url }}" alt="{{ item.stage_name }}" class="w-full h-full object-cover object-top">
+                                {% else %}
+                                    {{ item.stage_name|slice:":2"|upper }}
+                                {% endif %}
+                            </div>
+                            <span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-slate-950 {% if item.activity_status == 'inactive' %}bg-rose-500{% elif item.activity_status == 'warning' %}bg-amber-400{% elif item.activity_status == 'hiatus' %}bg-sky-400{% else %}bg-emerald-400{% endif %}"></span>
                         </div>
-                        <div class="min-w-0">
-                            <p class="text-sm font-semibold text-white truncate">{{ item.stage_name }}</p>
-                            <p class="text-[11px] text-slate-400 truncate">
-                                {{ item.owner }} ·
-                                <span class="{% if item.activity_status == 'inactive' %}text-rose-300{% elif item.activity_status == 'warning' %}text-amber-300{% elif item.activity_status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
+
+                        <!-- Info principal -->
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="text-[15px] font-bold text-white truncate leading-tight">
+                                    {{ item.stage_name }}
+                                    {% if item.is_mine %}<span class="text-[10px] font-bold text-amber-300 ml-1">★ Tuya</span>{% endif %}
+                                </p>
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 {% if item.activity_status == 'inactive' %}bg-rose-500/20 text-rose-200 border border-rose-500/35{% elif item.activity_status == 'warning' %}bg-amber-400/15 text-amber-200 border border-amber-400/35{% elif item.activity_status == 'hiatus' %}bg-sky-500/20 text-sky-200 border border-sky-400/35{% else %}bg-emerald-500/15 text-emerald-200 border border-emerald-400/35{% endif %}">
                                     {{ item.activity_label }}
                                 </span>
-                            </p>
+                            </div>
+
+                            <p class="text-[11.5px] text-slate-300 font-medium truncate mt-0.5">{{ item.owner }}</p>
+
+                            <!-- Mini métricas en vivo -->
+                            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-400 font-mono mt-1">
+                                <span>💬 {{ item.msg_week }} msgs/sem</span>
+                                <span>📸 {{ item.posts_week }} posts/sem</span>
+                                <span>⏱️ {{ item.days_inactive_label }}</span>
+                            </div>
                         </div>
                     </div>
 
-                    {% if item.can_release %}
-                    <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="shrink-0">
-                        {% csrf_token %}
-                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
-                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                        <input type="hidden" name="action" value="release_idol">
-                        <input type="hidden" name="idol_id" value="{{ item.id }}">
-                        <button type="submit"
-                                class="min-h-[36px] px-2.5 rounded-lg bg-rose-950/60 border border-rose-500/30 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/70">
-                            Liberar
+                    {% if is_mod and item.last_notice %}
+                    <div class="px-2.5 py-1 rounded-lg bg-amber-400/10 border border-amber-400/25 text-[10.5px] text-amber-200 flex items-center justify-between">
+                        <span>📩 Último aviso: <strong>{{ item.last_notice.sent_at }}</strong></span>
+                        <span class="font-mono text-[10px] text-amber-300/90">({{ item.last_notice.count }} aviso{% if item.last_notice.count != 1 %}s{% endif %})</span>
+                    </div>
+                    {% endif %}
+
+                    <!-- Barra de acciones rápidas (Staff ve Avisar + Ficha + Liberar; Dueña ve Liberar) -->
+                    {% if is_mod %}
+                    <div class="grid grid-cols-3 gap-1.5 pt-1 border-t border-white/5">
+                        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="action" value="warn_idol_activity">
+                            <input type="hidden" name="target_tg_id" value="{{ item.telegram_user_id }}">
+                            <input type="hidden" name="idol_name" value="{{ item.stage_name }}">
+                            <button type="submit"
+                                    class="w-full min-h-[34px] px-2 rounded-lg bg-amber-400/15 border border-amber-400/40 text-[11px] font-bold text-amber-200 active:scale-95 transition-transform">
+                                🔔 Avisar
+                            </button>
+                        </form>
+                        <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ item.telegram_user_id }}')"
+                                class="min-h-[34px] px-2 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200 active:scale-95 transition-transform">
+                            📋 Ficha
                         </button>
-                    </form>
+                        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                              onsubmit="return confirm('¿Liberar el cupo de {{ item.stage_name|escapejs }}?')">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="action" value="release_idol">
+                            <input type="hidden" name="idol_id" value="{{ item.id }}">
+                            <button type="submit"
+                                    class="w-full min-h-[34px] px-2 rounded-lg bg-rose-950/60 border border-rose-500/35 text-[11px] font-semibold text-rose-200 active:scale-95 transition-transform">
+                                Liberar
+                            </button>
+                        </form>
+                    </div>
+                    {% elif item.can_release %}
+                    <div class="flex justify-end pt-1 border-t border-white/5">
+                        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                              onsubmit="return confirm('¿Liberar el cupo de {{ item.stage_name|escapejs }}?')">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="action" value="release_idol">
+                            <input type="hidden" name="idol_id" value="{{ item.id }}">
+                            <button type="submit"
+                                    class="min-h-[32px] px-3 rounded-lg bg-rose-950/60 border border-rose-500/30 text-[11px] font-semibold text-rose-200">
+                                Liberar
+                            </button>
+                        </form>
+                    </div>
                     {% endif %}
                 </div>
                 {% endfor %}
@@ -171,43 +581,290 @@
         {% empty %}
         <div class="p-8 rounded-2xl bg-[#0b1930] border border-white/10 text-center flex flex-col gap-2">
             <p class="text-sm font-semibold text-white">Aún no hay Idols registradas en Celestia</p>
-            <p class="text-xs text-slate-400">Usa el botón superior para registrar el primer personaje del grupo.</p>
+            <p class="text-xs text-slate-400">Toca el cupo disponible arriba para registrar el primer personaje del grupo.</p>
         </div>
         {% endfor %}
     </div>
 
+    {% if is_mod %}
+    <!-- VISTA 2 (EXCLUSIVA STAFF): RADAR DE INACTIVIDAD ORDENADO DE MÁS INACTIVA A MÁS ACTIVA -->
+    <div id="idolRadarContainer" class="hidden flex flex-col gap-2.5">
+        <div class="px-1 flex items-center justify-between text-[11px] text-slate-400">
+            <span>Ordenadas por prioridad: <strong class="text-rose-300">Inactivas → Riesgo → Hiatus → Activas</strong></span>
+            <span class="font-mono">{{ idols_by_inactivity|length }}</span>
+        </div>
+
+        {% for item in idols_by_inactivity %}
+        <div class="radar-row p-3.5 rounded-2xl bg-[#0b1930] border {% if item.activity_status == 'inactive' %}border-rose-500/45{% elif item.activity_status == 'warning' %}border-amber-400/45{% elif item.activity_status == 'hiatus' %}border-sky-400/35{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
+             data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
+             data-group="{{ item.group_upper|lower }}"
+             data-status="{{ item.activity_status }}"
+             data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }}">
+
+            <div class="flex items-center gap-3">
+                <div class="relative shrink-0">
+                    <div class="w-12 h-12 rounded-2xl bg-slate-900 overflow-hidden flex items-center justify-center text-xs font-black text-amber-300 ring-2 {% if item.activity_status == 'inactive' %}ring-rose-500/80{% elif item.activity_status == 'warning' %}ring-amber-400/80{% elif item.activity_status == 'hiatus' %}ring-sky-400/80{% else %}ring-emerald-400/75{% endif %}">
+                        {% if item.photo_url %}
+                            <img src="{{ item.photo_url }}" alt="{{ item.stage_name }}" class="w-full h-full object-cover object-top">
+                        {% else %}
+                            {{ item.stage_name|slice:":2"|upper }}
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-sm font-bold text-white truncate">{{ item.stage_name }} <span class="text-[11px] font-normal text-amber-200/90">· {{ item.group }}</span></p>
+                        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 {% if item.activity_status == 'inactive' %}bg-rose-500/20 text-rose-200{% elif item.activity_status == 'warning' %}bg-amber-400/15 text-amber-200{% elif item.activity_status == 'hiatus' %}bg-sky-500/20 text-sky-200{% else %}bg-emerald-500/15 text-emerald-200{% endif %}">
+                            {{ item.activity_label }}
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-300 truncate">{{ item.owner }}</p>
+                    <p class="text-[10.5px] text-slate-400 font-mono mt-0.5">
+                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem ({{ item.msg_total }} tot) · 📸 {{ item.posts_week }} sem ({{ item.posts_total }} tot)
+                    </p>
+                </div>
+            </div>
+
+            {% if item.last_notice %}
+            <p class="text-[10.5px] text-amber-200 bg-amber-400/10 border border-amber-400/25 rounded-lg px-2.5 py-1">
+                📩 Ya avisada el <strong>{{ item.last_notice.sent_at }}</strong> ({{ item.last_notice.count }}x por {{ item.last_notice.by }})
+            </p>
+            {% endif %}
+
+            <div class="grid grid-cols-3 gap-1.5">
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="warn_idol_activity">
+                    <input type="hidden" name="target_tg_id" value="{{ item.telegram_user_id }}">
+                    <input type="hidden" name="idol_name" value="{{ item.stage_name }}">
+                    <button type="submit"
+                            class="w-full min-h-[34px] px-2 rounded-lg bg-amber-400/20 border border-amber-400/50 text-[11px] font-bold text-amber-200">
+                        🔔 Dar Aviso
+                    </button>
+                </form>
+                <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ item.telegram_user_id }}')"
+                        class="min-h-[34px] px-2 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200">
+                    📋 Ficha
+                </button>
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                      onsubmit="return confirm('¿Liberar el cupo de {{ item.stage_name|escapejs }}?')">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="release_idol">
+                    <input type="hidden" name="idol_id" value="{{ item.id }}">
+                    <button type="submit"
+                            class="w-full min-h-[34px] px-2 rounded-lg bg-rose-950/60 border border-rose-500/35 text-[11px] font-semibold text-rose-200">
+                        Liberar
+                    </button>
+                </form>
+            </div>
+        </div>
+        {% empty %}
+        <p class="text-xs text-slate-400 text-center py-6">Sin Idols registradas todavía.</p>
+        {% endfor %}
+    </div>
+    {% endif %}
+
 </div>
 
 <script>
-function toggleRegisterForm() {
-    const d = document.getElementById('registerIdolDrawer');
-    if (d) d.classList.toggle('hidden');
+const OCCUPIED_IDOLS = {{ occupied_idols_json|safe }};
+let activeGroupFilter = 'all';
+let activeStatusFilter = 'all';
+let currentViewMode = 'groups';
+
+function closeAllDrawers() {
+    ['registerIdolDrawer', 'changeIdolDrawer', 'editIdolDrawer'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+    });
 }
 
-function toggleChangeIdolForm(preselectId) {
+function openRegisterDrawer(prefillName) {
+    closeAllDrawers();
+    const d = document.getElementById('registerIdolDrawer');
+    if (!d) return;
+    d.classList.remove('hidden');
+    const inp = document.getElementById('regStageName');
+    if (inp && prefillName) {
+        inp.value = prefillName;
+        checkNameAvailability('regStageName', 'regAvailBadge', 'regSubmitBtn', null);
+    }
+    d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (inp) setTimeout(() => inp.focus(), 180);
+}
+
+function openChangeDrawer(idolId, currentName, prefillNewName) {
+    closeAllDrawers();
     const d = document.getElementById('changeIdolDrawer');
     if (!d) return;
-    if (preselectId) {
-        const sel = document.getElementById('changeIdolSelect');
-        if (sel) sel.value = String(preselectId);
-        d.classList.remove('hidden');
-        d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const sel = document.getElementById('changeIdolSelect');
+    if (sel && idolId) sel.value = String(idolId);
+    const inp = document.getElementById('chgStageName');
+    if (inp && prefillNewName) {
+        inp.value = prefillNewName;
+        checkNameAvailability('chgStageName', 'chgAvailBadge', 'chgSubmitBtn', sel ? sel.value : null);
+    }
+    d.classList.remove('hidden');
+    d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (inp) setTimeout(() => inp.focus(), 180);
+}
+
+function openEditDrawer(idolId, stageName, currentGroup) {
+    closeAllDrawers();
+    const d = document.getElementById('editIdolDrawer');
+    if (!d) return;
+    const idInp = document.getElementById('editIdolIdInput');
+    const grpInp = document.getElementById('editGroupInput');
+    const sub = document.getElementById('editIdolSubtitle');
+    if (idInp) idInp.value = String(idolId);
+    if (grpInp) grpInp.value = currentGroup || '';
+    if (sub) sub.textContent = `Editando foto o grupo de «${stageName}» (no gasta cambios mensuales).`;
+    d.classList.remove('hidden');
+    d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function pickGroupChip(inputId, groupName) {
+    const inp = document.getElementById(inputId);
+    if (!inp) return;
+    inp.value = (groupName.toLowerCase() === 'solista') ? '' : groupName;
+}
+
+function previewPhotoInput(fileInput, previewBoxId) {
+    const box = document.getElementById(previewBoxId);
+    if (!box || !fileInput.files || !fileInput.files[0]) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        box.innerHTML = `<img src="${e.target.result}" class="w-full h-full object-cover object-top" alt="Preview">`;
+    };
+    reader.readAsDataURL(fileInput.files[0]);
+}
+
+function checkNameAvailability(inputId, badgeId, btnId, ignoreIdolId) {
+    const inp = document.getElementById(inputId);
+    const badge = document.getElementById(badgeId);
+    const btn = document.getElementById(btnId);
+    if (!inp || !badge || !btn) return;
+    const raw = (inp.value || '').trim();
+    const low = raw.toLowerCase();
+    if (low.length < 2) {
+        badge.classList.add('hidden');
+        btn.disabled = false;
+        btn.classList.remove('opacity-50', 'cursor-not-allowed');
+        return;
+    }
+    const ignoreStr = ignoreIdolId ? String(ignoreIdolId) : '';
+    const conflict = OCCUPIED_IDOLS.find(x => x.lower === low && String(x.id) !== ignoreStr);
+    badge.classList.remove('hidden');
+    if (conflict) {
+        badge.className = 'text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-500/40 text-rose-200';
+        badge.textContent = `❌ «${conflict.name}» ya está ocupada por ${conflict.owner}. Elige otra Idol.`;
+        btn.disabled = true;
+        btn.classList.add('opacity-50', 'cursor-not-allowed');
     } else {
-        d.classList.toggle('hidden');
+        badge.className = 'text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-400/40 text-emerald-200';
+        badge.textContent = `✅ «${raw}» está disponible en Celestia.`;
+        btn.disabled = false;
+        btn.classList.remove('opacity-50', 'cursor-not-allowed');
+    }
+}
+
+function switchIdolViewMode(mode) {
+    currentViewMode = mode;
+    const grpBox = document.getElementById('idolGroupsContainer');
+    const radBox = document.getElementById('idolRadarContainer');
+    const bGrp = document.getElementById('viewBtnGroups');
+    const bRad = document.getElementById('viewBtnRadar');
+    if (!grpBox || !radBox) return;
+    const isRadar = (mode === 'radar');
+    grpBox.classList.toggle('hidden', isRadar);
+    radBox.classList.toggle('hidden', !isRadar);
+    if (bGrp && bRad) {
+        bGrp.className = !isRadar
+            ? 'min-h-[36px] rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 transition-colors'
+            : 'min-h-[36px] rounded-lg text-[11px] font-semibold text-slate-300 hover:text-white transition-colors';
+        bRad.className = isRadar
+            ? 'min-h-[36px] rounded-lg text-[11px] font-bold bg-rose-500 text-white transition-colors'
+            : 'min-h-[36px] rounded-lg text-[11px] font-semibold text-slate-300 hover:text-white transition-colors';
+    }
+    filterIdolDirectory();
+}
+
+function selectStatusFilter(statusKey, btnEl) {
+    if (activeStatusFilter === statusKey) {
+        activeStatusFilter = 'all';
+        document.querySelectorAll('.status-kpi-btn').forEach(b => b.classList.remove('ring-2', 'ring-white'));
+    } else {
+        activeStatusFilter = statusKey;
+        document.querySelectorAll('.status-kpi-btn').forEach(b => b.classList.remove('ring-2', 'ring-white'));
+        if (btnEl) btnEl.classList.add('ring-2', 'ring-white');
+        if (statusKey === 'inactive' || statusKey === 'warning') {
+            switchIdolViewMode('radar');
+        }
+    }
+    filterIdolDirectory();
+}
+
+function selectGroupFilter(groupKey, btnEl) {
+    activeGroupFilter = groupKey;
+    document.querySelectorAll('.group-filter-chip').forEach(b => {
+        b.className = 'group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 bg-slate-900 border border-white/10 text-slate-300';
+    });
+    if (btnEl) {
+        btnEl.className = 'group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 bg-amber-400 text-slate-950';
+    }
+    filterIdolDirectory();
+}
+
+function resetAllFilters() {
+    activeGroupFilter = 'all';
+    activeStatusFilter = 'all';
+    const inp = document.getElementById('idolSearchInput');
+    if (inp) inp.value = '';
+    document.querySelectorAll('.status-kpi-btn').forEach(b => b.classList.remove('ring-2', 'ring-white'));
+    const allChip = document.getElementById('chipGroupAll');
+    selectGroupFilter('all', allChip);
+}
+
+function quickClaimSearchedIdol(mode) {
+    const rawQ = (document.getElementById('idolSearchInput')?.value || '').trim();
+    if (!rawQ) return;
+    const titled = rawQ.charAt(0).toUpperCase() + rawQ.slice(1);
+    if (mode === 'change') {
+        openChangeDrawer(null, null, titled);
+    } else {
+        openRegisterDrawer(titled);
     }
 }
 
 function filterIdolDirectory() {
-    const q = (document.getElementById('idolSearchInput')?.value || '').trim().toLowerCase();
+    const rawQ = (document.getElementById('idolSearchInput')?.value || '').trim();
+    const q = rawQ.toLowerCase();
+    const clearBtn = document.getElementById('clearFiltersBtn');
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', !(q || activeGroupFilter !== 'all' || activeStatusFilter !== 'all'));
+    }
+
     const groups = document.querySelectorAll('.idol-group-block');
     let visibleCount = 0;
 
     groups.forEach(grp => {
+        const gKey = grp.getAttribute('data-group') || '';
         const rows = grp.querySelectorAll('.idol-row');
         let groupVisible = 0;
         rows.forEach(row => {
             const hay = row.getAttribute('data-search') || '';
-            const match = !q || hay.includes(q);
+            const isMine = row.getAttribute('data-mine') === '1';
+            const st = row.getAttribute('data-status') || 'active';
+            const matchText = !q || hay.includes(q);
+            const matchChip = (activeGroupFilter === 'all')
+                || (activeGroupFilter === '__mine__' && isMine)
+                || (gKey === activeGroupFilter);
+            const matchStatus = (activeStatusFilter === 'all') || (st === activeStatusFilter);
+            const match = matchText && matchChip && matchStatus;
             row.classList.toggle('hidden', !match);
             if (match) {
                 groupVisible++;
@@ -217,10 +874,24 @@ function filterIdolDirectory() {
         grp.classList.toggle('hidden', groupVisible === 0);
     });
 
+    document.querySelectorAll('.radar-row').forEach(row => {
+        const hay = row.getAttribute('data-search') || '';
+        const isMine = row.getAttribute('data-mine') === '1';
+        const gKey = row.getAttribute('data-group') || '';
+        const st = row.getAttribute('data-status') || 'active';
+        const matchText = !q || hay.includes(q);
+        const matchChip = (activeGroupFilter === 'all')
+            || (activeGroupFilter === '__mine__' && isMine)
+            || (gKey === activeGroupFilter);
+        const matchStatus = (activeStatusFilter === 'all') || (st === activeStatusFilter);
+        row.classList.toggle('hidden', !(matchText && matchChip && matchStatus));
+    });
+
     const hint = document.getElementById('availabilityHint');
-    if (hint) {
-        if (q.length >= 2 && visibleCount === 0) {
-            hint.textContent = `«${q}» aparece disponible (no figura en la lista actual).`;
+    const hintTxt = document.getElementById('availabilityHintText');
+    if (hint && hintTxt) {
+        if (q.length >= 2 && visibleCount === 0 && activeGroupFilter === 'all' && activeStatusFilter === 'all') {
+            hintTxt.textContent = `✅ «${rawQ}» está disponible (no figura en la lista).`;
             hint.classList.remove('hidden');
         } else {
             hint.classList.add('hidden');

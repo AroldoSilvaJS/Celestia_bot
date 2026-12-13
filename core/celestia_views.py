@@ -382,6 +382,8 @@ def member_portal(request):
 
 @csrf_exempt
 def idols_directory(request):
+    import json as _json
+
     tg_id = _resolve_tg_id(request)
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
         return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
@@ -391,6 +393,7 @@ def idols_directory(request):
 
     tg_username = _resolve_username(request, tg_id)
     is_admin, is_mod, _ = _get_staff_flags(tg_id)
+    redir_idols = f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}"
 
     if request.method == 'POST':
         action = request.POST.get('action', '').strip()
@@ -398,21 +401,34 @@ def idols_directory(request):
         if action == 'register_idol':
             stage_name = request.POST.get('stage_name', '').strip()[:60]
             group_name = request.POST.get('group', '').strip()[:60]
+            if group_name.lower() in ('solista', 'solo', 'ninguno', 'independiente'):
+                group_name = ''
             if not stage_name:
-                messages.error(request, "Debes indicar el nombre de la Idol.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                messages.error(request, "Debes indicar el nombre artístico de la Idol.")
+                return redirect(redir_idols)
 
             # Verificar límite de 2 personajes (salvo admin)
             my_count = IdolProfile.objects.filter(telegram_user_id=tg_id).count()
             if my_count >= 2 and not is_admin:
-                messages.error(request, "Ya tienes el máximo de 2 Idols registradas. Libera una antes de registrar otra.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                messages.error(request, "Ya ocupas tus 2 cupos de Idol. Usa «Cambiar» en una de tus tarjetas para reemplazarla.")
+                return redirect(redir_idols)
+
+            # Anti-evasión del límite mensual de 3 cambios: si liberó una Idol este mes y vuelve a registrar otra, consume 1 cambio
+            quota = store.get_idol_change_quota(tg_id)
+            counts_as_swap = (quota.get('pending_release_swaps', 0) > 0) and (not is_mod)
+            if counts_as_swap and not quota.get('can_change', False):
+                messages.error(
+                    request,
+                    f"⛔ Ya alcanzaste el límite de {quota['limit']} cambios de personaje en {quota['month_name']}. "
+                    f"Tu contador se reinicia el {quota['next_reset']} (o solicita ayuda al Staff)."
+                )
+                return redirect(redir_idols)
 
             # Verificar duplicado por nombre (case-insensitive)
             existing = IdolProfile.objects.filter(stage_name__iexact=stage_name).first()
             if existing:
                 messages.error(request, f"«{existing.stage_name}» ya está ocupada por {existing.get_display_owner()}.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                return redirect(redir_idols)
 
             photo_file = request.FILES.get('photo')
             if photo_file:
@@ -447,11 +463,24 @@ def idols_directory(request):
                     role='idol',
                     staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
                 )
-            messages.success(request, f"¡{new_idol.stage_name} quedó registrada a tu nombre en Celestia!")
+
+            if counts_as_swap:
+                updated_q = store.record_idol_change_usage(
+                    tg_id,
+                    old_name='Cupo liberado',
+                    new_name=new_idol.stage_name,
+                    consume_pending_release=True,
+                )
+                messages.success(
+                    request,
+                    f"✨ ¡{new_idol.stage_name} quedó registrada! (Cambios usados este mes: {updated_q['used']}/{updated_q['limit']})."
+                )
+            else:
+                messages.success(request, f"✨ ¡{new_idol.stage_name} quedó registrada a tu nombre en Celestia!")
 
             gid = _group_id_or_none()
             if gid:
-                grp_str = f" ({py_html.escape(group_name)})" if group_name else ""
+                grp_str = f" ({py_html.escape(group_name)})" if group_name else " (Solista)"
                 send_telegram_msg(
                     chat_id=gid,
                     text=(
@@ -460,26 +489,39 @@ def idols_directory(request):
                         f"👤 <b>Registrada por:</b> {py_html.escape(tg_username)}"
                     ),
                 )
-            return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+            return redirect(redir_idols)
 
         elif action == 'change_idol':
             old_idol_id = request.POST.get('old_idol_id', '').strip()
             new_stage_name = request.POST.get('new_stage_name', '').strip()[:60]
             new_group_name = request.POST.get('new_group', '').strip()[:60]
+            if new_group_name.lower() in ('solista', 'solo', 'ninguno', 'independiente'):
+                new_group_name = ''
             if not old_idol_id.isdigit() or not new_stage_name:
                 messages.error(request, "Selecciona la Idol que deseas cambiar y escribe el nombre de la nueva Idol.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                return redirect(redir_idols)
             idol_obj = IdolProfile.objects.filter(id=int(old_idol_id)).first()
             if not idol_obj:
                 messages.error(request, "No se encontró la Idol original.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                return redirect(redir_idols)
             if idol_obj.telegram_user_id != tg_id and not is_mod:
                 messages.error(request, "Solo la persona dueña o el Staff puede cambiar esta Idol.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                return redirect(redir_idols)
+
+            is_same_character = (new_stage_name.lower() == (idol_obj.stage_name or '').strip().lower())
+            quota = store.get_idol_change_quota(idol_obj.telegram_user_id)
+            if (not is_same_character) and (not is_mod) and (not quota.get('can_change', False)):
+                messages.error(
+                    request,
+                    f"⛔ Has alcanzado el máximo de {quota['limit']} cambios de personaje permitidos en {quota['month_name']}. "
+                    f"Podrás volver a cambiar el {quota['next_reset']}."
+                )
+                return redirect(redir_idols)
+
             conflict = IdolProfile.objects.filter(stage_name__iexact=new_stage_name).exclude(id=idol_obj.id).first()
             if conflict:
                 messages.error(request, f"«{conflict.stage_name}» ya está ocupada por {conflict.get_display_owner()}. Elige otra Idol disponible.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                return redirect(redir_idols)
 
             prev_name = idol_obj.stage_name
             prev_group = idol_obj.group
@@ -494,17 +536,27 @@ def idols_directory(request):
             idol_obj.group = new_group_name
             idol_obj.save()
 
+            if is_same_character:
+                messages.success(request, f"📷 ¡Datos de «{idol_obj.stage_name}» actualizados sin consumir cambios mensuales!")
+                return redirect(redir_idols)
+
             AdminAuditLog.objects.create(
                 admin_tg_id=tg_id,
                 action='CHANGE_IDOL',
                 target_tg_id=idol_obj.telegram_user_id,
-                details=f"Cambió Idol «{prev_name}» por «{new_stage_name} ({new_group_name})»",
+                details=f"Cambió Idol «{prev_name}» por «{new_stage_name} ({new_group_name or 'Solista'})»",
             )
-            messages.success(request, f"🔄 ¡Cambio completado! Pasaste de «{prev_name}» a «{new_stage_name}».")
+            if not is_mod:
+                updated_q = store.record_idol_change_usage(idol_obj.telegram_user_id, prev_name, new_stage_name)
+                quota_suffix = f" Te quedan {updated_q['remaining']}/{updated_q['limit']} cambios este mes."
+            else:
+                quota_suffix = " (Modo Staff: sin límite)."
+
+            messages.success(request, f"🔄 ¡Cambio completado! Pasaste de «{prev_name}» a «{new_stage_name}».{quota_suffix}")
             gid = _group_id_or_none()
             if gid:
                 prev_grp_str = f" ({py_html.escape(prev_group)})" if prev_group else ""
-                new_grp_str = f" ({py_html.escape(new_group_name)})" if new_group_name else ""
+                new_grp_str = f" ({py_html.escape(new_group_name)})" if new_group_name else " (Solista)"
                 send_telegram_msg(
                     chat_id=gid,
                     text=(
@@ -514,24 +566,50 @@ def idols_directory(request):
                         f"🎀 <b>Nueva Idol:</b> <b>{py_html.escape(new_stage_name)}</b>{new_grp_str}"
                     ),
                 )
-            return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+            return redirect(redir_idols)
+
+        elif action == 'edit_idol_details':
+            idol_id = request.POST.get('idol_id', '').strip()
+            new_group_name = request.POST.get('group', '').strip()[:60]
+            if new_group_name.lower() in ('solista', 'solo', 'ninguno', 'independiente'):
+                new_group_name = ''
+            idol_obj = IdolProfile.objects.filter(id=int(idol_id)).first() if idol_id.isdigit() else None
+            if not idol_obj:
+                messages.error(request, "No se encontró esa Idol.")
+                return redirect(redir_idols)
+            if idol_obj.telegram_user_id != tg_id and not is_mod:
+                messages.error(request, "Solo la persona dueña o el Staff puede editar esta Idol.")
+                return redirect(redir_idols)
+            photo_file = request.FILES.get('photo')
+            if photo_file:
+                try:
+                    from idols.views import optimize_uploaded_image
+                    idol_obj.photo = optimize_uploaded_image(photo_file, max_dimension=800, quality=80)
+                except Exception:
+                    idol_obj.photo = photo_file
+            idol_obj.group = new_group_name
+            idol_obj.save()
+            messages.success(request, f"✨ ¡Foto y grupo de «{idol_obj.stage_name}» actualizados! (No consume cambios del mes).")
+            return redirect(redir_idols)
 
         elif action == 'release_idol':
             idol_id = request.POST.get('idol_id', '').strip()
             if not idol_id.isdigit():
                 messages.error(request, "Idol inválida.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                return redirect(redir_idols)
             idol = IdolProfile.objects.filter(id=int(idol_id)).first()
             if not idol:
                 messages.error(request, "Esa Idol ya no existe.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                return redirect(redir_idols)
             if idol.telegram_user_id != tg_id and not is_mod:
                 messages.error(request, "Solo la persona dueña o el Staff puede liberar esta Idol.")
-                return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+                return redirect(redir_idols)
 
             released_name = idol.stage_name
             owner_tg = idol.telegram_user_id
             idol.delete()
+            if owner_tg == tg_id and not is_mod:
+                store.mark_idol_self_release(tg_id, released_name=released_name)
             if is_mod and owner_tg != tg_id:
                 AdminAuditLog.objects.create(
                     admin_tg_id=tg_id,
@@ -547,30 +625,226 @@ def idols_directory(request):
             next_url = request.POST.get('next_url', '').strip()
             if next_url.startswith('/celestia/'):
                 return redirect(next_url)
-            return redirect(f"/celestia/idols/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
+            return redirect(redir_idols)
+
+        elif action == 'warn_idol_activity':
+            if not is_mod:
+                messages.error(request, "Solo el Admin o Staff puede enviar avisos de actividad.")
+                return redirect(redir_idols)
+            target_uid_raw = request.POST.get('target_tg_id', '').strip()
+            idol_name_ctx = request.POST.get('idol_name', '').strip()[:60]
+            custom_note = request.POST.get('warning_note', '').strip()[:240]
+            if not target_uid_raw.isdigit():
+                messages.error(request, "Usuario inválido para enviar aviso.")
+                return redirect(redir_idols)
+            target_uid = int(target_uid_raw)
+            acts_map = {m['tg_id']: m for m in store.get_all_member_activities()}
+            m_act = acts_map.get(target_uid, {})
+            u_idols = list(IdolProfile.objects.filter(telegram_user_id=target_uid).values_list('stage_name', flat=True))
+            idols_str = ", ".join(u_idols) if u_idols else (idol_name_ctx or "tu Idol")
+            days_in = int(m_act.get('days_inactive', 999))
+            days_lbl = f"{days_in} días sin actividad" if days_in < 900 else "sin mensajes recientes"
+            note_blk = f"\n\n💬 <b>Nota del Staff:</b> <i>{py_html.escape(custom_note)}</i>" if custom_note else ""
+            dm_txt = (
+                f"🔔 <b>Aviso Oficial de Actividad de Idol — Celestia</b> ✨\n\n"
+                f"Hola <b>{py_html.escape(m_act.get('username') or 'Miembro')}</b>, el Staff revisó el registro de Idols y detectó que llevas <b>{days_lbl}</b> en el grupo.\n"
+                f"🎀 <b>Idol(s) en riesgo de liberación:</b> <b>{py_html.escape(idols_str)}</b>{note_blk}\n\n"
+                f"Para conservar tu personaje, participa en el grupo o registra un <b>Permiso de Ausencia (Hiatus)</b> desde el botón inferior."
+            )
+            ok_dm = send_telegram_msg(
+                chat_id=target_uid,
+                text=dm_txt,
+                button_text="🌙 Abrir Portal / Pedir Hiatus",
+                button_url=f"{_app_url()}/celestia/portal/?tg_id={target_uid}&tab=hiatus",
+                sync=True,
+            )
+            store.record_idol_activity_notice(target_uid, sent_by=tg_username, note=custom_note, idol_names=idols_str)
+            AdminAuditLog.objects.create(
+                admin_tg_id=tg_id,
+                action='WARN_IDOL_ACTIVITY',
+                target_tg_id=target_uid,
+                details=f"Aviso de actividad enviado por Idol(s): {idols_str}" + (f" | Nota: {custom_note}" if custom_note else ""),
+            )
+            if ok_dm:
+                messages.success(request, f"🔔 Aviso de actividad enviado por privado a la dueña de «{idols_str}».")
+            else:
+                messages.warning(request, f"Aviso registrado en la lista para «{idols_str}», pero el bot no pudo entregar el DM (el usuario no ha iniciado chat con el bot).")
+            return redirect(redir_idols)
+
+        elif action == 'warn_all_inactive_idols':
+            if not is_mod:
+                messages.error(request, "Solo el Admin o Staff puede enviar avisos masivos.")
+                return redirect(redir_idols)
+            custom_note = request.POST.get('warning_note', '').strip()[:240]
+            acts_map = {m['tg_id']: m for m in store.get_all_member_activities()}
+            idols_by_owner = defaultdict(list)
+            for idl in IdolProfile.objects.all().order_by('stage_name'):
+                idols_by_owner[idl.telegram_user_id].append(idl.stage_name)
+
+            targets = []
+            for owner_uid, idl_names in idols_by_owner.items():
+                if str(owner_uid) == str(ADMIN_TG_ID):
+                    continue
+                m_act = acts_map.get(owner_uid, {})
+                if m_act.get('status') in ('inactive', 'warning') and not m_act.get('is_banned'):
+                    targets.append((owner_uid, idl_names, m_act))
+
+            if not targets:
+                messages.info(request, "Todas las Idols están activas o con Hiatus vigente. No hay avisos pendientes.")
+                return redirect(redir_idols)
+
+            sent_ok = 0
+            note_blk = f"\n\n💬 <b>Nota del Staff:</b> <i>{py_html.escape(custom_note)}</i>" if custom_note else ""
+            for owner_uid, idl_names, m_act in targets:
+                idols_str = ", ".join(idl_names)
+                days_in = int(m_act.get('days_inactive', 999))
+                days_lbl = f"{days_in} días sin actividad" if days_in < 900 else "sin mensajes recientes"
+                dm_txt = (
+                    f"🔔 <b>Aviso Oficial de Actividad de Idol — Celestia</b> ✨\n\n"
+                    f"Hola <b>{py_html.escape(m_act.get('username') or 'Miembro')}</b>, el Staff revisó el registro de Idols y detectó que llevas <b>{days_lbl}</b> en el grupo.\n"
+                    f"🎀 <b>Idol(s) en riesgo de liberación:</b> <b>{py_html.escape(idols_str)}</b>{note_blk}\n\n"
+                    f"Para conservar tu personaje, participa en el grupo o registra un <b>Permiso de Ausencia (Hiatus)</b> desde el botón inferior."
+                )
+                ok_dm = send_telegram_msg(
+                    chat_id=owner_uid,
+                    text=dm_txt,
+                    button_text="🌙 Abrir Portal / Pedir Hiatus",
+                    button_url=f"{_app_url()}/celestia/portal/?tg_id={owner_uid}&tab=hiatus",
+                    sync=True,
+                )
+                store.record_idol_activity_notice(owner_uid, sent_by=tg_username, note=custom_note, idol_names=idols_str)
+                if ok_dm:
+                    sent_ok += 1
+
+            AdminAuditLog.objects.create(
+                admin_tg_id=tg_id,
+                action='WARN_ALL_INACTIVE_IDOLS',
+                details=f"Aviso masivo a Idols inactivas/en riesgo: {sent_ok}/{len(targets)} entregados.",
+            )
+            messages.success(request, f"📩 Aviso enviado a {sent_ok}/{len(targets)} dueña(s) de Idols en riesgo o inactivas.")
+            return redirect(redir_idols)
 
     all_idols = list(IdolProfile.objects.all().order_by('group', 'stage_name'))
     activities_by_tg = {m['tg_id']: m for m in store.get_all_member_activities()}
 
+    notices_map = store.get_idol_activity_notices()
+    posts_cache = {}
     grouped_dict = defaultdict(list)
+    flat_idols_list = []
+    occupied_payload = []
+    existing_groups_set = set()
+    status_counts = {'active': 0, 'warning': 0, 'inactive': 0, 'hiatus': 0}
+
     for idol in all_idols:
-        grp_title = (idol.group or '').strip().upper() or 'SOLISTAS / INDEPENDIENTES'
+        clean_grp = (idol.group or '').strip()
+        if clean_grp:
+            existing_groups_set.add(clean_grp)
+        grp_title = clean_grp.upper() or 'SOLISTAS / INDEPENDIENTES'
         act = activities_by_tg.get(idol.telegram_user_id)
-        grouped_dict[grp_title].append({
+        owner_disp = idol.get_display_owner()
+        photo_url = (idol.photo.url if getattr(idol, 'photo', None) and getattr(idol.photo, 'name', '') else '')
+
+        if idol.telegram_user_id not in posts_cache:
+            try:
+                p_sum = store.get_member_profile_summary(idol.telegram_user_id)
+                pw = p_sum.get('posts_week') or {}
+                pt = p_sum.get('posts_total') or {}
+                posts_cache[idol.telegram_user_id] = (
+                    sum(int(pw.get(k, 0)) for k in ('ig', 'of', 'hot', 'antojo')),
+                    sum(int(pt.get(k, 0)) for k in ('ig', 'of', 'hot', 'antojo')),
+                )
+            except Exception:
+                posts_cache[idol.telegram_user_id] = (0, 0)
+        posts_week_cnt, posts_total_cnt = posts_cache[idol.telegram_user_id]
+
+        act_status = act['status'] if act else 'active'
+        if act_status in status_counts:
+            status_counts[act_status] += 1
+        days_in = int(act.get('days_inactive', 0)) if act else 0
+        if days_in >= 900:
+            days_in_lbl = 'Sin msgs'
+        elif days_in == 0:
+            days_in_lbl = 'Hoy'
+        elif days_in == 1:
+            days_in_lbl = 'hace 1d'
+        else:
+            days_in_lbl = f'hace {days_in}d'
+
+        last_notice = notices_map.get(str(idol.telegram_user_id))
+        item_dict = {
             'id': idol.id,
             'stage_name': idol.stage_name,
-            'group': idol.group or 'Solista',
-            'owner': idol.get_display_owner(),
+            'group': clean_grp or 'Solista',
+            'group_upper': grp_title,
+            'owner': owner_disp,
             'telegram_user_id': idol.telegram_user_id,
-            'photo_url': (idol.photo.url if getattr(idol, 'photo', None) and getattr(idol.photo, 'name', '') else ''),
+            'is_mine': (idol.telegram_user_id == tg_id),
+            'photo_url': photo_url,
             'can_release': (idol.telegram_user_id == tg_id) or is_mod,
-            'activity_status': act['status'] if act else 'active',
-            'activity_label': act['status_label'] if act else 'Registrada',
+            'activity_status': act_status,
+            'activity_label': act['status_label'] if act else 'Activa',
+            'days_inactive': days_in,
+            'days_inactive_label': days_in_lbl,
+            'msg_week': int(act.get('msg_week', 0)) if act else 0,
+            'msg_total': int(act.get('msg_total', 0)) if act else 0,
+            'posts_week': posts_week_cnt,
+            'posts_total': posts_total_cnt,
+            'last_notice': last_notice,
+        }
+        grouped_dict[grp_title].append(item_dict)
+        flat_idols_list.append(item_dict)
+        occupied_payload.append({
+            'id': idol.id,
+            'name': idol.stage_name,
+            'lower': idol.stage_name.strip().lower(),
+            'owner': owner_disp,
         })
 
+    status_counts['at_risk'] = status_counts['warning'] + status_counts['inactive']
+    status_priority = {'inactive': 0, 'warning': 1, 'hiatus': 2, 'active': 3}
+    idols_by_inactivity = sorted(
+        flat_idols_list,
+        key=lambda x: (status_priority.get(x['activity_status'], 3), -x['days_inactive'], x['msg_week'], x['stage_name'].lower())
+    )
+
     sorted_groups = sorted(grouped_dict.keys(), key=lambda g: ('ZZZ_' if 'SOLISTAS' in g else g))
-    grouped_list = [{'name': g, 'items': grouped_dict[g]} for g in sorted_groups]
+    grouped_list = [
+        {
+            'name': g,
+            'items': grouped_dict[g],
+            'at_risk_count': sum(1 for it in grouped_dict[g] if it['activity_status'] in ('inactive', 'warning')),
+        }
+        for g in sorted_groups
+    ]
     my_idols = [i for i in all_idols if i.telegram_user_id == tg_id]
+    my_idol_cards = [
+        {
+            'id': i.id,
+            'stage_name': i.stage_name,
+            'group': (i.group or '').strip(),
+            'group_label': (i.group or '').strip() or 'Solista',
+            'photo_url': (i.photo.url if getattr(i, 'photo', None) and getattr(i.photo, 'name', '') else ''),
+        }
+        for i in my_idols
+    ]
+
+    popular_kpop_groups = [
+        'aespa', 'BLACKPINK', 'TWICE', 'IVE', 'LE SSERAFIM', 'NewJeans',
+        'ITZY', '(G)I-DLE', 'Red Velvet', 'BABYMONSTER', 'ILLIT', 'NMIXX',
+        'KISS OF LIFE', 'Stray Kids', 'BTS', 'ENHYPEN', 'SEVENTEEN', 'TXT', 'Solista',
+    ]
+    seen_low = set()
+    group_suggestions = []
+    for g in list(sorted(existing_groups_set)) + popular_kpop_groups:
+        gl = g.lower()
+        if gl not in seen_low:
+            seen_low.add(gl)
+            group_suggestions.append(g)
+
+    change_quota = store.get_idol_change_quota(tg_id)
+    can_change_now = is_mod or change_quota['can_change']
+    can_register_more = (len(my_idols) < 2 or is_admin) and (is_mod or change_quota['pending_release_swaps'] == 0 or change_quota['can_change'])
+    empty_slot_numbers = list(range(len(my_idols) + 1, 3))
 
     return render(request, 'celestia/idols_directory.html', {
         'tg_id': tg_id,
@@ -580,7 +854,15 @@ def idols_directory(request):
         'grouped_list': grouped_list,
         'total_idols': len(all_idols),
         'my_idols': my_idols,
-        'can_register_more': len(my_idols) < 2 or is_admin,
+        'my_idol_cards': my_idol_cards,
+        'empty_slot_numbers': empty_slot_numbers,
+        'can_register_more': can_register_more,
+        'can_change_now': can_change_now,
+        'change_quota': change_quota,
+        'group_suggestions': group_suggestions,
+        'occupied_idols_json': _json.dumps(occupied_payload),
+        'idol_status_counts': status_counts,
+        'idols_by_inactivity': idols_by_inactivity,
     })
 
 
@@ -1084,6 +1366,20 @@ def staff_panel(request):
             return redirect(base_redirect)
 
         # --- K-SYNC. AUTO-REGISTRAR MIEMBROS DEL GRUPO COMO CLIENTES (SIN BOTS) ---
+        elif action == 'reset_idol_change_quota':
+            t_uid = request.POST.get('target_tg_id', '').strip()
+            if t_uid.isdigit():
+                store.reset_idol_change_quota(int(t_uid))
+                AdminAuditLog.objects.create(
+                    admin_tg_id=tg_id,
+                    action='RESET_IDOL_CHANGE_QUOTA',
+                    target_tg_id=int(t_uid),
+                    details="Reinició el límite mensual de 3 cambios de Idol del miembro.",
+                )
+                messages.success(request, f"🔄 Límite mensual de cambios de Idol reiniciado a 0/3 para el usuario {t_uid}.")
+                return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=moderacion&inspect={t_uid}")
+            return redirect(base_redirect)
+
         elif action == 'sync_group_members':
             try:
                 res_s = store.sync_unregistered_group_members(force=True)
@@ -1256,6 +1552,7 @@ def staff_panel(request):
     inspected_dossier = None
     inspected_role = None
     inspected_identity = None
+    inspected_idol_quota = None
     if inspect_tg_raw.isdigit():
         ins_id = int(inspect_tg_raw)
         inspected_member = next((m for m in members if m['tg_id'] == ins_id), {
@@ -1276,6 +1573,7 @@ def staff_panel(request):
             eff_staff = 'admin'
         inspected_role = {'role': eff_game, 'staff_role': eff_staff}
         inspected_identity = store.build_member_identity_card(ins_id)
+        inspected_idol_quota = store.get_idol_change_quota(ins_id)
 
     return render(request, 'celestia/staff_panel.html', {
         'tg_id': tg_id,
@@ -1309,6 +1607,7 @@ def staff_panel(request):
         'inspected_dossier': inspected_dossier,
         'inspected_role': inspected_role,
         'inspected_identity': inspected_identity,
+        'inspected_idol_quota': inspected_idol_quota,
         'has_group_id': bool(gid),
         'broadcast_active': KingdomSetting.get_val('broadcast_active', 'false') == 'true',
         'quick_templates': store.list_quick_templates(),
