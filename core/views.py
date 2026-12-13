@@ -1213,9 +1213,12 @@ def _process_telegram_update(data):
             if not matches:
                 send_telegram_msg(
                     chat_id=chat_id,
-                    text=f"✅ <b>{py_html.escape(query)}</b> está <b>LIBRE</b> en Celestia. Puedes registrarla desde la Lista de Idols.",
-                    button_text="✨ Registrar en Celestia",
-                    button_url=_bot_url("idols") if is_group else f"{_app_url()}/celestia/idols/?tg_id={user_id}",
+                    text=(
+                        f"✅ <b>{py_html.escape(query)}</b> está <b>LIBRE</b> en Celestia.\n"
+                        f"🎀 Puedes registrarla ahora mismo (si eres Cliente, tu cuenta pasará automáticamente a Idol)."
+                    ),
+                    button_text="✨ Registrar / Ser Idol",
+                    button_url=_bot_url("debut") if is_group else f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}&debut=1",
                     message_thread_id=message_thread_id,
                 )
             else:
@@ -2181,6 +2184,55 @@ def _process_telegram_update(data):
             return
 
         # ==============================================================
+        # COMANDO: /seridol, /debut (Autodebut Cliente -> Idol)
+        # ==============================================================
+        if text.startswith(('/seridol', '/hacermeidol', '/debut', '/quieroseridol')):
+            debut_link = (
+                _bot_url("debut")
+                if is_group
+                else f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}&debut=1"
+            )
+            my_idols_list = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
+            is_adm_usr = (str(user_id) == ADMIN_TG_ID)
+            if len(my_idols_list) >= 2 and not is_adm_usr:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"🎀 <b>{py_html.escape(first_name)}</b>, ya eres <b>Idol</b> y ocupas tus 2 cupos "
+                        f"(<b>{py_html.escape(', '.join(my_idols_list))}</b>).\n"
+                        f"Si quieres cambiar de personaje, puedes hacerlo en 1 paso desde la Lista de Idols."
+                    ),
+                    button_text="🔄 Gestionar mis Idols",
+                    button_url=_bot_url("idols") if is_group else f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}",
+                    message_thread_id=message_thread_id,
+                )
+            elif len(my_idols_list) == 1:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"🎀 <b>{py_html.escape(first_name)}</b>, ya tienes registrada a <b>{py_html.escape(my_idols_list[0])}</b> "
+                        f"y todavía te queda <b>1 cupo libre</b> para llevar una segunda Idol."
+                    ),
+                    button_text="✨ Registrar mi 2ª Idol",
+                    button_url=debut_link,
+                    message_thread_id=message_thread_id,
+                )
+            else:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"🌟 <b>¡Pasa de Cliente a Idol en Celestia!</b>\n\n"
+                        f"🥂 ➜ 🎀 <b>{py_html.escape(first_name)}</b>, puedes convertirte en <b>Idol</b> tú mismo/a al instante.\n"
+                        f"Solo elige un personaje libre (hasta 2 cupos) y tu cuenta pasará automáticamente a Idol sin esperar al Staff.\n\n"
+                        f"💡 <i>Tip: usa <code>/libre Nombre</code> para ver si tu favorita está disponible.</i>"
+                    ),
+                    button_text="🎀 Convertirme en Idol",
+                    button_url=debut_link,
+                    message_thread_id=message_thread_id,
+                )
+            return
+
+        # ==============================================================
         # COMANDO: /ocupadas (Lista de Idols registradas en Celestia)
         # ==============================================================
         is_idols_cmd = (
@@ -2343,6 +2395,8 @@ def _process_telegram_update(data):
                 app_link = _bot_url("entrar")
             elif start_arg == 'idols':
                 app_link = f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+            elif start_arg in ('debut', 'seridol'):
+                app_link = f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}&debut=1"
             elif start_arg == 'guia':
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=guia"
             elif start_arg == 'tickets':

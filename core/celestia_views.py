@@ -348,11 +348,17 @@ def member_portal(request):
     weekly_leaderboard = store.get_weekly_leaderboard(limit=7)
     confessions_list = store.list_confessions(limit=25)
 
+    is_idol_role = (len(my_idols) > 0) or bool(role_obj and role_obj.role == 'idol')
+    is_client_role = not is_idol_role
+
     return render(request, 'celestia/portal.html', {
         'tg_id': tg_id,
         'tg_username': tg_username,
         'is_admin': is_admin,
         'is_mod': is_mod,
+        'is_idol_role': is_idol_role,
+        'is_client_role': is_client_role,
+        'current_role_label': 'Idol' if is_idol_role else 'Cliente',
         'user_profile': user_profile,
         'active_tab': active_tab,
         'guide': guide,
@@ -448,6 +454,7 @@ def idols_directory(request):
             )
             # Asegura rol de juego 'idol' preservando su cargo de Staff (Admin/Mod + Idol)
             ur = UserRole.objects.filter(telegram_id=tg_id).first()
+            was_client = (ur is None) or (ur.role != 'idol')
             if ur:
                 preserved_staff = ur.staff_role
                 if str(tg_id) == ADMIN_TG_ID or ur.role == 'admin':
@@ -463,6 +470,21 @@ def idols_directory(request):
                     role='idol',
                     staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
                 )
+            UserProfile.objects.get_or_create(
+                telegram_user_id=tg_id,
+                defaults={'username': tg_username},
+            )
+
+            if was_client:
+                try:
+                    AdminAuditLog.objects.create(
+                        admin_tg_id=tg_id,
+                        action='CLIENT_TO_IDOL',
+                        target_tg_id=tg_id,
+                        details=f"Autodebut Cliente -> Idol: registró a «{new_idol.stage_name}» ({group_name or 'Solista'}).",
+                    )
+                except Exception:
+                    pass
 
             if counts_as_swap:
                 updated_q = store.record_idol_change_usage(
@@ -471,24 +493,38 @@ def idols_directory(request):
                     new_name=new_idol.stage_name,
                     consume_pending_release=True,
                 )
-                messages.success(
-                    request,
-                    f"✨ ¡{new_idol.stage_name} quedó registrada! (Cambios usados este mes: {updated_q['used']}/{updated_q['limit']})."
-                )
+                if was_client:
+                    messages.success(
+                        request,
+                        f"🎉 ¡Debut completado! Pasaste de Cliente a Idol con «{new_idol.stage_name}» (Cambios usados este mes: {updated_q['used']}/{updated_q['limit']})."
+                    )
+                else:
+                    messages.success(
+                        request,
+                        f"✨ ¡{new_idol.stage_name} quedó registrada! (Cambios usados este mes: {updated_q['used']}/{updated_q['limit']})."
+                    )
             else:
-                messages.success(request, f"✨ ¡{new_idol.stage_name} quedó registrada a tu nombre en Celestia!")
+                if was_client:
+                    messages.success(request, f"🎉 ¡Felicidades! Pasaste de Cliente a Idol en Celestia con «{new_idol.stage_name}».")
+                else:
+                    messages.success(request, f"✨ ¡{new_idol.stage_name} quedó registrada a tu nombre en Celestia!")
 
             gid = _group_id_or_none()
             if gid:
                 grp_str = f" ({py_html.escape(group_name)})" if group_name else " (Solista)"
-                send_telegram_msg(
-                    chat_id=gid,
-                    text=(
+                if was_client:
+                    group_msg = (
+                        f"🌟 <b>¡Nuevo Debut en Celestia!</b>\n\n"
+                        f"🥂 ➜ 🎀 <b>{py_html.escape(tg_username)}</b> pasó de <b>Cliente</b> a <b>Idol</b>\n"
+                        f"🎤 <b>Personaje:</b> {py_html.escape(stage_name)}{grp_str}"
+                    )
+                else:
+                    group_msg = (
                         f"✨ <b>Nuevo Registro en Celestia</b>\n\n"
                         f"🎀 <b>Idol:</b> {py_html.escape(stage_name)}{grp_str}\n"
                         f"👤 <b>Registrada por:</b> {py_html.escape(tg_username)}"
-                    ),
-                )
+                    )
+                send_telegram_msg(chat_id=gid, text=group_msg)
             return redirect(redir_idols)
 
         elif action == 'change_idol':
@@ -625,6 +661,39 @@ def idols_directory(request):
             next_url = request.POST.get('next_url', '').strip()
             if next_url.startswith('/celestia/'):
                 return redirect(next_url)
+            return redirect(redir_idols)
+
+        elif action == 'switch_to_client':
+            active_cnt = IdolProfile.objects.filter(telegram_user_id=tg_id).count()
+            if active_cnt > 0:
+                messages.error(request, "Primero libera tus Idols activas si deseas volver a rol Cliente.")
+                return redirect(redir_idols)
+            ur = UserRole.objects.filter(telegram_id=tg_id).first()
+            if ur:
+                preserved_staff = ur.staff_role
+                if str(tg_id) == ADMIN_TG_ID or ur.role == 'admin':
+                    preserved_staff = 'admin'
+                elif ur.role == 'moderador' and preserved_staff == 'none':
+                    preserved_staff = 'moderador'
+                ur.role = 'cliente'
+                ur.staff_role = preserved_staff
+                ur.save(update_fields=['role', 'staff_role'])
+            else:
+                UserRole.objects.create(
+                    telegram_id=tg_id,
+                    role='cliente',
+                    staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+                )
+            try:
+                AdminAuditLog.objects.create(
+                    admin_tg_id=tg_id,
+                    action='IDOL_TO_CLIENT',
+                    target_tg_id=tg_id,
+                    details="Volvió voluntariamente al rol Cliente (sin Idols activas).",
+                )
+            except Exception:
+                pass
+            messages.success(request, "🥂 Tu cuenta cambió a rol Cliente. Cuando quieras volver a ser Idol, elige tu personaje aquí.")
             return redirect(redir_idols)
 
         elif action == 'warn_idol_activity':
@@ -845,12 +914,18 @@ def idols_directory(request):
     can_change_now = is_mod or change_quota['can_change']
     can_register_more = (len(my_idols) < 2 or is_admin) and (is_mod or change_quota['pending_release_swaps'] == 0 or change_quota['can_change'])
     empty_slot_numbers = list(range(len(my_idols) + 1, 3))
+    is_idol_role = (len(my_idols) > 0) or bool(role_obj and role_obj.role == 'idol')
+    is_client_role = not is_idol_role
+    auto_open_debut = (request.GET.get('debut') == '1') and can_register_more
 
     return render(request, 'celestia/idols_directory.html', {
         'tg_id': tg_id,
         'tg_username': tg_username,
         'is_admin': is_admin,
         'is_mod': is_mod,
+        'is_idol_role': is_idol_role,
+        'is_client_role': is_client_role,
+        'auto_open_debut': auto_open_debut,
         'grouped_list': grouped_list,
         'total_idols': len(all_idols),
         'my_idols': my_idols,
