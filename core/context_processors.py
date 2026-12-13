@@ -1,4 +1,5 @@
 # core/context_processors.py
+from django.core.cache import cache
 from core.models import UserRole, KingdomSetting
 from core import celestia_store as store
 
@@ -13,8 +14,14 @@ def kingdom_notifications(request):
         request.session.get('tg_id')
     )
 
-    broadcast_active = KingdomSetting.get_val('broadcast_active', 'false') == 'true'
-    broadcast_msg = KingdomSetting.get_val('broadcast_message', '')
+    bc = cache.get('celestia_ctx_broadcast_v1')
+    if bc is None:
+        bc = (
+            KingdomSetting.get_val('broadcast_active', 'false') == 'true',
+            KingdomSetting.get_val('broadcast_message', ''),
+        )
+        cache.set('celestia_ctx_broadcast_v1', bc, timeout=20)
+    broadcast_active, broadcast_msg = bc
 
     context = {
         'broadcast_active': broadcast_active,
@@ -31,22 +38,31 @@ def kingdom_notifications(request):
     except (ValueError, TypeError):
         return context
 
+    user_ctx_key = f'celestia_ctx_user_v1:{tg_id}'
+    cached_u = cache.get(user_ctx_key)
+    if cached_u is not None:
+        context['celestia_is_staff'] = cached_u[0]
+        context['unread_notifications_count'] = cached_u[1]
+        return context
+
     role_obj = UserRole.objects.filter(telegram_id=tg_id).first()
     is_staff = (str(tg_id) == ADMIN_TG_ID) or bool(
         role_obj and (role_obj.is_admin or role_obj.is_moderator)
     )
     context['celestia_is_staff'] = is_staff
 
+    unread = 0
     try:
         if is_staff:
             open_tickets = sum(1 for t in store.list_tickets() if t.get('status') != 'resolved')
             pending_joins = len(store.list_join_requests(only_pending=True)) + len(store.list_interviews(only_pending=True))
-            context['unread_notifications_count'] = open_tickets + pending_joins
+            unread = open_tickets + pending_joins
         else:
             my_tickets = store.list_tickets(only_tg_id=tg_id)
-            replied = sum(1 for t in my_tickets if t.get('replies') and t.get('status') != 'resolved')
-            context['unread_notifications_count'] = replied
+            unread = sum(1 for t in my_tickets if t.get('replies') and t.get('status') != 'resolved')
     except Exception:
-        context['unread_notifications_count'] = 0
+        unread = 0
 
+    context['unread_notifications_count'] = unread
+    cache.set(user_ctx_key, (is_staff, unread), timeout=15)
     return context

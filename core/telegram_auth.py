@@ -28,7 +28,7 @@ def check_group_access_status() -> tuple[bool, str]:
     url = f"https://api.telegram.org/bot{bot_token}/getChat?chat_id={group_id}"
     try:
         req = urllib.request.Request(url, headers={'User-Agent': 'CelestiaBot/2.1'})
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
             data = json.loads(resp.read().decode('utf-8'))
             if data.get('ok'):
                 title = (data.get('result') or {}).get('title') or str(group_id)
@@ -84,7 +84,7 @@ def is_user_in_group(user_tg_id: int, force_refresh: bool = False) -> bool:
             url,
             headers={'User-Agent': 'CelestiaBot/2.1'}
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
             data = json.loads(resp.read().decode('utf-8'))
             if data.get('ok'):
                 result = data.get('result') or {}
@@ -97,7 +97,7 @@ def is_user_in_group(user_tg_id: int, force_refresh: bool = False) -> bool:
                 else:
                     # 'left', 'kicked', etc.
                     is_member = False
-                cache.set(cache_key, is_member, timeout=60 if is_member else 15)
+                cache.set(cache_key, is_member, timeout=300 if is_member else 20)
                 return is_member
             else:
                 print(f"⚠️ getChatMember ok=False para {user_tg_id} en {group_id}: {data.get('description')}")

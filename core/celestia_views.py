@@ -136,6 +136,7 @@ def member_portal(request):
 
     if request.method == 'POST':
         action = request.POST.get('action', '').strip()
+        store.invalidate_directory_cache()
 
         if action == 'set_hiatus':
             try:
@@ -421,6 +422,7 @@ def idols_directory(request):
 
     if request.method == 'POST':
         action = request.POST.get('action', '').strip()
+        store.invalidate_directory_cache()
 
         if action == 'register_idol':
             stage_name = request.POST.get('stage_name', '').strip()[:60]
@@ -812,10 +814,13 @@ def idols_directory(request):
             return redirect(redir_idols)
 
     all_idols = list(IdolProfile.objects.all().order_by('group', 'stage_name'))
-    activities_by_tg = {m['tg_id']: m for m in store.get_all_member_activities()}
+    idols_by_tg_pre = defaultdict(list)
+    for _i in all_idols:
+        idols_by_tg_pre[_i.telegram_user_id].append(_i.stage_name)
+    activities_by_tg = {m['tg_id']: m for m in store.get_all_member_activities(idols_by_tg=idols_by_tg_pre)}
 
     notices_map = store.get_idol_activity_notices()
-    posts_cache = {}
+    post_music_bulk = store.get_all_post_music_map()
     grouped_dict = defaultdict(list)
     flat_idols_list = []
     occupied_payload = []
@@ -831,18 +836,9 @@ def idols_directory(request):
         owner_disp = idol.get_display_owner()
         photo_url = (idol.photo.url if getattr(idol, 'photo', None) and getattr(idol.photo, 'name', '') else '')
 
-        if idol.telegram_user_id not in posts_cache:
-            try:
-                p_sum = store.get_member_profile_summary(idol.telegram_user_id)
-                pw = p_sum.get('posts_week') or {}
-                pt = p_sum.get('posts_total') or {}
-                posts_cache[idol.telegram_user_id] = (
-                    sum(int(pw.get(k, 0)) for k in ('ig', 'of', 'hot', 'antojo')),
-                    sum(int(pt.get(k, 0)) for k in ('ig', 'of', 'hot', 'antojo')),
-                )
-            except Exception:
-                posts_cache[idol.telegram_user_id] = (0, 0)
-        posts_week_cnt, posts_total_cnt = posts_cache[idol.telegram_user_id]
+        pm_row = post_music_bulk.get(idol.telegram_user_id)
+        posts_week_cnt = pm_row['week_posts'] if pm_row else 0
+        posts_total_cnt = pm_row['total_posts'] if pm_row else 0
 
         act_status = act['status'] if act else 'active'
         if act_status in status_counts:
@@ -981,6 +977,7 @@ def staff_panel(request):
 
     if request.method == 'POST':
         action = request.POST.get('action', '').strip()
+        store.invalidate_directory_cache()
         back_tab = request.POST.get('back_tab', active_tab)
         if back_tab not in ('actividad', 'tickets', 'moderacion', 'herramientas'):
             back_tab = 'herramientas'

@@ -371,7 +371,7 @@ def sync_unregistered_group_members(force=False):
     cache_key = 'celestia_auto_group_sync_v1'
     if not force and _scache.get(cache_key):
         return {'registered_count': 0, 'bots_removed': 0, 'cached': True}
-    _scache.set(cache_key, True, timeout=180)
+    _scache.set(cache_key, True, timeout=900)
 
     group_id = getattr(_settings, 'TELEGRAM_GROUP_ID', None)
     if not group_id or str(group_id).strip() in ('', 'None', '0'):
@@ -598,11 +598,39 @@ def sync_unregistered_group_members(force=False):
     }
 
 
-def get_all_member_activities(idols_by_tg=None):
+def _trigger_background_group_sync():
+    """Lanza la sincronización automática en segundo plano (máx. cada 15 min) sin bloquear la carga de páginas."""
+    from django.core.cache import cache as _scache
+    import threading
+    if _scache.get('celestia_auto_group_sync_v1'):
+        return
+    _scache.set('celestia_auto_group_sync_v1', True, timeout=900)
+    def _bg():
+        try:
+            sync_unregistered_group_members(force=True)
+        except Exception:
+            pass
     try:
-        sync_unregistered_group_members(force=False)
+        threading.Thread(target=_bg, daemon=True).start()
     except Exception:
         pass
+
+
+def invalidate_directory_cache():
+    """Limpia cachés breves de vistas para reflejar cambios al instante."""
+    try:
+        from django.core.cache import cache as _c
+        _c.delete_many([
+            'celestia_public_dir_v1',
+            'celestia_weekly_lb_v1',
+            'celestia_ctx_broadcast_v1',
+        ])
+    except Exception:
+        pass
+
+
+def get_all_member_activities(idols_by_tg=None):
+    _trigger_background_group_sync()
 
     cfg = get_mod_config()
     warn_days = int(cfg.get('inactive_warn_days', 4))
@@ -1985,6 +2013,42 @@ def get_member_profile_summary(tg_id):
     }
 
 
+def get_all_post_music_map():
+    """Carga en UNA sola consulta SQL los posts por hashtag y gustos musicales de todos los miembros."""
+    week_key = _current_week_key()
+    result = {}
+    for row in KingdomSetting.objects.filter(key__startswith='postmusic:'):
+        try:
+            uid = int(row.key.split(':', 1)[1])
+            rec = json.loads(row.value)
+        except Exception:
+            continue
+        posts_total = rec.get('posts_total') or {k: 0 for k in POST_HASHTAG_KEYS}
+        posts_week = rec.get('posts_week') if rec.get('week_key') == week_key else {k: 0 for k in POST_HASHTAG_KEYS}
+        artists_dict = rec.get('artists') or {}
+        songs_dict = rec.get('songs') or {}
+        top_artist = ''
+        if artists_dict:
+            best_a = max(artists_dict.values(), key=lambda x: int(x.get('count', 0)))
+            top_artist = best_a.get('name', '')
+        top_song = ''
+        if songs_dict:
+            best_s = max(songs_dict.values(), key=lambda x: int(x.get('count', 0)))
+            top_song = best_s.get('title', '')
+        manual_groups_list = rec.get('manual_groups') or []
+        manual_groups_csv = ', '.join(manual_groups_list) if isinstance(manual_groups_list, list) else str(manual_groups_list or '')
+        manual_song = rec.get('manual_song') or ''
+        result[uid] = {
+            'posts_total': posts_total,
+            'posts_week': posts_week,
+            'total_posts': sum(int(posts_total.get(k, 0)) for k in POST_HASHTAG_KEYS),
+            'week_posts': sum(int(posts_week.get(k, 0)) for k in POST_HASHTAG_KEYS),
+            'fav_artist': top_artist or manual_groups_csv,
+            'fav_track': top_song or manual_song,
+        }
+    return result
+
+
 
 
 # ==============================================================================
@@ -1998,6 +2062,11 @@ def get_weekly_leaderboard(limit=7):
     - Mensajes enviados en el grupo esta semana
     - Personajes Idol asociados al miembro
     """
+    from django.core.cache import cache as _lbcache
+    _lb_key = f'celestia_weekly_lb_v1:{limit}'
+    _cached_lb = _lbcache.get(_lb_key)
+    if _cached_lb is not None:
+        return _cached_lb
     from core.models import UserProfile, UserRole
     from idols.models import IdolProfile
 
@@ -2085,11 +2154,13 @@ def get_weekly_leaderboard(limit=7):
     top_posts.sort(key=lambda x: (-x['week_total'], -x['all_total'], x['handle'].lower()))
     top_chat.sort(key=lambda x: (-x['msg_week'], -x['msg_total'], x['handle'].lower()))
 
-    return {
+    _lb_res = {
         'week_key': week_key,
         'top_posts': top_posts[:limit],
         'top_chat': top_chat[:limit],
     }
+    _lbcache.set(_lb_key, _lb_res, timeout=30)
+    return _lb_res
 
 
 def create_confession(sender_tg_id, text, target_to='', is_anonymous=True, sender_handle=''):
@@ -3216,24 +3287,35 @@ def execute_rp_interaction(action_key, actor_label, target_label):
 # ==============================================================================
 
 def get_public_members_directory():
-    """Devuelve el directorio público de miembros registrados con sus roles, Idols, posts y música."""
+    """Devuelve el directorio público de miembros registrados (optimizado sin N+1 + caché breve)."""
+    from django.core.cache import cache as _dcache
+    cached = _dcache.get('celestia_public_dir_v1')
+    if cached is not None:
+        return cached
+
     ADMIN_ID_STR = '7474444797'
     profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.all()}
-    roles_map = {r.telegram_id: r for r in UserRole.objects.all() if not r.is_banned}
+    all_roles = list(UserRole.objects.all())
+    banned_ids = {r.telegram_id for r in all_roles if r.is_banned}
+    roles_map = {r.telegram_id: r for r in all_roles if not r.is_banned}
 
     idols_by_tg = {}
     for idl in IdolProfile.objects.all().order_by('stage_name'):
         lbl = f"{idl.stage_name} ({idl.group})" if idl.group else idl.stage_name
         idols_by_tg.setdefault(idl.telegram_user_id, []).append(lbl)
 
-    activities = {m['tg_id']: m for m in get_all_member_activities()}
-    candidate_ids = set(roles_map.keys()) | set(idols_by_tg.keys())
+    activities = {m['tg_id']: m for m in get_all_member_activities(idols_by_tg=idols_by_tg)}
+    post_music_map = get_all_post_music_map()
+    all_identities = _get_json('celestia_identity_history_v1', {})
+    if not isinstance(all_identities, dict):
+        all_identities = {}
+
+    candidate_ids = (set(roles_map.keys()) | set(idols_by_tg.keys())) - banned_ids
+    zero_posts = {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}
 
     directory = []
     for uid in candidate_ids:
         r_obj = roles_map.get(uid)
-        if r_obj is None and UserRole.objects.filter(telegram_id=uid, is_banned=True).exists():
-            continue
         prof = profiles_map.get(uid)
         act = activities.get(uid, {})
         handle = (
@@ -3262,20 +3344,17 @@ def get_public_members_directory():
             role_parts.append("💎 Cliente")
         role_label = " · ".join(role_parts) if role_parts else "✨ Miembro"
 
-        p_sum = get_member_profile_summary(uid)
-        pt = p_sum.get('posts_total') or {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}
-        total_posts = sum(int(pt.get(k, 0)) for k in ('ig', 'of', 'hot', 'antojo'))
+        pm = post_music_map.get(uid)
+        pt = pm['posts_total'] if pm else zero_posts
+        total_posts = pm['total_posts'] if pm else 0
+        fav_artist = pm['fav_artist'] if pm else ''
+        fav_track = pm['fav_track'] if pm else ''
 
-        top_artists = p_sum.get('top_artists') or []
-        top_tracks = p_sum.get('top_tracks') or []
-        manual_groups = p_sum.get('manual_groups') or ''
-        manual_song = p_sum.get('manual_song') or ''
-
-        fav_artist = top_artists[0]['name'] if top_artists else manual_groups
-        fav_track = top_tracks[0]['name'] if top_tracks else manual_song
-
-        id_hist = get_member_identity_history(uid)
-        prev_handles = [h for h in id_hist.get('previous_handles', []) if h.lower() != (handle or '').lower()]
+        id_rec = all_identities.get(str(uid)) or {}
+        prev_handles = [
+            h for h in (id_rec.get('previous_handles') or [])
+            if h and h.lower() != (handle or '').lower()
+        ]
         directory.append({
             'tg_id': uid,
             'handle': handle,
@@ -3297,8 +3376,8 @@ def get_public_members_directory():
         })
 
     directory.sort(key=lambda x: (not x['is_admin'], not x['is_mod'], not x['is_idol'], -x['total_posts'], -x['msg_week'], x['handle'].lower()))
+    _dcache.set('celestia_public_dir_v1', directory, timeout=20)
     return directory
-
 
 
 # ==============================================================================
