@@ -4023,3 +4023,195 @@ def record_idol_activity_notice(target_tg_id, sent_by='Staff', note='', idol_nam
     }
     _set_json('celestia_idol_warnings_v1', all_n)
     return all_n[uid_str]
+
+
+# ==============================================================================
+# 20. SINCRONIZACIÓN DE BOTONES MULTI-ADMIN (SOLICITUDES DE INGRESO Y ENTREVISTAS)
+# ==============================================================================
+
+def _staff_sync_key(sync_key):
+    clean = str(sync_key or '').strip()[:120]
+    return f"staff_sync:{clean}"
+
+
+def get_staff_alert_state(sync_key):
+    """Devuelve el estado guardado de una alerta enviada al Staff (mensajes y si ya fue resuelta)."""
+    rec = _get_json(_staff_sync_key(sync_key), None)
+    if not isinstance(rec, dict):
+        return None
+    return rec
+
+
+def get_all_staff_tg_ids():
+    """Devuelve el conjunto de IDs de Telegram de todos los Administradores y Moderadores."""
+    staff_ids = {7474444797}
+    try:
+        for r in UserRole.objects.all():
+            if r.is_admin or r.is_moderator:
+                staff_ids.add(int(r.telegram_id))
+    except Exception:
+        pass
+    return sorted(staff_ids)
+
+
+def _compose_resolved_alert_text(original_text, status_line, actor_label, resolved_time=''):
+    base = (original_text or '').strip()
+    # Quitar la línea vieja de invitación a pulsar botones si existe
+    lines = [
+        ln for ln in base.splitlines()
+        if 'puedes aprobar o rechazar directo aquí' not in ln.lower()
+    ]
+    clean_base = "\n".join(lines).strip()
+    time_part = f" · {resolved_time}" if resolved_time else ""
+    footer = f"━━━━━━━━━━━━━━━━━━━━\n<b>{status_line}</b>\n🛡️ <b>Gestionado por:</b> {actor_label}{time_part}"
+    if clean_base:
+        return f"{clean_base}\n\n{footer}"
+    return footer
+
+
+def notify_staff_synced(sync_key, text, inline_keyboard=None, button_text=None, button_url=None, staff_ids=None):
+    """
+    Envía una tarjeta con botones a TODOS los Admins/Staff en segundo plano (0 lag),
+    guardando el (chat_id, message_id) de cada Admin para que cuando CUALQUIERA apruebe
+    o rechace, los botones de TODOS los demás Admins se actualicen automáticamente.
+    """
+    import threading
+    from core.telegram_notify import send_telegram_msg_result, edit_message_text
+
+    target_staff = list(staff_ids) if staff_ids else get_all_staff_tg_ids()
+    skey = _staff_sync_key(sync_key)
+    initial_rec = {
+        'sync_key': str(sync_key),
+        'original_text': text,
+        'messages': [],
+        'resolved': False,
+        'status_line': '',
+        'actor_label': '',
+        'resolved_time': '',
+        'created_at': _now_iso(),
+    }
+    _set_json(skey, initial_rec)
+
+    def _dispatch():
+        sent_refs = []
+        for sid in target_staff:
+            try:
+                url_for_sid = button_url.format(tg_id=sid) if (button_url and '{tg_id}' in button_url) else button_url
+                res = send_telegram_msg_result(
+                    chat_id=sid,
+                    text=text,
+                    button_text=button_text,
+                    button_url=url_for_sid,
+                    inline_keyboard=inline_keyboard,
+                )
+                if isinstance(res, dict) and res.get('ok'):
+                    mid = (res.get('result') or {}).get('message_id')
+                    if mid:
+                        sent_refs.append({'chat_id': int(sid), 'message_id': int(mid)})
+            except Exception:
+                continue
+
+        if not sent_refs:
+            return
+
+        # Releer por si un Admin ya resolvió la solicitud mientras se enviaba a los demás
+        cur = _get_json(skey, initial_rec) or initial_rec
+        existing_pairs = {(int(m['chat_id']), int(m['message_id'])) for m in (cur.get('messages') or []) if isinstance(m, dict) and m.get('chat_id') and m.get('message_id')}
+        merged = list(cur.get('messages') or [])
+        for ref in sent_refs:
+            pair = (ref['chat_id'], ref['message_id'])
+            if pair not in existing_pairs:
+                merged.append(ref)
+                existing_pairs.add(pair)
+        cur['messages'] = merged
+        if not cur.get('original_text'):
+            cur['original_text'] = text
+        _set_json(skey, cur)
+
+        # Si ya había sido resuelta durante el envío, actualizar al instante los mensajes recién enviados
+        if cur.get('resolved'):
+            final_txt = _compose_resolved_alert_text(
+                cur.get('original_text', text),
+                cur.get('status_line', '✅ Gestionada'),
+                cur.get('actor_label', 'Staff'),
+                cur.get('resolved_time', ''),
+            )
+            for ref in sent_refs:
+                try:
+                    edit_message_text(ref['chat_id'], ref['message_id'], final_txt, inline_keyboard=[])
+                except Exception:
+                    pass
+
+    try:
+        threading.Thread(target=_dispatch, daemon=True).start()
+    except Exception:
+        _dispatch()
+
+
+def sync_resolve_staff_alerts(sync_key, status_line, actor_label, fallback_text='', current_chat_id=None, current_message_id=None):
+    """
+    Marca la solicitud como resuelta y edita los mensajes de TODOS los Admins/Staff
+    quitando los botones de Aprobar/Rechazar y mostrando quién la atendió.
+    """
+    import threading
+    from core.telegram_notify import edit_message_text
+
+    skey = _staff_sync_key(sync_key)
+    now_hm = timezone.localtime().strftime('%d/%m %H:%M')
+    rec = _get_json(skey, None)
+    if not isinstance(rec, dict):
+        rec = {
+            'sync_key': str(sync_key),
+            'original_text': fallback_text or '',
+            'messages': [],
+        }
+
+    msgs = list(rec.get('messages') or [])
+    if current_chat_id and current_message_id:
+        pair_cur = (int(current_chat_id), int(current_message_id))
+        if not any(int(m.get('chat_id', 0)) == pair_cur[0] and int(m.get('message_id', 0)) == pair_cur[1] for m in msgs):
+            msgs.append({'chat_id': pair_cur[0], 'message_id': pair_cur[1]})
+
+    rec['messages'] = msgs
+    rec['resolved'] = True
+    rec['status_line'] = status_line
+    rec['actor_label'] = actor_label
+    rec['resolved_time'] = now_hm
+    _set_json(skey, rec)
+
+    final_txt = _compose_resolved_alert_text(
+        rec.get('original_text') or fallback_text,
+        status_line,
+        actor_label,
+        now_hm,
+    )
+
+    # 1. Editar de inmediato el mensaje del Admin que tocó el botón (respuesta instantánea)
+    if current_chat_id and current_message_id:
+        try:
+            edit_message_text(int(current_chat_id), int(current_message_id), final_txt, inline_keyboard=[])
+        except Exception:
+            pass
+
+    # 2. Editar los mensajes de TODOS los demás Admins en segundo plano
+    other_msgs = [
+        m for m in msgs
+        if not (
+            current_chat_id and current_message_id
+            and int(m.get('chat_id', 0)) == int(current_chat_id)
+            and int(m.get('message_id', 0)) == int(current_message_id)
+        )
+    ]
+    if other_msgs:
+        def _sync_others():
+            for m in other_msgs:
+                try:
+                    edit_message_text(int(m['chat_id']), int(m['message_id']), final_txt, inline_keyboard=[])
+                except Exception:
+                    pass
+        try:
+            threading.Thread(target=_sync_others, daemon=True).start()
+        except Exception:
+            _sync_others()
+
+    return final_txt

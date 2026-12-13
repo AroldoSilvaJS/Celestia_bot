@@ -1059,6 +1059,12 @@ def staff_panel(request):
                         uid_int, reviewer=tg_id, group_id=gid, staff_note=staff_note
                     )
                 if ok:
+                    status_lbl = "✅ Entrevista APROBADA (Panel Staff)" if action == 'approve_interview' else "❌ Entrevista RECHAZADA (Panel Staff)"
+                    store.sync_resolve_staff_alerts(
+                        f"interview:{uid_int}",
+                        status_line=status_lbl,
+                        actor_label=py_html.escape(tg_username),
+                    )
                     messages.success(request, msg_txt)
                 else:
                     messages.error(request, msg_txt)
@@ -1077,6 +1083,13 @@ def staff_panel(request):
                 else:
                     res = {'ok': False, 'error': 'TELEGRAM_GROUP_ID no configurado'}
                 store.resolve_join_request(uid_int, 'approved' if action == 'approve_join' else 'declined')
+                if target_chat:
+                    j_lbl = "✅ Solicitud APROBADA (Panel Staff)" if action == 'approve_join' else "❌ Solicitud RECHAZADA (Panel Staff)"
+                    store.sync_resolve_staff_alerts(
+                        f"join:{uid_int}:{target_chat}",
+                        status_line=j_lbl,
+                        actor_label=py_html.escape(tg_username),
+                    )
                 AdminAuditLog.objects.create(
                     admin_tg_id=tg_id, action=action.upper(), target_tg_id=uid_int,
                     details=f"Solicitud de ingreso {'aprobada' if action == 'approve_join' else 'rechazada'}"
@@ -1873,7 +1886,7 @@ def interview_view(request):
             {'text': '✅ Aprobar Registro' if already_member else '✅ Aprobar e Invitar', 'callback_data': f"iv_approve:{tg_id}"},
             {'text': '❌ Rechazar', 'callback_data': f"iv_reject:{tg_id}"},
         ]]
-        _notify_all_staff(staff_msg, inline_keyboard=kb)
+        store.notify_staff_synced(f'interview:{tg_id}', staff_msg, inline_keyboard=kb)
 
         messages.success(request, 'Entrevista enviada al Staff de Celestia. Te avisaremos por el bot en cuanto sea revisada.')
         return redirect(redir)

@@ -883,6 +883,22 @@ def _process_telegram_update(data):
                 parts = cb_data.split(':')
                 if len(parts) == 2 and parts[1].isdigit():
                     target_uid = int(parts[1])
+                    sync_key = f"interview:{target_uid}"
+                    actor_disp = f"@{cb_from.get('username')}" if cb_from.get('username') else (cb_from.get('first_name') or str(cb_uid))
+                    prev_state = store.get_staff_alert_state(sync_key)
+                    if prev_state and prev_state.get('resolved'):
+                        prev_actor = prev_state.get('actor_label') or 'otro Admin'
+                        prev_status = prev_state.get('status_line') or 'Ya gestionada'
+                        answer_callback_query(cb_id, f"ℹ️ Ya fue atendida por {prev_actor}.")
+                        store.sync_resolve_staff_alerts(
+                            sync_key,
+                            status_line=prev_status,
+                            actor_label=prev_actor,
+                            fallback_text=cb_msg.get('text', ''),
+                            current_chat_id=cb_chat_id,
+                            current_message_id=cb_msg_id,
+                        )
+                        return
                     gid_cfg = getattr(settings, 'TELEGRAM_GROUP_ID', None)
                     try:
                         if parts[0] == 'iv_approve':
@@ -894,8 +910,14 @@ def _process_telegram_update(data):
                     except Exception as _cbe:
                         label = f"⚠️ Error al procesar: {_cbe}"
                     answer_callback_query(cb_id, label[:180])
-                    if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, f"{label} · por @{cb_from.get('username') or cb_uid} (ID: <code>{target_uid}</code>)")
+                    store.sync_resolve_staff_alerts(
+                        sync_key,
+                        status_line=label,
+                        actor_label=py_html.escape(actor_disp),
+                        fallback_text=cb_msg.get('text', ''),
+                        current_chat_id=cb_chat_id,
+                        current_message_id=cb_msg_id,
+                    )
                 return
 
             if cb_data.startswith(('join_approve:', 'join_decline:')):
@@ -906,17 +928,39 @@ def _process_telegram_update(data):
                 if len(parts) == 3 and parts[1].isdigit():
                     target_uid = int(parts[1])
                     target_chat = parts[2]
+                    sync_key = f"join:{target_uid}:{target_chat}"
+                    actor_disp = f"@{cb_from.get('username')}" if cb_from.get('username') else (cb_from.get('first_name') or str(cb_uid))
+                    prev_state = store.get_staff_alert_state(sync_key)
+                    if prev_state and prev_state.get('resolved'):
+                        prev_actor = prev_state.get('actor_label') or 'otro Admin'
+                        prev_status = prev_state.get('status_line') or 'Ya gestionada'
+                        answer_callback_query(cb_id, f"ℹ️ Ya fue atendida por {prev_actor}.")
+                        store.sync_resolve_staff_alerts(
+                            sync_key,
+                            status_line=prev_status,
+                            actor_label=prev_actor,
+                            fallback_text=cb_msg.get('text', ''),
+                            current_chat_id=cb_chat_id,
+                            current_message_id=cb_msg_id,
+                        )
+                        return
                     if parts[0] == 'join_approve':
                         res = approve_chat_join_request(target_chat, target_uid)
                         store.resolve_join_request(target_uid, 'approved')
-                        label = "✅ Solicitud APROBADA" if res.get('ok') else "⚠️ Marcada aprobada (revisa permisos)"
+                        label = "✅ Solicitud APROBADA" if res.get('ok') else "⚠️ Marcada aprobada (ya procesada o sin permisos)"
                     else:
                         res = decline_chat_join_request(target_chat, target_uid)
                         store.resolve_join_request(target_uid, 'declined')
                         label = "❌ Solicitud RECHAZADA" if res.get('ok') else "⚠️ Marcada rechazada"
-                    answer_callback_query(cb_id, label)
-                    if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, f"{label} por @{cb_from.get('username') or cb_uid} (ID: <code>{target_uid}</code>)")
+                    answer_callback_query(cb_id, label[:180])
+                    store.sync_resolve_staff_alerts(
+                        sync_key,
+                        status_line=label,
+                        actor_label=py_html.escape(actor_disp),
+                        fallback_text=cb_msg.get('text', ''),
+                        current_chat_id=cb_chat_id,
+                        current_message_id=cb_msg_id,
+                    )
                 return
 
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
@@ -998,10 +1042,12 @@ def _process_telegram_update(data):
                 store.increment_invite_join(j_inv)
             store.save_join_request(j_uid, j_chat_id, username=j_uname, first_name=j_fname, bio=j_bio, invite_link=j_inv)
             handle_disp = f"@{j_uname}" if j_uname else j_fname
+            j_chat_title = (j_chat.get('title') or 'Celestia').strip()
             jr_age = store.estimate_telegram_account_age(j_uid)
-            _notify_staff_tg(
+            store.notify_staff_synced(
+                sync_key=f"join:{j_uid}:{j_chat_id}",
                 text=(
-                    f"🚪 <b>Nueva Solicitud de Ingreso a Celestia</b>\n\n"
+                    f"🚪 <b>Nueva Solicitud de Ingreso — {py_html.escape(j_chat_title)}</b>\n\n"
                     f"👤 <b>Usuario:</b> {py_html.escape(handle_disp)} (<code>{j_uid}</code>)\n"
                     f"📅 <b>Antigüedad de cuenta:</b> {py_html.escape(jr_age['badge_text'])}\n"
                     + (f"📝 <b>Bio:</b> {py_html.escape(j_bio)}\n" if j_bio else "")

@@ -97,7 +97,23 @@ def _do_send_telegram_msg(
         res = tg_api_call('sendMessage', retry_payload, timeout=8)
     if not res.get('ok'):
         print(f"⚠️ Telegram sendMessage falló (chat={chat_id}): {res}")
-    return bool(res.get('ok'))
+    return res
+
+
+def send_telegram_msg_result(
+    chat_id,
+    text,
+    button_text=None,
+    button_url=None,
+    message_thread_id=None,
+    inline_keyboard=None,
+    reply_to_message_id=None,
+):
+    """Envía un mensaje síncrono a Telegram y devuelve la respuesta completa (incluye result.message_id)."""
+    return _do_send_telegram_msg(
+        chat_id, text, button_text, button_url,
+        message_thread_id, inline_keyboard, reply_to_message_id
+    )
 
 
 def send_telegram_msg(
@@ -112,10 +128,11 @@ def send_telegram_msg(
 ):
     """Envía mensajes a Telegram (asíncrono por defecto, síncrono opcional)."""
     if sync:
-        return _do_send_telegram_msg(
+        res = _do_send_telegram_msg(
             chat_id, text, button_text, button_url,
             message_thread_id, inline_keyboard, reply_to_message_id
         )
+        return bool(isinstance(res, dict) and res.get('ok'))
 
     t = threading.Thread(
         target=_do_send_telegram_msg,
