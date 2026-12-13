@@ -191,14 +191,17 @@ def answer_callback_query(callback_query_id, text=''):
     })
 
 
-def edit_message_text(chat_id, message_id, text):
-    return tg_api_call('editMessageText', {
+def edit_message_text(chat_id, message_id, text, inline_keyboard=None):
+    payload = {
         'chat_id': chat_id,
         'message_id': message_id,
         'text': text,
         'parse_mode': 'HTML',
         'disable_web_page_preview': True,
-    })
+    }
+    if inline_keyboard is not None:
+        payload['reply_markup'] = {'inline_keyboard': inline_keyboard}
+    return tg_api_call('editMessageText', payload)
 
 
 def _do_send_telegram_animation(
@@ -314,35 +317,19 @@ def setup_bot_webhook_and_commands(base_url):
 
     commands = [
         {'command': 'start', 'description': 'Abrir Portal Celestia'},
-        {'command': 'parejadeldia', 'description': 'Ver la Pareja Oficial del Día'},
-        {'command': 'dispatch', 'description': 'Lanzar exclusiva o rumor de Dispatch Celestia'},
-        {'command': 'besar', 'description': 'Dar un beso en rol (con contador)'},
-        {'command': 'morder', 'description': 'Dar un mordisco en rol (con contador)'},
-        {'command': 'acorralar', 'description': 'Acorralar en rol (con contador)'},
-        {'command': 'seducir', 'description': 'Provocar o seducir en rol (con GIF y contador)'},
-        {'command': 'susurrar', 'description': 'Susurrar al oído en rol (con GIF y contador)'},
-        {'command': 'nalgada', 'description': 'Dar una nalgada en rol (con GIF y contador)'},
-        {'command': 'acariciar', 'description': 'Acariciar en rol (con GIF y contador)'},
-        {'command': 'abrazar', 'description': 'Dar un abrazo en rol (con GIF y contador)'},
-        {'command': 'juegos', 'description': 'Ver todos los juegos y dinámicas random'},
-        {'command': 'match', 'description': 'Cita sorpresa con alguien al azar'},
-        {'command': 'kmb', 'description': 'Juego Beso, Boda o Bloqueo (3 al azar)'},
-        {'command': 'botella', 'description': 'Girar la botella con reto rápido'},
-        {'command': 'boda', 'description': 'Acta de boda de rol entre 2 miembros'},
-        {'command': 'duelo', 'description': 'Duelo random entre 2 miembros'},
-        {'command': 'oraculo', 'description': 'Consultar una pregunta al Oráculo'},
-        {'command': 'ship', 'description': 'Calcular compatibilidad entre 2 personas'},
-        {'command': 'reto', 'description': 'Lanzar un reto de rol en el chat'},
-        {'command': 'verdad', 'description': 'Lanzar una pregunta de verdad en rol'},
-        {'command': 'preguntar', 'description': 'Hacer pregunta anónima estilo CuriousCat/Ask'},
-        {'command': 'responder', 'description': 'Responder pregunta de tu Buzón Ask'},
-        {'command': 'quienes', 'description': 'Ver historial de @usuario y nombres de un miembro'},
-        {'command': 'confesar', 'description': 'Enviar confesión anónima al grupo'},
+        {'command': 'ayuda', 'description': 'Menú interactivo de comandos por categoría'},
+        {'command': 'idols', 'description': 'Lista oficial de Idols registradas'},
+        {'command': 'libre', 'description': 'Comprobar si una Idol está libre'},
+        {'command': 'seridol', 'description': 'Pasar de Cliente a Idol en 1 paso'},
         {'command': 'perfil', 'description': 'Ver perfil, posts y radar musical'},
         {'command': 'ranking', 'description': 'Ver Top semanal de Idols y chat'},
-        {'command': 'idols', 'description': 'Ver lista oficial de Idols'},
-        {'command': 'libre', 'description': 'Comprobar si una Idol está libre'},
-        {'command': 'hiatus', 'description': 'Activar permiso de ausencia'},
+        {'command': 'hiatus', 'description': 'Activar permiso de ausencia (/hiatus días motivo)'},
+        {'command': 'volvi', 'description': 'Quitar mi Hiatus y volver a estado activo'},
+        {'command': 'preguntar', 'description': 'Hacer pregunta anónima (Buzón Ask)'},
+        {'command': 'confesar', 'description': 'Enviar confesión anónima al grupo'},
+        {'command': 'juegos', 'description': 'Ver juegos y dinámicas del chat'},
+        {'command': 'parejadeldia', 'description': 'Ver la Pareja Oficial del Día'},
+        {'command': 'dispatch', 'description': 'Lanzar exclusiva o rumor de Dispatch'},
         {'command': 'cumples', 'description': 'Ver próximos cumpleaños'},
         {'command': 'reglas', 'description': 'Ver normas de Celestia'},
     ]

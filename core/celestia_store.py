@@ -212,18 +212,21 @@ def record_membership_event(event_type='join'):
 def set_member_hiatus(tg_id, days, reason=''):
     tg_id = int(tg_id)
     profile, _ = UserProfile.objects.get_or_create(telegram_user_id=tg_id)
+    key = f"activity:{tg_id}"
     if days <= 0:
         profile.inactivity_shield_until = None
         profile.save(update_fields=['inactivity_shield_until'])
-        key = f"activity:{tg_id}"
         rec = _get_json(key, {'tg_id': tg_id})
         rec['hiatus_reason'] = ''
+        rec['hiatus_until'] = ''
+        rec['hiatus_expiry_notified'] = True
+        rec['last_seen'] = _now_iso()
         _set_json(key, rec)
+        invalidate_directory_cache()
         return None
     until_dt = timezone.now() + timedelta(days=min(30, int(days)))
     profile.inactivity_shield_until = until_dt
     profile.save(update_fields=['inactivity_shield_until'])
-    key = f"activity:{tg_id}"
     rec = _get_json(key, {
         'tg_id': tg_id,
         'username': profile.username or f"Miembro_{tg_id}",
@@ -234,8 +237,140 @@ def set_member_hiatus(tg_id, days, reason=''):
         'last_seen': _now_iso(),
     })
     rec['hiatus_reason'] = (reason or 'Ausencia registrada')[:140]
+    rec['hiatus_until'] = until_dt.isoformat()
+    rec['hiatus_expiry_notified'] = False
     _set_json(key, rec)
+    invalidate_directory_cache()
     return until_dt
+
+
+def list_active_hiatus_members():
+    """Devuelve lista ordenada de todos los miembros actualmente en Hiatus."""
+    now = timezone.now()
+    active_profiles = list(
+        UserProfile.objects.filter(inactivity_shield_until__gt=now).order_by('inactivity_shield_until')
+    )
+    if not active_profiles:
+        return []
+    uids = [p.telegram_user_id for p in active_profiles]
+    act_keys = [f"activity:{uid}" for uid in uids]
+    reasons_map = {}
+    for row in KingdomSetting.objects.filter(key__in=act_keys):
+        try:
+            rec = json.loads(row.value)
+            reasons_map[int(rec.get('tg_id'))] = rec
+        except Exception:
+            continue
+    idols_map = {}
+    for idl in IdolProfile.objects.filter(telegram_user_id__in=uids).order_by('stage_name'):
+        idols_map.setdefault(idl.telegram_user_id, []).append(idl.stage_name)
+
+    items = []
+    for prof in active_profiles:
+        uid = prof.telegram_user_id
+        rec = reasons_map.get(uid) or {}
+        handle = rec.get('username') or prof.username or f"Miembro_{str(uid)[-4:]}"
+        if handle and not handle.startswith('@') and not handle.startswith('Miembro_') and ' ' not in handle:
+            handle = f"@{handle}"
+        until_dt = prof.inactivity_shield_until
+        days_left = max(1, (until_dt - now).days + (1 if (until_dt - now).seconds > 0 else 0))
+        items.append({
+            'tg_id': uid,
+            'handle': handle,
+            'idols_str': ', '.join(idols_map.get(uid, [])),
+            'days_left': days_left,
+            'until_str': timezone.localtime(until_dt).strftime('%d/%m/%Y'),
+            'reason': (rec.get('hiatus_reason') or 'Sin motivo especificado').strip(),
+        })
+    return items
+
+
+def check_and_notify_expired_hiatus():
+    """Detecta permisos de Hiatus recién vencidos y envía aviso amable por DM al miembro y al Admin."""
+    from core.telegram_notify import send_telegram_msg
+    from django.conf import settings as _settings
+    import html as _h
+
+    now = timezone.now()
+    expired_profiles = list(
+        UserProfile.objects.filter(inactivity_shield_until__isnull=False, inactivity_shield_until__lte=now)
+    )
+    if not expired_profiles:
+        return 0
+
+    uids = [p.telegram_user_id for p in expired_profiles]
+    idols_map = {}
+    for idl in IdolProfile.objects.filter(telegram_user_id__in=uids).order_by('stage_name'):
+        idols_map.setdefault(idl.telegram_user_id, []).append(idl.stage_name)
+
+    base_url = (getattr(_settings, 'APP_BASE_URL', '') or '').strip().rstrip('/')
+    notified = 0
+    staff_lines = []
+
+    for prof in expired_profiles:
+        uid = prof.telegram_user_id
+        key = f"activity:{uid}"
+        rec = _get_json(key, {'tg_id': uid})
+        already_notified = bool(rec.get('hiatus_expiry_notified'))
+
+        prof.inactivity_shield_until = None
+        prof.save(update_fields=['inactivity_shield_until'])
+
+        rec['hiatus_reason'] = ''
+        rec['hiatus_until'] = ''
+        rec['hiatus_expiry_notified'] = True
+        _set_json(key, rec)
+
+        if not already_notified:
+            notified += 1
+            handle = rec.get('username') or prof.username or f"Miembro_{str(uid)[-4:]}"
+            idols_lbl = ', '.join(idols_map.get(uid, []))
+            btn_url = f"{base_url}/celestia/portal/?tg_id={uid}&tab=hiatus" if base_url else None
+            send_telegram_msg(
+                chat_id=uid,
+                text=(
+                    f"☀️ <b>¡Tu permiso de Hiatus en Celestia ha terminado!</b>\n\n"
+                    f"Bienvenid@ de vuelta, <b>{_h.escape(handle)}</b>. Tu cupo vuelve al conteo normal de actividad.\n"
+                    f"💡 Si necesitas extender tu ausencia unos días más, usa <code>/hiatus 7 motivo</code> o el botón de abajo."
+                ),
+                button_text="🌙 Abrir Portal / Extender Hiatus" if btn_url else None,
+                button_url=btn_url,
+            )
+            if idols_lbl:
+                staff_lines.append(f"• <b>{_h.escape(handle)}</b> (🎀 {_h.escape(idols_lbl)})")
+            else:
+                staff_lines.append(f"• <b>{_h.escape(handle)}</b>")
+
+    if staff_lines:
+        send_telegram_msg(
+            chat_id=7474444797,
+            text=(
+                f"☀️ <b>Aviso automático — Hiatus finalizados</b>\n\n"
+                + "\n".join(staff_lines)
+                + "\n\n<i>Ya volvieron a estado activo en el radar de Celestia.</i>"
+            ),
+        )
+    if notified:
+        invalidate_directory_cache()
+    return notified
+
+
+def trigger_hiatus_expiry_check_bg():
+    """Ejecuta check_and_notify_expired_hiatus en segundo plano como máximo cada 30 min."""
+    from django.core.cache import cache as _hcache
+    import threading
+    if _hcache.get('celestia_hiatus_expiry_chk_v1'):
+        return
+    _hcache.set('celestia_hiatus_expiry_chk_v1', True, timeout=1800)
+    def _run():
+        try:
+            check_and_notify_expired_hiatus()
+        except Exception:
+            pass
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except Exception:
+        pass
 
 
 def get_member_activity(tg_id):

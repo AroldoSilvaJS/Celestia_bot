@@ -722,6 +722,106 @@ def _process_telegram_update(data):
             )
 
     try:
+        def _build_help_menu(cat='main', is_staff_flag=False, in_group=True, uid_for_link=0):
+            portal_link = _bot_url("entrar") if in_group else f"{_app_url()}/?tg_id={uid_for_link}"
+            if cat == 'idols':
+                txt = (
+                    "🎀 <b>COMANDOS DE IDOLS Y REGISTRO</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    "• <code>/idols</code> o <code>/ocupadas</code> — Ver lista oficial de Idols\n"
+                    "• <code>/libre Nombre</code> — Comprobar si una Idol está libre\n"
+                    "• <code>/seridol</code> — Pasar de Cliente a Idol en 1 paso\n"
+                    "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot) y música\n"
+                    "• <code>/ranking</code> — Ver Top semanal de Idols y chat\n"
+                    "• <code>/quienes</code> — Ver historial de @usuario y nombres (responde a un msg)"
+                )
+            elif cat == 'juegos':
+                txt = (
+                    "🎲 <b>JUEGOS Y DINÁMICAS EN EL CHAT</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    "• <code>/parejadeldia</code> — Ver la Pareja Oficial del Día\n"
+                    "• <code>/dispatch</code> — Lanzar exclusiva o rumor de Dispatch\n"
+                    "• <code>/match</code> — Cita sorpresa con alguien al azar\n"
+                    "• <code>/kmb</code> — Beso, Boda o Bloqueo (3 al azar)\n"
+                    "• <code>/botella</code> — Girar la botella con reto rápido\n"
+                    "• <code>/boda</code> — Acta de boda de rol entre 2 miembros\n"
+                    "• <code>/duelo</code> — Duelo random entre 2 miembros\n"
+                    "• <code>/ship</code> — Medidor de compatibilidad\n"
+                    "• <code>/reto</code> · <code>/verdad</code> · <code>/oraculo</code>"
+                )
+            elif cat == 'rp':
+                txt = (
+                    "💋 <b>ACCIONES DE ROL CON GIF Y CONTADOR</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    "<i>Responde al mensaje de alguien y escribe:</i>\n"
+                    "• <code>/besar</code> — Dar un beso apasionado\n"
+                    "• <code>/abrazar</code> — Dar un abrazo cálido\n"
+                    "• <code>/acariciar</code> — Acariciar con cariño\n"
+                    "• <code>/morder</code> — Dar un mordisco juguetón\n"
+                    "• <code>/acorralar</code> — Acorralar contra la pared\n"
+                    "• <code>/seducir</code> — Provocar o seducir en rol\n"
+                    "• <code>/susurrar</code> — Susurrar al oído\n"
+                    "• <code>/nalgada</code> — Dar una nalgada en rol"
+                )
+            elif cat == 'util':
+                txt = (
+                    "🛠️ <b>COMUNIDAD, AUSENCIAS Y BUZONES</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    "• <code>/hiatus 7 motivo</code> — Activar permiso de ausencia\n"
+                    "• <code>/volvi</code> — Quitar tu Hiatus antes de tiempo\n"
+                    "• <code>/hiatus lista</code> — Ver quiénes están en Hiatus\n"
+                    "• <code>/preguntar @user texto</code> — Pregunta anónima (Ask)\n"
+                    "• <code>/responder ID texto</code> — Responder una pregunta Ask\n"
+                    "• <code>/confesar texto</code> — Enviar confesión anónima\n"
+                    "• <code>/cumples</code> — Ver próximos cumpleaños\n"
+                    "• <code>/reglas</code> — Ver normas de Celestia\n"
+                    "• <code>/ticket mensaje</code> — Ticket privado al Staff (en DM)"
+                )
+            elif cat == 'staff':
+                txt = (
+                    "🛡️ <b>COMANDOS EXCLUSIVOS DE STAFF</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    "• <code>/censo</code> — Publicar tarjeta de registro en 1 toque\n"
+                    "• <code>/hiatus lista</code> — Ver ausencias activas con fechas\n"
+                    "• <code>/warn</code> · <code>/mute</code> · <code>/unmute</code> · <code>/ban</code> — Moderación (en reply)\n"
+                    "• <code>/expediente</code> — Ver historial de avisos (en reply)\n"
+                    "• <code>/addgif accion</code> — Añadir GIF personalizado (responde a un GIF)\n"
+                    "• <code>/cleargifs accion</code> — Restaurar GIFs por defecto"
+                )
+            else:
+                txt = (
+                    "✨ <b>CENTRO DE AYUDA — CELESTIA</b> ✨\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    "Toca una categoría abajo para ver sus comandos sin ensuciar el chat:\n\n"
+                    "🎀 <b>Idols y Rol</b> — Lista, cupos, debut y perfil\n"
+                    "🎲 <b>Juegos</b> — Dispatch, Pareja del Día, Ship, Retos\n"
+                    "💋 <b>Acciones RP</b> — Besos, abrazos, GIFs interactivos\n"
+                    "🛠️ <b>Utilidades</b> — Hiatus, Ask anónimo, Confesiones, Cumples"
+                )
+
+            def _lbl(key, label):
+                return f"• {label} •" if cat == key else label
+
+            kb = [
+                [
+                    {'text': _lbl('idols', '🎀 Idols y Rol'), 'callback_data': 'help_cat:idols'},
+                    {'text': _lbl('juegos', '🎲 Juegos'), 'callback_data': 'help_cat:juegos'},
+                ],
+                [
+                    {'text': _lbl('rp', '💋 Acciones RP'), 'callback_data': 'help_cat:rp'},
+                    {'text': _lbl('util', '🛠️ Utilidades'), 'callback_data': 'help_cat:util'},
+                ],
+            ]
+            row3 = []
+            if is_staff_flag:
+                row3.append({'text': _lbl('staff', '🛡️ Staff'), 'callback_data': 'help_cat:staff'})
+            if cat != 'main':
+                row3.append({'text': '🏠 Inicio Ayuda', 'callback_data': 'help_cat:main'})
+            if row3:
+                kb.append(row3)
+            kb.append([{'text': '✦ Abrir Portal Celestia', 'url': portal_link}])
+            return txt, kb
+
         # 1. CALLBACK QUERIES (Botones Aprobar/Rechazar solicitudes de ingreso)
         cb = data.get('callback_query')
         if cb:
@@ -742,6 +842,38 @@ def _process_telegram_update(data):
                 store.ensure_group_member_registered(cb_uid, username=cb_uname, first_name=cb_fname, is_bot=False)
                 store.record_group_activity(cb_uid, username=cb_uname, first_name=cb_fname, is_group_msg=False)
                 answer_callback_query(cb_id, "✅ ¡Listo! Ya quedaste registrado/a automáticamente en Celestia.")
+                return
+
+            if cb_data.startswith('help_cat:'):
+                cat_key = cb_data.split(':', 1)[1].strip().lower()
+                is_st_cb = _is_staff_id(cb_uid)
+                if cat_key == 'staff' and not is_st_cb:
+                    answer_callback_query(cb_id, "Esta sección es solo para el Staff de Celestia.")
+                    return
+                cb_chat_type = (cb_msg.get('chat') or {}).get('type', 'private')
+                in_grp_cb = cb_chat_type in ('group', 'supergroup')
+                h_txt, h_kb = _build_help_menu(cat=cat_key, is_staff_flag=is_st_cb, in_group=in_grp_cb, uid_for_link=cb_uid)
+                if cb_chat_id and cb_msg_id:
+                    edit_message_text(cb_chat_id, cb_msg_id, h_txt, inline_keyboard=h_kb)
+                answer_callback_query(cb_id, "")
+                return
+
+            if cb_data.startswith('hiatus_end:'):
+                parts_h = cb_data.split(':', 1)
+                if len(parts_h) == 2 and parts_h[1].isdigit():
+                    target_h_uid = int(parts_h[1])
+                    if cb_uid != target_h_uid and not _is_staff_id(cb_uid):
+                        answer_callback_query(cb_id, "Solo la persona dueña o el Staff puede quitar este Hiatus.")
+                        return
+                    store.set_member_hiatus(target_h_uid, 0)
+                    cb_actor = f"@{cb_from.get('username')}" if cb_from.get('username') else (cb_from.get('first_name') or 'Miembro')
+                    answer_callback_query(cb_id, "☀️ ¡Hiatus finalizado! Bienvenid@ de vuelta.")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(
+                            cb_chat_id,
+                            cb_msg_id,
+                            f"☀️ <b>Hiatus finalizado antes de tiempo</b> ({py_html.escape(cb_actor)})\n<i>¡Bienvenid@ de vuelta a Celestia! Tu estado ya figura como activo.</i>",
+                        )
                 return
 
             if cb_data.startswith(('iv_approve:', 'iv_reject:')):
@@ -1233,18 +1365,105 @@ def _process_telegram_update(data):
                 )
             return
 
+        # Verificar en segundo plano si venció algún Hiatus (máx. cada 30 min, 0 lag)
+        store.trigger_hiatus_expiry_check_bg()
+
         # ==============================================================
-        # COMANDO: /hiatus <dias> [motivo]
+        # COMANDO: /ayuda (/help, /comandos) — Menú interactivo por categorías
         # ==============================================================
-        if text.startswith('/hiatus'):
-            parts = raw_text.split(None, 2)
-            days = int(parts[1]) if (len(parts) >= 2 and parts[1].isdigit()) else 7
-            days = max(1, min(30, days))
-            reason = parts[2].strip() if len(parts) >= 3 else 'Registrado desde chat'
-            store.set_member_hiatus(user_id, days, reason)
+        if text.startswith(('/ayuda', '/help', '/comandos', '!ayuda', '!comandos')):
+            h_txt, h_kb = _build_help_menu(
+                cat='main',
+                is_staff_flag=_is_staff_id(user_id),
+                in_group=is_group,
+                uid_for_link=user_id,
+            )
             send_telegram_msg(
                 chat_id=chat_id,
-                text=f"🌙 <b>Permiso de ausencia activado</b> para {py_html.escape(handle_real)} por <b>{days} días</b>.",
+                text=h_txt,
+                inline_keyboard=h_kb,
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        # ==============================================================
+        # COMANDO: /volvi (/finhiatus, /quitarhiatus, /regrese)
+        # ==============================================================
+        if text.startswith(('/volvi', '/volví', '/finhiatus', '/quitarhiatus', '/regrese', '/regresé')):
+            prof_h = UserProfile.objects.filter(telegram_user_id=user_id).first()
+            if prof_h and prof_h.is_shield_active:
+                store.set_member_hiatus(user_id, 0)
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"☀️ <b>¡Bienvenid@ de vuelta, {py_html.escape(handle_real)}!</b>\n"
+                        f"Tu permiso de Hiatus fue finalizado y tu cuenta ya vuelve a estado <b>Activo</b>."
+                    ),
+                    message_thread_id=message_thread_id,
+                )
+            else:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"ℹ️ {py_html.escape(handle_real)}, no tienes ningún permiso de Hiatus activo en este momento.",
+                    message_thread_id=message_thread_id,
+                )
+            return
+
+        # ==============================================================
+        # COMANDO: /hiatus <dias> [motivo]  |  /hiatus lista
+        # ==============================================================
+        if text.startswith(('/hiatus', '/enhiatus')):
+            parts = raw_text.split(None, 2)
+            arg1 = parts[1].strip().lower() if len(parts) >= 2 else ''
+            if text.startswith('/enhiatus') or arg1 in ('lista', 'list', 'activos', 'ver', 'quienes', 'todos'):
+                active_list = store.list_active_hiatus_members()
+                if not active_list:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="🌙 <b>Permisos de Hiatus Activos</b>\n\n<i>Actualmente no hay ningún miembro en Hiatus.</i>",
+                        message_thread_id=message_thread_id,
+                    )
+                    return
+                lines = [
+                    f"🌙 <b>MIEMBROS EN HIATUS ACTIVO ({len(active_list)})</b>",
+                    "━━━━━━━━━━━━━━━━━━━━",
+                ]
+                for it in active_list[:30]:
+                    idol_part = f" · 🎀 <i>{py_html.escape(it['idols_str'])}</i>" if it['idols_str'] else ""
+                    lines.append(
+                        f"• <b>{py_html.escape(it['handle'])}</b>{idol_part}\n"
+                        f"   ⏳ Quedan <b>{it['days_left']}d</b> (hasta {it['until_str']}) — <i>{py_html.escape(it['reason'][:80])}</i>"
+                    )
+                lines.append("━━━━━━━━━━━━━━━━━━━━\n💡 <i>Usa <code>/volvi</code> para terminar tu Hiatus antes de tiempo.</i>")
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="\n".join(lines),
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if len(parts) >= 2 and parts[1].isdigit():
+                days = int(parts[1])
+                reason = parts[2].strip() if len(parts) >= 3 else 'Registrado desde chat'
+            elif len(parts) >= 2:
+                days = 7
+                reason = raw_text.split(None, 1)[1].strip()
+            else:
+                days = 7
+                reason = 'Registrado desde chat'
+            days = max(1, min(30, days))
+            until_dt = store.set_member_hiatus(user_id, days, reason)
+            until_str = timezone.localtime(until_dt).strftime('%d/%m/%Y') if until_dt else ''
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"🌙 <b>Permiso de Hiatus activado</b>\n\n"
+                    f"👤 <b>Miembro:</b> {py_html.escape(handle_real)}\n"
+                    f"📅 <b>Duración:</b> {days} días (hasta <b>{until_str}</b>)\n"
+                    f"📝 <b>Motivo:</b> <i>{py_html.escape(reason[:120])}</i>\n\n"
+                    f"🛡️ <i>Tu cupo queda protegido. Si regresas antes, toca el botón de abajo o escribe <code>/volvi</code>.</i>"
+                ),
+                inline_keyboard=[[{'text': '☀️ Ya volví (Quitar Hiatus)', 'callback_data': f'hiatus_end:{user_id}'}]],
                 message_thread_id=message_thread_id,
             )
             return
