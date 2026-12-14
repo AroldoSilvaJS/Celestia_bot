@@ -720,21 +720,21 @@
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-fuchsia-400/35 flex flex-col gap-3">
             <div class="flex items-center justify-between gap-2">
                 <div>
-                    <h2 class="text-sm font-bold text-fuchsia-200">🌟 Citas de Rol &amp; Calificaciones (1–10)</h2>
-                    <p class="text-[11px] text-slate-400">Comandos: <span class="font-mono text-amber-300">/disponible</span> · <span class="font-mono text-amber-300">/citas</span> · <span class="font-mono text-amber-300">/toprol</span></p>
+                    <h2 class="text-sm font-bold text-fuchsia-200">🌟 Citas de Rol, Auto-Cierre &amp; Historial</h2>
+                    <p class="text-[11px] text-slate-400">
+                        <span class="font-mono text-amber-300">/disponible</span> · <span class="font-mono text-amber-300">/buscorol</span> · <span class="font-mono text-amber-300">/citas</span> · <span class="font-mono text-amber-300">/forzarcierre</span>
+                    </p>
                 </div>
                 <span class="px-2 py-0.5 rounded-md bg-fuchsia-500/20 border border-fuchsia-400/35 text-[10.5px] font-mono font-bold text-fuchsia-200 shrink-0">
                     {{ active_rp_sessions|length }} activas
                 </span>
             </div>
-            <p class="text-[11px] text-slate-300 leading-relaxed">
-                Tip rápido: entra al Tema del grupo donde quieres que funcionen las citas y escribe <code class="text-amber-300 font-mono">/temacitas</code>, o ajusta el Topic ID y el mínimo de minutos aquí:
-            </p>
+
             <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=herramientas" class="flex flex-col gap-2.5">
                 {% csrf_token %}
                 <input type="hidden" name="tg_id" value="{{ tg_id }}">
                 <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                <input type="hidden" name="active_tab" value="herramientas">
+                <input type="hidden" name="back_tab" value="herramientas">
                 <input type="hidden" name="action" value="save_rp_topic_config">
                 <div class="grid grid-cols-2 gap-2">
                     <div>
@@ -748,9 +748,209 @@
                                class="w-full min-h-[38px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
                     </div>
                 </div>
-                <button type="submit" class="w-full min-h-[40px] rounded-xl bg-fuchsia-400 text-slate-950 font-bold text-xs active:scale-[0.98] transition-transform">
-                    Guardar Configuración de Citas
-                </button>
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="text-[10px] text-slate-400 block mb-1">Expirar libre (h)</label>
+                        <input type="number" name="auto_expire_available_hours" min="1" max="24" value="{{ rp_topic_cfg.auto_expire_available_hours|default:4 }}"
+                               class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400 block mb-1">Recordar rol (h)</label>
+                        <input type="number" name="active_remind_hours" min="1" max="12" value="{{ rp_topic_cfg.active_remind_hours|default:4 }}"
+                               class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400 block mb-1">Auto-cerrar rol (h)</label>
+                        <input type="number" name="auto_close_active_hours" min="2" max="24" value="{{ rp_topic_cfg.auto_close_active_hours|default:6 }}"
+                               class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white font-mono">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="submit" class="w-full min-h-[38px] rounded-xl bg-fuchsia-400 text-slate-950 font-bold text-xs active:scale-[0.98] transition-transform">
+                        Guardar Reglas
+                    </button>
+                    <button type="submit" formaction="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=herramientas"
+                            onclick="this.form.querySelector('input[name=action]').value='run_rp_cleanup_now'"
+                            class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-fuchsia-400/40 text-fuchsia-200 font-bold text-xs active:scale-[0.98] transition-transform">
+                        🧹 Limpiar colgadas
+                    </button>
+                </div>
+            </form>
+
+            <!-- Citas activas con botón de cierre forzado -->
+            {% if active_rp_sessions %}
+            <div class="pt-2.5 border-t border-white/10 flex flex-col gap-2">
+                <p class="text-[11px] font-bold text-amber-200">⚡ Citas abiertas ahora (Forzar cierre en 1 toque)</p>
+                {% for a_rp in active_rp_sessions %}
+                <div class="p-2.5 rounded-xl bg-slate-950/90 border border-white/10 flex items-center justify-between gap-2 text-[11px]">
+                    <div class="min-w-0">
+                        <p class="font-bold text-white truncate">
+                            <span class="font-mono text-fuchsia-300">#{{ a_rp.id }}</span>
+                            {% if a_rp.status == 'seeking' %}
+                                🔍 {{ a_rp.client_handle }} busca rol
+                            {% else %}
+                                🎀 {{ a_rp.idol_name }}{% if a_rp.client_handle %} × {{ a_rp.client_handle }}{% endif %}
+                            {% endif %}
+                        </p>
+                        <p class="text-[10px] text-slate-400">
+                            Estado: <strong class="text-amber-300">{{ a_rp.status }}</strong>{% if a_rp.note %} · «{{ a_rp.note|truncatechars:45 }}»{% endif %}
+                        </p>
+                    </div>
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=herramientas"
+                          onsubmit="return confirm('¿Forzar cierre de la cita #{{ a_rp.id }} y limpiar los botones en Telegram?')">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="herramientas">
+                        <input type="hidden" name="action" value="force_close_rp_session">
+                        <input type="hidden" name="session_id" value="{{ a_rp.id }}">
+                        <button type="submit" class="min-h-[32px] px-2.5 rounded-lg bg-rose-500/20 border border-rose-400/50 text-[10.5px] font-bold text-rose-200 shrink-0">
+                            🛑 Forzar cierre
+                        </button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <!-- Historial filtrable de Citas y Reseñas -->
+            <div class="pt-2.5 border-t border-white/10 flex flex-col gap-2">
+                <p class="text-[11px] font-bold text-sky-200">📜 Historial Filtrable de Roles &amp; Reseñas</p>
+                <form method="GET" action="/celestia/staff/" class="flex flex-col gap-1.5">
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="tab" value="herramientas">
+                    <input type="text" name="rp_q" value="{{ rp_q }}" placeholder="Buscar por Idol, @cliente, #ID o reseña..."
+                           class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white placeholder-slate-500">
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <select name="rp_status" class="min-h-[34px] rounded-xl bg-slate-950 border border-white/15 px-2 text-[11px] text-white">
+                            <option value="">Todos estados</option>
+                            <option value="active" {% if rp_status == 'active' %}selected{% endif %}>En curso</option>
+                            <option value="completed" {% if rp_status == 'completed' %}selected{% endif %}>Completados</option>
+                            <option value="cancelled" {% if rp_status == 'cancelled' %}selected{% endif %}>Cancelados</option>
+                            <option value="forced" {% if rp_status == 'forced' %}selected{% endif %}>Auto/Forzados</option>
+                        </select>
+                        <select name="rp_rating" class="min-h-[34px] rounded-xl bg-slate-950 border border-white/15 px-2 text-[11px] text-white">
+                            <option value="">Todas notas</option>
+                            <option value="with_review" {% if rp_rating == 'with_review' %}selected{% endif %}>Con reseña</option>
+                            <option value="low" {% if rp_rating == 'low' %}selected{% endif %}>Bajas (≤5)</option>
+                            <option value="high" {% if rp_rating == 'high' %}selected{% endif %}>Altas (≥8)</option>
+                        </select>
+                        <button type="submit" class="min-h-[34px] rounded-xl bg-sky-500/20 border border-sky-400/40 text-[11px] font-bold text-sky-200">
+                            Filtrar
+                        </button>
+                    </div>
+                </form>
+
+                {% if rp_history %}
+                <div class="flex flex-col gap-1.5 max-h-[280px] overflow-y-auto pr-0.5">
+                    {% for row in rp_history %}
+                    <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 flex flex-col gap-1 text-[11px]">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-bold text-white truncate">
+                                <span class="font-mono text-slate-400">#{{ row.id }}</span>
+                                {{ row.idol_name }} <span class="text-slate-400">×</span> {{ row.client_handle }}
+                            </span>
+                            <span class="text-[10px] font-mono text-slate-400 shrink-0">{{ row.date_label }}</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <span class="px-1.5 py-0.5 rounded bg-white/5 text-slate-200 font-semibold">{{ row.status_label }}</span>
+                            {% if row.duration_str != '—' %}
+                            <span class="font-mono text-slate-300">⏱️ {{ row.duration_str }}</span>
+                            {% endif %}
+                            {% if row.rating %}
+                            <span class="font-bold {% if row.rating <= 5 %}text-rose-300{% else %}text-amber-300{% endif %}">⭐ {{ row.rating }}/10</span>
+                            {% endif %}
+                            {% if row.close_reason == 'staff_forced' %}
+                            <span class="text-rose-300">🛡️ Forzado ({{ row.closed_by }})</span>
+                            {% elif row.close_reason == 'auto_closed' or row.close_reason == 'auto_expired' %}
+                            <span class="text-amber-300">⏰ Auto</span>
+                            {% endif %}
+                        </div>
+                        {% if row.review_text %}
+                        <p class="text-[10.5px] text-fuchsia-200/90 italic">💬 «{{ row.review_text }}»</p>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-[11px] text-slate-500 text-center py-2">No hay sesiones que coincidan con el filtro.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- AVISO AUTOMÁTICO DE INACTIVIDAD DE IDOLS ANTES DE LIBERAR CUPO -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/35 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-bold text-amber-200">🤖 Aviso Automático de Inactividad (Idols)</h2>
+                    <p class="text-[11px] text-slate-400">Avisa a Idols inactivas con plazo de gracia (respeta Hiatus) y manda resumen al Staff</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 {% if inactivity_auto_cfg.enabled %}bg-emerald-500/20 border border-emerald-400/40 text-emerald-200{% else %}bg-slate-800 border border-white/10 text-slate-400{% endif %}">
+                    {% if inactivity_auto_cfg.enabled %}ACTIVO{% else %}PAUSADO{% endif %}
+                </span>
+            </div>
+
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=herramientas" class="flex flex-col gap-2.5">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="back_tab" value="herramientas">
+                <input type="hidden" name="action" value="save_inactivity_auto_config">
+
+                <label class="flex items-center justify-between min-h-[36px] text-xs text-slate-200 cursor-pointer">
+                    <span>Activar revisión automática cada 6 horas</span>
+                    <input type="checkbox" name="enabled" value="1" {% if inactivity_auto_cfg.enabled %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                </label>
+
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="text-[10px] text-slate-400 block mb-1">Días inactiva</label>
+                        <input type="number" name="warn_days" min="2" max="30" value="{{ inactivity_auto_cfg.warn_days|default:7 }}"
+                               class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400 block mb-1">Plazo gracia (h)</label>
+                        <input type="number" name="grace_hours" min="6" max="72" value="{{ inactivity_auto_cfg.grace_hours|default:24 }}"
+                               class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400 block mb-1">Re-aviso (días)</label>
+                        <input type="number" name="cooldown_days" min="1" max="14" value="{{ inactivity_auto_cfg.cooldown_days|default:3 }}"
+                               class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white font-mono">
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-1 text-[11px] text-slate-300">
+                    <label class="flex items-center justify-between min-h-[30px] cursor-pointer">
+                        <span>Enviar DM preventivo a la Idol (con plazo de gracia)</span>
+                        <input type="checkbox" name="notify_idol_dm" value="1" {% if inactivity_auto_cfg.notify_idol_dm %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                    </label>
+                    <label class="flex items-center justify-between min-h-[30px] cursor-pointer">
+                        <span>Enviar resumen al Staff (avisadas + plazo vencido)</span>
+                        <input type="checkbox" name="notify_staff_dm" value="1" {% if inactivity_auto_cfg.notify_staff_dm %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                    </label>
+                    <label class="flex items-center justify-between min-h-[30px] cursor-pointer">
+                        <span>Omitir cuentas del Staff en avisos automáticos</span>
+                        <input type="checkbox" name="skip_staff" value="1" {% if inactivity_auto_cfg.skip_staff %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                    </label>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="submit" class="w-full min-h-[38px] rounded-xl bg-amber-400 text-slate-950 font-bold text-xs active:scale-[0.98] transition-transform">
+                        Guardar Radar Auto
+                    </button>
+                    <button type="submit"
+                            onclick="this.form.querySelector('input[name=action]').value='run_inactivity_auto_now'"
+                            class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-amber-400/40 text-amber-200 font-bold text-xs active:scale-[0.98] transition-transform">
+                        📡 Revisar ahora
+                    </button>
+                </div>
+                {% if inactivity_auto_cfg.last_run_summary %}
+                <p class="text-[10.5px] text-slate-400 font-mono">
+                    Última revisión: {{ inactivity_auto_cfg.last_run_summary }}
+                </p>
+                {% endif %}
             </form>
         </div>
 

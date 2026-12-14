@@ -878,11 +878,34 @@ def idols_directory(request):
             'posts_week': posts_week_cnt,
             'posts_total': posts_total_cnt,
             'last_notice': last_notice,
-            'rp_rating_str': (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('avg_rating_str', 'Sin notas'),
-            'rp_ratings_count': int((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('ratings_count', 0)),
-            'rp_hours_str': (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_hours_str', '0m'),
-            'rp_week_hours_str': (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_week_hours_str', '0m'),
-            'rp_sessions': int((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_sessions', 0)),
+            'rp_rating_str': (
+                ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('avg_rating_str')
+                if ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('ratings_count', 0) > 0
+                else (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('avg_rating_str', 'Sin notas')
+            ),
+            'rp_ratings_count': int(
+                ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('ratings_count')
+                or (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('ratings_count', 0)
+            ),
+            'rp_hours_str': (
+                ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('hours_str')
+                if ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('sessions', 0) > 0
+                else (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_hours_str', '0m')
+            ),
+            'rp_week_hours_str': (
+                ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('week_hours_str')
+                if ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('sessions', 0) > 0
+                else (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_week_hours_str', '0m')
+            ),
+            'rp_sessions': int(
+                ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('sessions')
+                or (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_sessions', 0)
+            ),
+            'rp_reviews': (
+                ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('recent_reviews')
+                or (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('recent_reviews')
+                or []
+            )[:4],
         }
         grouped_dict[grp_title].append(item_dict)
         flat_idols_list.append(item_dict)
@@ -1281,16 +1304,66 @@ def staff_panel(request):
         elif action == 'save_rp_topic_config':
             raw_tid = (request.POST.get('rp_topic_id') or '').strip()
             raw_min = (request.POST.get('min_minutes_to_rate') or '5').strip()
+            raw_exp = (request.POST.get('auto_expire_available_hours') or '4').strip()
+            raw_rem = (request.POST.get('active_remind_hours') or '4').strip()
+            raw_cls = (request.POST.get('auto_close_active_hours') or '6').strip()
             clear_flag = (raw_tid == '' or raw_tid == '0')
             cfg_rp = store.save_rp_topic_config(
                 chat_id=gid,
                 topic_id=None if clear_flag else raw_tid,
                 min_minutes_to_rate=raw_min,
+                auto_expire_available_hours=raw_exp,
+                active_remind_hours=raw_rem,
+                auto_close_active_hours=raw_cls,
                 clear_topic=clear_flag,
             )
             messages.success(
                 request,
-                f"🌟 Configuración de Citas & Rol guardada (Tema: {cfg_rp['topic_id'] or 'Cualquiera'} · Mínimo para calificar: {cfg_rp['min_minutes_to_rate']} min)."
+                f"🌟 Configuración de Citas guardada (Tema: {cfg_rp['topic_id'] or 'Cualquiera'} · Mín: {cfg_rp['min_minutes_to_rate']}m · Expirar: {cfg_rp['auto_expire_available_hours']}h · Auto-cierre rol: {cfg_rp['auto_close_active_hours']}h)."
+            )
+            return redirect(base_redirect)
+
+        elif action == 'force_close_rp_session':
+            raw_sid = (request.POST.get('session_id') or '').strip()
+            reason_fc = (request.POST.get('reason') or '').strip()[:120]
+            if raw_sid.isdigit():
+                sess_fc, err_fc = store.force_close_rp_session(int(raw_sid), tg_id, staff_label=tg_username, reason=reason_fc)
+                if err_fc:
+                    messages.error(request, err_fc)
+                else:
+                    messages.success(request, f"🛡️ Cita #{sess_fc['id']} cerrada forzosamente y actualizada en Telegram.")
+            return redirect(base_redirect)
+
+        elif action == 'run_rp_cleanup_now':
+            res_cl = store.run_rp_auto_cleanup()
+            messages.success(
+                request,
+                f"🧹 Revisión de citas completada: {res_cl.get('expired', 0)} expiradas, {res_cl.get('reminded', 0)} recordatorios, {res_cl.get('auto_closed', 0)} roles auto-cerrados."
+            )
+            return redirect(base_redirect)
+
+        elif action == 'save_inactivity_auto_config':
+            cfg_ia = store.save_inactivity_auto_config(
+                enabled=(request.POST.get('enabled') == '1'),
+                warn_days=(request.POST.get('warn_days') or '7').strip(),
+                grace_hours=(request.POST.get('grace_hours') or '24').strip(),
+                cooldown_days=(request.POST.get('cooldown_days') or '3').strip(),
+                notify_idol_dm=(request.POST.get('notify_idol_dm') == '1'),
+                notify_staff_dm=(request.POST.get('notify_staff_dm') == '1'),
+                skip_staff=(request.POST.get('skip_staff') == '1'),
+            )
+            st_ia = "ACTIVADO" if cfg_ia['enabled'] else "DESACTIVADO"
+            messages.success(
+                request,
+                f"🤖 Aviso automático de inactividad {st_ia} ({cfg_ia['warn_days']} días · plazo de gracia {cfg_ia['grace_hours']}h)."
+            )
+            return redirect(base_redirect)
+
+        elif action == 'run_inactivity_auto_now':
+            res_ia = store.run_inactivity_auto_alert_check(force=True, actor_label=tg_username)
+            messages.success(
+                request,
+                f"📡 Revisión ejecutada ({res_ia.get('checked', 0)} Idols): {res_ia.get('warned', 0)} avisadas hoy · {res_ia.get('grace_expired', 0)} con plazo de gracia vencido."
             )
             return redirect(base_redirect)
 
@@ -1748,6 +1821,16 @@ def staff_panel(request):
         'rp_gif_catalog': store.get_rp_gif_catalog_summary(),
         'rp_topic_cfg': store.get_rp_topic_config(),
         'active_rp_sessions': store.list_active_rp_sessions(),
+        'rp_q': (request.GET.get('rp_q') or '').strip()[:60],
+        'rp_status': (request.GET.get('rp_status') or '').strip()[:20],
+        'rp_rating': (request.GET.get('rp_rating') or '').strip()[:20],
+        'rp_history': store.search_rp_sessions(
+            query=(request.GET.get('rp_q') or '').strip(),
+            status_filter=(request.GET.get('rp_status') or '').strip(),
+            rating_filter=(request.GET.get('rp_rating') or '').strip(),
+            limit=35,
+        ),
+        'inactivity_auto_cfg': store.get_inactivity_auto_config(),
         'hiatus_count': hiatus_count,
         'total_idols': total_idols,
         'inspected_member': inspected_member,
