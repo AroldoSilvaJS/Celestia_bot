@@ -439,9 +439,11 @@ def idols_directory(request):
                 messages.error(request, "Ya ocupas tus 2 cupos de Idol. Usa «Cambiar» en una de tus tarjetas para reemplazarla.")
                 return redirect(redir_idols)
 
-            # Anti-evasión del límite mensual de 3 cambios: si liberó una Idol este mes y vuelve a registrar otra, consume 1 cambio
+            # Anti-evasión del límite mensual de 3 cambios (por nivel de cupo):
+            # solo consume 1 cambio si el usuario liberó ese mismo nivel de cupo este mes;
+            # agregar una Idol secundaria (cupo #2) nunca descuenta cambios por liberaciones del cupo #1.
             quota = store.get_idol_change_quota(tg_id)
-            counts_as_swap = (quota.get('pending_release_swaps', 0) > 0) and (not is_mod)
+            counts_as_swap = (not is_mod) and store.will_register_count_as_swap(tg_id, my_count)
             if counts_as_swap and not quota.get('can_change', False):
                 messages.error(
                     request,
@@ -512,6 +514,7 @@ def idols_directory(request):
                     old_name='Cupo liberado',
                     new_name=new_idol.stage_name,
                     consume_pending_release=True,
+                    target_slot=my_count + 1,
                 )
                 if was_client:
                     messages.success(
@@ -663,9 +666,10 @@ def idols_directory(request):
 
             released_name = idol.stage_name
             owner_tg = idol.telegram_user_id
+            slots_before = IdolProfile.objects.filter(telegram_user_id=owner_tg).count()
             idol.delete()
             if owner_tg == tg_id and not is_mod:
-                store.mark_idol_self_release(tg_id, released_name=released_name)
+                store.mark_idol_self_release(tg_id, released_name=released_name, slots_before=slots_before)
             if is_mod and owner_tg != tg_id:
                 AdminAuditLog.objects.create(
                     admin_tg_id=tg_id,
@@ -932,7 +936,8 @@ def idols_directory(request):
 
     change_quota = store.get_idol_change_quota(tg_id)
     can_change_now = is_mod or change_quota['can_change']
-    can_register_more = (len(my_idols) < 2 or is_admin) and (is_mod or change_quota['pending_release_swaps'] == 0 or change_quota['can_change'])
+    next_reg_counts_as_swap = (not is_mod) and store.will_register_count_as_swap(tg_id, len(my_idols))
+    can_register_more = (len(my_idols) < 2 or is_admin) and (is_mod or (not next_reg_counts_as_swap) or change_quota['can_change'])
     empty_slot_numbers = list(range(len(my_idols) + 1, 3))
     is_idol_role = (len(my_idols) > 0) or bool(role_obj and role_obj.role == 'idol')
     is_client_role = not is_idol_role
@@ -953,6 +958,7 @@ def idols_directory(request):
         'empty_slot_numbers': empty_slot_numbers,
         'can_register_more': can_register_more,
         'can_change_now': can_change_now,
+        'next_reg_counts_as_swap': next_reg_counts_as_swap,
         'change_quota': change_quota,
         'group_suggestions': group_suggestions,
         'occupied_idols_json': _json.dumps(occupied_payload),
@@ -1491,6 +1497,20 @@ def staff_panel(request):
             return redirect(base_redirect)
 
         # --- K-SYNC. AUTO-REGISTRAR MIEMBROS DEL GRUPO COMO CLIENTES (SIN BOTS) ---
+        elif action == 'refund_idol_change_quota':
+            t_uid = request.POST.get('target_tg_id', '').strip()
+            if t_uid.isdigit():
+                new_q = store.refund_idol_change_quota(int(t_uid), amount=1)
+                AdminAuditLog.objects.create(
+                    admin_tg_id=tg_id,
+                    action='REFUND_IDOL_CHANGE_QUOTA',
+                    target_tg_id=int(t_uid),
+                    details=f"Devolvió +1 cambio mensual de Idol (quedó en {new_q['used']}/{new_q['limit']}).",
+                )
+                messages.success(request, f"✨ Se devolvió +1 cambio mensual al usuario {t_uid} (ahora {new_q['used']}/{new_q['limit']}).")
+                return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=moderacion&inspect={t_uid}")
+            return redirect(base_redirect)
+
         elif action == 'reset_idol_change_quota':
             t_uid = request.POST.get('target_tg_id', '').strip()
             if t_uid.isdigit():
@@ -1826,6 +1846,11 @@ def interview_view(request):
                         'owner_username': tg_username,
                     },
                 )
+                try:
+                    cur_cnt = IdolProfile.objects.filter(telegram_user_id=tg_id).count()
+                    store.clear_pending_release_for_slot(tg_id, cur_cnt)
+                except Exception:
+                    pass
                 messages.success(request, f'✦ ¡Registro completado! Quedaste como Idol con {idol_name} ({idol_group}).')
             else:
                 messages.success(request, '✦ ¡Registro completado! Quedaste registrado/a como Cliente en Celestia.')

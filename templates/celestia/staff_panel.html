@@ -472,17 +472,32 @@
                         </p>
                     </div>
                     {% if inspected_idol_quota.used > 0 or inspected_idol_quota.pending_release_swaps > 0 %}
-                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
-                        {% csrf_token %}
-                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
-                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                        <input type="hidden" name="back_tab" value="moderacion">
-                        <input type="hidden" name="action" value="reset_idol_change_quota">
-                        <input type="hidden" name="target_tg_id" value="{{ inspected_member.tg_id }}">
-                        <button type="submit" class="min-h-[34px] px-2.5 rounded-lg bg-amber-400/20 border border-amber-400/50 text-[11px] font-bold text-amber-200 shrink-0">
-                            Reiniciar 0/3
-                        </button>
-                    </form>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        {% if inspected_idol_quota.used > 0 %}
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="moderacion">
+                            <input type="hidden" name="action" value="refund_idol_change_quota">
+                            <input type="hidden" name="target_tg_id" value="{{ inspected_member.tg_id }}">
+                            <button type="submit" class="min-h-[34px] px-2.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-200">
+                                +1 devolver
+                            </button>
+                        </form>
+                        {% endif %}
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="moderacion">
+                            <input type="hidden" name="action" value="reset_idol_change_quota">
+                            <input type="hidden" name="target_tg_id" value="{{ inspected_member.tg_id }}">
+                            <button type="submit" class="min-h-[34px] px-2.5 rounded-lg bg-amber-400/20 border border-amber-400/50 text-[11px] font-bold text-amber-200">
+                                Reiniciar 0/3
+                            </button>
+                        </form>
+                    </div>
                     {% endif %}
                 </div>
                 {% endif %}

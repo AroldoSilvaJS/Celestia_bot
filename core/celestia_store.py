@@ -3891,10 +3891,52 @@ def _next_month_reset_label():
     return f"1 de {_SPANISH_MONTHS.get(next_m, 'mes siguiente')}"
 
 
+def _extract_released_slots(rec):
+    """
+    Devuelve la lista ordenada de niveles de cupo (1, 2, ...) liberados voluntariamente este mes.
+    Compatibilidad: registros antiguos que solo tenían pending_release_swaps se tratan como cupo 1
+    para nunca penalizar injustamente la creación de una Idol secundaria (cupo 2).
+    """
+    if not isinstance(rec, dict):
+        return []
+    raw_slots = rec.get('released_slots')
+    if isinstance(raw_slots, list):
+        cleaned = []
+        for s in raw_slots[:5]:
+            try:
+                val = int(s)
+                if val >= 1:
+                    cleaned.append(val)
+            except (TypeError, ValueError):
+                continue
+        return cleaned
+    legacy_cnt = max(0, min(5, int(rec.get('pending_release_swaps', 0) or 0)))
+    return [1] * legacy_cnt
+
+
+def _consume_matching_released_slot(slots_list, target_slot):
+    """
+    Consume el cupo liberado más pequeño que cubra `target_slot` (s >= target_slot).
+    Devuelve (nueva_lista, consumido_bool).
+    """
+    t_slot = max(1, int(target_slot or 1))
+    slots = list(slots_list or [])
+    matching_idx = None
+    matching_val = None
+    for idx, val in enumerate(slots):
+        if val >= t_slot and (matching_val is None or val < matching_val):
+            matching_val = val
+            matching_idx = idx
+    if matching_idx is None:
+        return slots, False
+    slots.pop(matching_idx)
+    return slots, True
+
+
 def get_idol_change_quota(tg_id):
     """
     Devuelve el estado mensual de cambios de Idol para un usuario:
-    used (0..3+), limit (3), remaining, pending_release_swaps, month_key, next_reset, history.
+    used (0..3+), limit (3), remaining, pending_release_swaps, released_slots, month_key, next_reset, history.
     Se reinicia automáticamente el día 1 de cada mes.
     """
     uid_str = str(int(tg_id)) if tg_id else '0'
@@ -3909,11 +3951,13 @@ def get_idol_change_quota(tg_id):
             'month_key': m_key,
             'used': 0,
             'pending_release_swaps': 0,
+            'released_slots': [],
             'history': [],
         }
 
     used = int(rec.get('used', 0))
-    pending_swaps = int(rec.get('pending_release_swaps', 0))
+    released_slots = _extract_released_slots(rec)
+    pending_swaps = len(released_slots)
     remaining = max(0, IDOL_MONTHLY_CHANGE_LIMIT - used)
     now = timezone.localtime(timezone.now())
 
@@ -3925,12 +3969,51 @@ def get_idol_change_quota(tg_id):
         'remaining': remaining,
         'can_change': remaining > 0,
         'pending_release_swaps': pending_swaps,
+        'released_slots': released_slots,
+        'last_released_name': (rec.get('last_released_name') or '')[:60],
         'next_reset': _next_month_reset_label(),
         'history': list(rec.get('history') or []),
     }
 
 
-def record_idol_change_usage(tg_id, old_name, new_name, consume_pending_release=False):
+def will_register_count_as_swap(tg_id, current_idol_count):
+    """
+    Indica si registrar una nueva Idol estando con `current_idol_count` Idols activas
+    cuenta como 1 cambio mensual (solo si el usuario liberó voluntariamente ese mismo
+    nivel de cupo o superior este mes). Agregar una 2ª Idol (cupo secundario nuevo)
+    cuando solo se liberó un cupo #1 NUNCA descuenta cambios.
+    """
+    target_slot = max(1, int(current_idol_count or 0) + 1)
+    q = get_idol_change_quota(tg_id)
+    return any(s >= target_slot for s in q.get('released_slots', []))
+
+
+def clear_pending_release_for_slot(tg_id, new_idol_count=1):
+    """
+    Limpia un cupo liberado pendiente cuando una Idol se asigna por Staff o registro directo,
+    evitando que quede un swap pendiente fantasma que luego descuente al añadir una 2ª Idol.
+    """
+    uid_str = str(int(tg_id))
+    m_key = _current_month_key()
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if not isinstance(all_q, dict):
+        return False
+    rec = all_q.get(uid_str)
+    if not isinstance(rec, dict) or rec.get('month_key') != m_key:
+        return False
+    slots = _extract_released_slots(rec)
+    if not slots:
+        return False
+    new_slots, consumed = _consume_matching_released_slot(slots, new_idol_count)
+    if consumed:
+        rec['released_slots'] = new_slots
+        rec['pending_release_swaps'] = len(new_slots)
+        all_q[uid_str] = rec
+        _set_json('celestia_idol_changes_v1', all_q)
+    return consumed
+
+
+def record_idol_change_usage(tg_id, old_name, new_name, consume_pending_release=False, target_slot=1):
     """Consume 1 de los 3 cambios mensuales de Idol permitidos y guarda el historial del mes."""
     uid_str = str(int(tg_id))
     m_key = _current_month_key()
@@ -3944,16 +4027,24 @@ def record_idol_change_usage(tg_id, old_name, new_name, consume_pending_release=
             'month_key': m_key,
             'used': 0,
             'pending_release_swaps': 0,
+            'released_slots': [],
             'history': [],
         }
 
     rec['used'] = int(rec.get('used', 0)) + 1
-    if consume_pending_release and int(rec.get('pending_release_swaps', 0)) > 0:
-        rec['pending_release_swaps'] = int(rec.get('pending_release_swaps', 0)) - 1
+    slots = _extract_released_slots(rec)
+    if consume_pending_release and slots:
+        slots, _ = _consume_matching_released_slot(slots, target_slot)
+    rec['released_slots'] = slots
+    rec['pending_release_swaps'] = len(slots)
+
+    display_old = old_name or 'Cupo liberado'
+    if display_old == 'Cupo liberado' and rec.get('last_released_name'):
+        display_old = f"Cupo liberado ({rec['last_released_name']})"
 
     hist = list(rec.get('history') or [])
     hist.insert(0, {
-        'old': (old_name or 'Cupo liberado')[:60],
+        'old': display_old[:60],
         'new': (new_name or '')[:60],
         'date': timezone.localtime(timezone.now()).strftime('%d/%m %H:%M'),
     })
@@ -3963,11 +4054,11 @@ def record_idol_change_usage(tg_id, old_name, new_name, consume_pending_release=
     return get_idol_change_quota(tg_id)
 
 
-def mark_idol_self_release(tg_id, released_name=''):
+def mark_idol_self_release(tg_id, released_name='', slots_before=1):
     """
-    Marca que el usuario liberó voluntariamente una Idol este mes.
-    Si vuelve a registrar otra Idol este mismo mes, contará como 1 cambio mensual
-    (evitando evadir el límite de 3 cambios/mes liberando y registrando de nuevo).
+    Marca que el usuario liberó voluntariamente una Idol este mes (guardando cuántos cupos
+    tenía activos antes de liberar). Si vuelve a ocupar ese mismo nivel de cupo este mes,
+    contará como 1 cambio mensual; pero expandir a una 2ª Idol nueva nunca descontará cambios.
     """
     uid_str = str(int(tg_id))
     m_key = _current_month_key()
@@ -3981,15 +4072,38 @@ def mark_idol_self_release(tg_id, released_name=''):
             'month_key': m_key,
             'used': 0,
             'pending_release_swaps': 0,
+            'released_slots': [],
             'history': [],
         }
 
-    rec['pending_release_swaps'] = min(5, int(rec.get('pending_release_swaps', 0)) + 1)
+    slots = _extract_released_slots(rec)
+    if len(slots) < 5:
+        slots.append(max(1, int(slots_before or 1)))
+    rec['released_slots'] = slots
+    rec['pending_release_swaps'] = len(slots)
     if released_name:
         rec['last_released_name'] = released_name[:60]
     all_q[uid_str] = rec
     _set_json('celestia_idol_changes_v1', all_q)
     return rec
+
+
+def refund_idol_change_quota(tg_id, amount=1):
+    """Permite al Admin/Staff devolver 1 (o más) cambios mensuales al miembro sin borrar el resto."""
+    uid_str = str(int(tg_id))
+    m_key = _current_month_key()
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if not isinstance(all_q, dict):
+        return get_idol_change_quota(tg_id)
+    rec = all_q.get(uid_str)
+    if not isinstance(rec, dict) or rec.get('month_key') != m_key:
+        return get_idol_change_quota(tg_id)
+    rec['used'] = max(0, int(rec.get('used', 0)) - max(1, int(amount or 1)))
+    rec['released_slots'] = []
+    rec['pending_release_swaps'] = 0
+    all_q[uid_str] = rec
+    _set_json('celestia_idol_changes_v1', all_q)
+    return get_idol_change_quota(tg_id)
 
 
 def reset_idol_change_quota(tg_id):

@@ -480,6 +480,12 @@ def admin_panel(request, admin_tg_id):
                     'bio': f"Idol asignada por Staff ({group_name or 'K-Pop'}).",
                 },
             )
+            try:
+                from core import celestia_store as _cstore
+                _cnt = IdolProfile.objects.filter(telegram_user_id=target_id).count()
+                _cstore.clear_pending_release_for_slot(target_id, _cnt)
+            except Exception:
+                pass
             r_obj, _ = UserRole.objects.get_or_create(telegram_id=target_id, defaults={'role': 'idol', 'staff_role': 'none'})
             r_obj.role = 'idol'
             if str(target_id) == str(ADMIN_TG_ID):

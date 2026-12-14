@@ -132,7 +132,13 @@
                         </div>
                         <div>
                             <p class="text-xs font-bold text-amber-200">Cupo #{{ slot_num }} disponible</p>
-                            <p class="text-[11px] text-slate-400">Toca aquí para registrar una Idol en 3 pasos</p>
+                            <p class="text-[11px] text-slate-400">
+                                {% if next_reg_counts_as_swap and not is_mod %}
+                                    Reemplaza cupo liberado (usa 1 cambio mensual)
+                                {% else %}
+                                    Toca aquí para registrar sin gastar cambios del mes
+                                {% endif %}
+                            </p>
                         </div>
                     </div>
                     <span class="text-xs font-bold text-amber-300 shrink-0">Registrar →</span>
@@ -281,7 +287,15 @@
                 <p class="text-[11px] text-slate-300">Al confirmar, tu cuenta pasará automáticamente a rol Idol</p>
                 {% else %}
                 <h2 class="text-sm font-bold text-amber-200">✨ Registrar Nueva Idol</h2>
-                <p class="text-[11px] text-slate-400">Verificamos en tiempo real que el personaje esté libre</p>
+                <p class="text-[11px] {% if next_reg_counts_as_swap and not is_mod %}text-amber-200{% else %}text-emerald-300/90{% endif %}">
+                    {% if is_mod %}
+                        Modo Staff: sin límite mensual.
+                    {% elif next_reg_counts_as_swap %}
+                        ⚠️ Como liberaste una Idol de este cupo este mes, registrar consumirá 1 cambio ({{ change_quota.remaining }}/{{ change_quota.limit }}).
+                    {% else %}
+                        ✨ Registrar en un cupo libre NO consume cambios mensuales.
+                    {% endif %}
+                </p>
                 {% endif %}
             </div>
             <button type="button" onclick="closeAllDrawers()" class="min-w-[36px] min-h-[36px] rounded-lg bg-slate-900 text-slate-300 text-sm">✕</button>
