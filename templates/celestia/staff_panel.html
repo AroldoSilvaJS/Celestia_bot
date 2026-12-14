@@ -701,6 +701,44 @@
     <!-- ========================================================= -->
     <section id="stab-herramientas" class="flex flex-col gap-4 {% if active_tab != 'herramientas' %}hidden{% endif %}">
 
+        <!-- Configuración del Sistema de Citas de Rol y Calificaciones (1-10) -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-fuchsia-400/35 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-bold text-fuchsia-200">🌟 Citas de Rol &amp; Calificaciones (1–10)</h2>
+                    <p class="text-[11px] text-slate-400">Comandos: <span class="font-mono text-amber-300">/disponible</span> · <span class="font-mono text-amber-300">/citas</span> · <span class="font-mono text-amber-300">/toprol</span></p>
+                </div>
+                <span class="px-2 py-0.5 rounded-md bg-fuchsia-500/20 border border-fuchsia-400/35 text-[10.5px] font-mono font-bold text-fuchsia-200 shrink-0">
+                    {{ active_rp_sessions|length }} activas
+                </span>
+            </div>
+            <p class="text-[11px] text-slate-300 leading-relaxed">
+                Tip rápido: entra al Tema del grupo donde quieres que funcionen las citas y escribe <code class="text-amber-300 font-mono">/temacitas</code>, o ajusta el Topic ID y el mínimo de minutos aquí:
+            </p>
+            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=herramientas" class="flex flex-col gap-2.5">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="active_tab" value="herramientas">
+                <input type="hidden" name="action" value="save_rp_topic_config">
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-[10.5px] text-slate-400 block mb-1">Topic ID (vacío = libre)</label>
+                        <input type="number" name="rp_topic_id" value="{{ rp_topic_cfg.topic_id|default:'' }}" placeholder="Ej: 156264"
+                               class="w-full min-h-[38px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="text-[10.5px] text-slate-400 block mb-1">Min. para calificar (1–10)</label>
+                        <input type="number" name="min_minutes_to_rate" min="0" max="60" value="{{ rp_topic_cfg.min_minutes_to_rate|default:5 }}"
+                               class="w-full min-h-[38px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white font-mono">
+                    </div>
+                </div>
+                <button type="submit" class="w-full min-h-[40px] rounded-xl bg-fuchsia-400 text-slate-950 font-bold text-xs active:scale-[0.98] transition-transform">
+                    Guardar Configuración de Citas
+                </button>
+            </form>
+        </div>
+
         <!-- Editor de Bienvenida y Reglas -->
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <h2 class="text-sm font-semibold text-white">Bienvenida y Reglas de Celestia</h2>

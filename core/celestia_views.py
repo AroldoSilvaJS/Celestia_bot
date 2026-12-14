@@ -821,6 +821,7 @@ def idols_directory(request):
 
     notices_map = store.get_idol_activity_notices()
     post_music_bulk = store.get_all_post_music_map()
+    rp_stats_bulk = store.get_all_rp_stats_map()
     grouped_dict = defaultdict(list)
     flat_idols_list = []
     occupied_payload = []
@@ -873,6 +874,11 @@ def idols_directory(request):
             'posts_week': posts_week_cnt,
             'posts_total': posts_total_cnt,
             'last_notice': last_notice,
+            'rp_rating_str': (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('avg_rating_str', 'Sin notas'),
+            'rp_ratings_count': int((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('ratings_count', 0)),
+            'rp_hours_str': (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_hours_str', '0m'),
+            'rp_week_hours_str': (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_week_hours_str', '0m'),
+            'rp_sessions': int((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_sessions', 0)),
         }
         grouped_dict[grp_title].append(item_dict)
         flat_idols_list.append(item_dict)
@@ -1266,6 +1272,22 @@ def staff_panel(request):
             return redirect(base_redirect)
 
         # --- F. GUÍA Y BIENVENIDA ---
+        elif action == 'save_rp_topic_config':
+            raw_tid = (request.POST.get('rp_topic_id') or '').strip()
+            raw_min = (request.POST.get('min_minutes_to_rate') or '5').strip()
+            clear_flag = (raw_tid == '' or raw_tid == '0')
+            cfg_rp = store.save_rp_topic_config(
+                chat_id=gid,
+                topic_id=None if clear_flag else raw_tid,
+                min_minutes_to_rate=raw_min,
+                clear_topic=clear_flag,
+            )
+            messages.success(
+                request,
+                f"🌟 Configuración de Citas & Rol guardada (Tema: {cfg_rp['topic_id'] or 'Cualquiera'} · Mínimo para calificar: {cfg_rp['min_minutes_to_rate']} min)."
+            )
+            return redirect(base_redirect)
+
         elif action == 'save_guide':
             welcome_enabled = request.POST.get('welcome_enabled') == '1'
             welcome_message = request.POST.get('welcome_message', '').strip()[:600]
@@ -1704,6 +1726,8 @@ def staff_panel(request):
         'warning_count': warning_count,
         'inactive_or_warning_count': inactive_or_warning_count,
         'rp_gif_catalog': store.get_rp_gif_catalog_summary(),
+        'rp_topic_cfg': store.get_rp_topic_config(),
+        'active_rp_sessions': store.list_active_rp_sessions(),
         'hiatus_count': hiatus_count,
         'total_idols': total_idols,
         'inspected_member': inspected_member,

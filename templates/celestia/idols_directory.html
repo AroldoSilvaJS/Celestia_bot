@@ -567,6 +567,12 @@
                             <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-400 font-mono mt-1">
                                 <span>💬 {{ item.msg_week }} msgs/sem</span>
                                 <span>📸 {{ item.posts_week }} posts/sem</span>
+                                {% if item.rp_ratings_count > 0 %}
+                                <span class="text-amber-300 font-bold">⭐ {{ item.rp_rating_str }} ({{ item.rp_ratings_count }})</span>
+                                {% endif %}
+                                {% if item.rp_sessions > 0 %}
+                                <span class="text-fuchsia-300">🎬 {{ item.rp_hours_str }} rol</span>
+                                {% endif %}
                                 <span>⏱️ {{ item.days_inactive_label }}</span>
                             </div>
                         </div>
@@ -673,7 +679,7 @@
                     </div>
                     <p class="text-[11px] text-slate-300 truncate">{{ item.owner }}</p>
                     <p class="text-[10.5px] text-slate-400 font-mono mt-0.5">
-                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem ({{ item.msg_total }} tot) · 📸 {{ item.posts_week }} sem ({{ item.posts_total }} tot)
+                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem · 📸 {{ item.posts_week }} sem{% if item.rp_sessions > 0 %} · 🎬 {{ item.rp_week_hours_str }}/sem{% endif %}{% if item.rp_ratings_count > 0 %} · ⭐ {{ item.rp_rating_str }}{% endif %}
                     </p>
                 </div>
             </div>

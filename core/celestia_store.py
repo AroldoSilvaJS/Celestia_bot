@@ -4215,3 +4215,554 @@ def sync_resolve_staff_alerts(sync_key, status_line, actor_label, fallback_text=
             _sync_others()
 
     return final_txt
+
+
+# ==============================================================================
+# 21. SISTEMA DE CITAS, TIEMPO DE ROL Y CALIFICACIÓN OFICIAL (1 AL 10)
+# ==============================================================================
+
+DEFAULT_RP_TOPIC_CONFIG = {
+    'chat_id': None,
+    'topic_id': None,
+    'topic_name': '',
+    'min_minutes_to_rate': 5,
+    'auto_expire_available_hours': 3,
+}
+
+
+def get_rp_topic_config():
+    cfg = _get_json('celestia_rp_topic_cfg_v1', None)
+    if not isinstance(cfg, dict):
+        return dict(DEFAULT_RP_TOPIC_CONFIG)
+    merged = dict(DEFAULT_RP_TOPIC_CONFIG)
+    merged.update(cfg)
+    return merged
+
+
+def save_rp_topic_config(chat_id=None, topic_id=None, topic_name=None, min_minutes_to_rate=None, clear_topic=False):
+    cfg = get_rp_topic_config()
+    if clear_topic:
+        cfg['topic_id'] = None
+        cfg['chat_id'] = None
+        cfg['topic_name'] = ''
+    else:
+        if chat_id is not None:
+            cfg['chat_id'] = str(chat_id)
+        if topic_id is not None:
+            cfg['topic_id'] = int(topic_id) if str(topic_id).isdigit() and int(topic_id) > 0 else None
+        if topic_name is not None:
+            cfg['topic_name'] = str(topic_name).strip()[:80]
+    if min_minutes_to_rate is not None:
+        try:
+            mm = max(0, min(60, int(min_minutes_to_rate)))
+            cfg['min_minutes_to_rate'] = mm
+        except (ValueError, TypeError):
+            pass
+    _set_json('celestia_rp_topic_cfg_v1', cfg)
+    return cfg
+
+
+def format_rp_duration(seconds):
+    secs = max(0, int(seconds or 0))
+    if secs < 60:
+        return f"{secs}s"
+    total_mins = secs // 60
+    hrs = total_mins // 60
+    mins = total_mins % 60
+    if hrs <= 0:
+        return f"{mins} min"
+    if mins == 0:
+        return f"{hrs}h"
+    return f"{hrs}h {mins:02d}m"
+
+
+def format_rp_minutes(total_minutes):
+    mins = max(0, int(round(total_minutes or 0)))
+    if mins == 0:
+        return "0m"
+    hrs = mins // 60
+    rem = mins % 60
+    if hrs <= 0:
+        return f"{rem}m"
+    if rem == 0:
+        return f"{hrs}h"
+    return f"{hrs}h {rem:02d}m"
+
+
+def _load_rp_sessions():
+    raw = _get_json('celestia_rp_sessions_v1', {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_rp_sessions(sessions_dict):
+    active_statuses = ('available', 'requested', 'accepted', 'in_progress', 'completed')
+    if len(sessions_dict) > 160:
+        active_items = {k: v for k, v in sessions_dict.items() if isinstance(v, dict) and v.get('status') in active_statuses}
+        closed_items = sorted(
+            [(k, v) for k, v in sessions_dict.items() if k not in active_items and isinstance(v, dict)],
+            key=lambda kv: int(kv[1].get('id', 0)),
+            reverse=True,
+        )[:120]
+        pruned = dict(active_items)
+        for k, v in closed_items:
+            pruned[k] = v
+        sessions_dict = pruned
+    _set_json('celestia_rp_sessions_v1', sessions_dict)
+
+
+def _load_rp_stats_raw():
+    raw = _get_json('celestia_rp_stats_v1', {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_rp_stats_raw(stats_dict):
+    _set_json('celestia_rp_stats_v1', stats_dict)
+
+
+def _default_rp_user_stat():
+    return {
+        'idol_sessions': 0,
+        'idol_minutes': 0,
+        'idol_week_minutes': 0,
+        'idol_week_sessions': 0,
+        'week_key': _current_week_key(),
+        'ratings_sum': 0,
+        'ratings_count': 0,
+        'last_ratings': [],
+        'client_sessions': 0,
+        'client_minutes': 0,
+        'client_week_minutes': 0,
+        'last_rp_at': '',
+    }
+
+
+def _enrich_rp_stat_row(raw_row):
+    wk = _current_week_key()
+    r = dict(_default_rp_user_stat())
+    if isinstance(raw_row, dict):
+        r.update(raw_row)
+    if r.get('week_key') != wk:
+        r['idol_week_minutes'] = 0
+        r['idol_week_sessions'] = 0
+        r['client_week_minutes'] = 0
+    cnt = int(r.get('ratings_count', 0) or 0)
+    rsum = int(r.get('ratings_sum', 0) or 0)
+    avg = round(rsum / cnt, 1) if cnt > 0 else None
+    idol_mins = int(r.get('idol_minutes', 0) or 0)
+    idol_wmins = int(r.get('idol_week_minutes', 0) or 0)
+    client_mins = int(r.get('client_minutes', 0) or 0)
+    client_wmins = int(r.get('client_week_minutes', 0) or 0)
+    return {
+        'idol_sessions': int(r.get('idol_sessions', 0) or 0),
+        'idol_minutes': idol_mins,
+        'idol_hours_str': format_rp_minutes(idol_mins),
+        'idol_week_minutes': idol_wmins,
+        'idol_week_hours_str': format_rp_minutes(idol_wmins),
+        'idol_week_sessions': int(r.get('idol_week_sessions', 0) or 0),
+        'ratings_count': cnt,
+        'ratings_sum': rsum,
+        'avg_rating': avg,
+        'avg_rating_str': f"{avg:.1f}/10" if avg is not None else "Sin notas",
+        'last_ratings': list(r.get('last_ratings') or [])[:10],
+        'client_sessions': int(r.get('client_sessions', 0) or 0),
+        'client_minutes': client_mins,
+        'client_hours_str': format_rp_minutes(client_mins),
+        'client_week_minutes': client_wmins,
+        'client_week_hours_str': format_rp_minutes(client_wmins),
+        'last_rp_at': r.get('last_rp_at') or '',
+    }
+
+
+def get_rp_user_stats(tg_id):
+    stats = _load_rp_stats_raw()
+    return _enrich_rp_stat_row(stats.get(str(int(tg_id))))
+
+
+def get_all_rp_stats_map():
+    """Carga en UNA sola consulta las estadísticas de rol y calificaciones de todos los miembros."""
+    stats = _load_rp_stats_raw()
+    out = {}
+    for k, v in stats.items():
+        if str(k).isdigit():
+            out[int(k)] = _enrich_rp_stat_row(v)
+    return out
+
+
+def get_rp_session(session_id):
+    sessions = _load_rp_sessions()
+    rec = sessions.get(str(session_id))
+    return dict(rec) if isinstance(rec, dict) else None
+
+
+def _expire_stale_rp_sessions(sessions):
+    cfg = get_rp_topic_config()
+    exp_hrs = max(1, int(cfg.get('auto_expire_available_hours', 3) or 3))
+    now = timezone.now()
+    changed = False
+    for sid, s in list(sessions.items()):
+        if not isinstance(s, dict):
+            continue
+        st = s.get('status')
+        if st == 'available':
+            dt = _parse_iso(s.get('created_at'))
+            if dt and (now - dt).total_seconds() > exp_hrs * 3600:
+                s['status'] = 'cancelled'
+                s['ended_at'] = _now_iso()
+                changed = True
+        elif st == 'in_progress':
+            dt = _parse_iso(s.get('started_at'))
+            if dt and (now - dt).total_seconds() > 12 * 3600:
+                s['status'] = 'completed'
+                s['ended_at'] = _now_iso()
+                s['duration_seconds'] = 6 * 3600
+                s['can_rate'] = True
+                changed = True
+    return changed
+
+
+def list_active_rp_sessions():
+    sessions = _load_rp_sessions()
+    if _expire_stale_rp_sessions(sessions):
+        _save_rp_sessions(sessions)
+    active_st = ('available', 'requested', 'accepted', 'in_progress')
+    items = [s for s in sessions.values() if isinstance(s, dict) and s.get('status') in active_st]
+    items.sort(key=lambda x: int(x.get('id', 0)), reverse=True)
+    return items
+
+
+def find_active_rp_session_for_user(tg_id, statuses=('in_progress', 'accepted', 'requested', 'available')):
+    uid = int(tg_id)
+    sessions = _load_rp_sessions()
+    if _expire_stale_rp_sessions(sessions):
+        _save_rp_sessions(sessions)
+    for st in statuses:
+        for s in sorted(sessions.values(), key=lambda x: int(x.get('id', 0)) if isinstance(x, dict) else 0, reverse=True):
+            if not isinstance(s, dict) or s.get('status') != st:
+                continue
+            if int(s.get('idol_tg_id', 0)) == uid or int(s.get('client_tg_id') or 0) == uid:
+                return dict(s)
+    return None
+
+
+def create_rp_availability(idol_tg_id, idol_handle, idol_name, note='', chat_id=None, topic_id=None):
+    uid = int(idol_tg_id)
+    sessions = _load_rp_sessions()
+    if _expire_stale_rp_sessions(sessions):
+        _save_rp_sessions(sessions)
+
+    for s in sessions.values():
+        if isinstance(s, dict) and int(s.get('idol_tg_id', 0)) == uid and s.get('status') in ('available', 'requested', 'accepted', 'in_progress'):
+            return dict(s), 'already_open'
+
+    seq = int(_get_json('celestia_rp_seq_v1', 0) or 0) + 1
+    _set_json('celestia_rp_seq_v1', seq)
+
+    session = {
+        'id': seq,
+        'status': 'available',
+        'idol_tg_id': uid,
+        'idol_handle': str(idol_handle or f"Idol_{str(uid)[-4:]}")[:80],
+        'idol_name': str(idol_name or idol_handle or 'Idol')[:100],
+        'note': (note or '').strip()[:160],
+        'client_tg_id': None,
+        'client_handle': '',
+        'chat_id': int(chat_id) if chat_id else None,
+        'topic_id': int(topic_id) if topic_id else None,
+        'message_id': None,
+        'created_at': _now_iso(),
+        'requested_at': None,
+        'accepted_at': None,
+        'started_at': None,
+        'ended_at': None,
+        'duration_seconds': 0,
+        'rating': None,
+        'rated_at': None,
+        'can_rate': False,
+    }
+    sessions[str(seq)] = session
+    _save_rp_sessions(sessions)
+    return dict(session), 'created'
+
+
+def attach_rp_session_message(session_id, message_id):
+    sessions = _load_rp_sessions()
+    s = sessions.get(str(session_id))
+    if isinstance(s, dict) and message_id:
+        s['message_id'] = int(message_id)
+        _save_rp_sessions(sessions)
+
+
+def request_rp_session(session_id, client_tg_id, client_handle):
+    uid = int(client_tg_id)
+    sessions = _load_rp_sessions()
+    s = sessions.get(str(session_id))
+    if not isinstance(s, dict):
+        return None, "Esta tarjeta de disponibilidad ya no existe."
+    if s.get('status') != 'available':
+        return None, "Esta Idol ya tiene una solicitud o está en rol en este momento."
+    if int(s.get('idol_tg_id', 0)) == uid:
+        return None, "No puedes solicitarte un rol a ti misma."
+
+    s['status'] = 'requested'
+    s['client_tg_id'] = uid
+    s['client_handle'] = str(client_handle or f"Cliente_{str(uid)[-4:]}")[:80]
+    s['requested_at'] = _now_iso()
+    _save_rp_sessions(sessions)
+    return dict(s), ''
+
+
+def respond_rp_request(session_id, actor_tg_id, accept=True, is_staff=False):
+    uid = int(actor_tg_id)
+    sessions = _load_rp_sessions()
+    s = sessions.get(str(session_id))
+    if not isinstance(s, dict):
+        return None, None, "Esta cita ya no existe."
+    if s.get('status') != 'requested':
+        return None, None, "Esta solicitud ya fue atendida o cancelada."
+    if int(s.get('idol_tg_id', 0)) != uid and not is_staff:
+        return None, None, "Solo la Idol dueña de esta tarjeta puede aceptar o rechazar."
+
+    prev_client = {
+        'tg_id': s.get('client_tg_id'),
+        'handle': s.get('client_handle', ''),
+    }
+    if accept:
+        s['status'] = 'accepted'
+        s['accepted_at'] = _now_iso()
+    else:
+        s['status'] = 'available'
+        s['client_tg_id'] = None
+        s['client_handle'] = ''
+        s['requested_at'] = None
+    _save_rp_sessions(sessions)
+    return dict(s), prev_client, ''
+
+
+def start_rp_session(session_id, actor_tg_id, is_staff=False):
+    uid = int(actor_tg_id)
+    sessions = _load_rp_sessions()
+    s = sessions.get(str(session_id))
+    if not isinstance(s, dict):
+        return None, "Esta cita ya no existe."
+    if s.get('status') != 'accepted':
+        if s.get('status') == 'in_progress':
+            return None, "Este rol ya está en curso."
+        return None, "Este rol aún no está confirmado o ya terminó."
+    if uid not in (int(s.get('idol_tg_id', 0)), int(s.get('client_tg_id') or 0)) and not is_staff:
+        return None, "Solo la Idol o el Cliente de esta cita pueden iniciar el rol."
+
+    s['status'] = 'in_progress'
+    s['started_at'] = _now_iso()
+    _save_rp_sessions(sessions)
+    return dict(s), ''
+
+
+def finish_rp_session(session_id, actor_tg_id, is_staff=False):
+    uid = int(actor_tg_id)
+    sessions = _load_rp_sessions()
+    s = sessions.get(str(session_id))
+    if not isinstance(s, dict):
+        return None, "Esta sesión de rol ya no existe."
+    if s.get('status') != 'in_progress':
+        if s.get('status') in ('completed', 'rated'):
+            return None, "Este rol ya fue finalizado."
+        return None, "Este rol todavía no ha iniciado."
+    idol_uid = int(s.get('idol_tg_id', 0))
+    client_uid = int(s.get('client_tg_id') or 0)
+    if uid not in (idol_uid, client_uid) and not is_staff:
+        return None, "Solo la Idol o el Cliente de esta sesión pueden finalizar el rol."
+
+    now = timezone.now()
+    started_dt = _parse_iso(s.get('started_at')) or now
+    duration_secs = max(1, int((now - started_dt).total_seconds()))
+    duration_secs = min(duration_secs, 12 * 3600)
+    duration_mins = max(1, int(round(duration_secs / 60.0))) if duration_secs >= 30 else 0
+
+    cfg = get_rp_topic_config()
+    min_mins = int(cfg.get('min_minutes_to_rate', 5) or 0)
+    can_rate = (duration_secs >= min_mins * 60)
+
+    s['status'] = 'completed'
+    s['ended_at'] = _now_iso()
+    s['duration_seconds'] = duration_secs
+    s['can_rate'] = can_rate
+    _save_rp_sessions(sessions)
+
+    wk = _current_week_key()
+    stats = _load_rp_stats_raw()
+    if idol_uid:
+        ir = dict(_default_rp_user_stat())
+        if isinstance(stats.get(str(idol_uid)), dict):
+            ir.update(stats[str(idol_uid)])
+        if ir.get('week_key') != wk:
+            ir['idol_week_minutes'] = 0
+            ir['idol_week_sessions'] = 0
+            ir['client_week_minutes'] = 0
+            ir['week_key'] = wk
+        ir['idol_sessions'] = int(ir.get('idol_sessions', 0)) + 1
+        ir['idol_minutes'] = int(ir.get('idol_minutes', 0)) + duration_mins
+        ir['idol_week_sessions'] = int(ir.get('idol_week_sessions', 0)) + 1
+        ir['idol_week_minutes'] = int(ir.get('idol_week_minutes', 0)) + duration_mins
+        ir['last_rp_at'] = _now_iso()
+        stats[str(idol_uid)] = ir
+
+    if client_uid:
+        cr = dict(_default_rp_user_stat())
+        if isinstance(stats.get(str(client_uid)), dict):
+            cr.update(stats[str(client_uid)])
+        if cr.get('week_key') != wk:
+            cr['idol_week_minutes'] = 0
+            cr['idol_week_sessions'] = 0
+            cr['client_week_minutes'] = 0
+            cr['week_key'] = wk
+        cr['client_sessions'] = int(cr.get('client_sessions', 0)) + 1
+        cr['client_minutes'] = int(cr.get('client_minutes', 0)) + duration_mins
+        cr['client_week_minutes'] = int(cr.get('client_week_minutes', 0)) + duration_mins
+        cr['last_rp_at'] = _now_iso()
+        stats[str(client_uid)] = cr
+
+    _save_rp_stats_raw(stats)
+    try:
+        if idol_uid:
+            record_group_activity(idol_uid, username=s.get('idol_handle', ''), is_group_msg=False)
+        if client_uid:
+            record_group_activity(client_uid, username=s.get('client_handle', ''), is_group_msg=False)
+    except Exception:
+        pass
+    invalidate_directory_cache()
+    return dict(s), ''
+
+
+def rate_rp_session(session_id, actor_tg_id, score):
+    uid = int(actor_tg_id)
+    try:
+        sc = int(score)
+    except (ValueError, TypeError):
+        return None, None, "Calificación inválida."
+    if sc < 1 or sc > 10:
+        return None, None, "La calificación debe ser del 1 al 10."
+
+    sessions = _load_rp_sessions()
+    s = sessions.get(str(session_id))
+    if not isinstance(s, dict):
+        return None, None, "Esta sesión ya no existe."
+    if s.get('status') == 'rated' or s.get('rating') is not None:
+        return None, None, "Esta sesión de rol ya fue calificada."
+    if s.get('status') != 'completed':
+        return None, None, "Solo se puede calificar cuando el rol haya finalizado."
+    if not s.get('can_rate', False):
+        return None, None, "Este rol fue demasiado corto para habilitar calificación."
+    if int(s.get('client_tg_id') or 0) != uid:
+        return None, None, "Solo el Cliente que participó en este rol puede calificar."
+
+    s['rating'] = sc
+    s['status'] = 'rated'
+    s['rated_at'] = _now_iso()
+    _save_rp_sessions(sessions)
+
+    idol_uid = int(s.get('idol_tg_id', 0))
+    stats = _load_rp_stats_raw()
+    ir = dict(_default_rp_user_stat())
+    if isinstance(stats.get(str(idol_uid)), dict):
+        ir.update(stats[str(idol_uid)])
+    ir['ratings_sum'] = int(ir.get('ratings_sum', 0)) + sc
+    ir['ratings_count'] = int(ir.get('ratings_count', 0)) + 1
+    last_r = list(ir.get('last_ratings') or [])
+    last_r.insert(0, sc)
+    ir['last_ratings'] = last_r[:20]
+    stats[str(idol_uid)] = ir
+    _save_rp_stats_raw(stats)
+    invalidate_directory_cache()
+
+    return dict(s), _enrich_rp_stat_row(ir), ''
+
+
+def cancel_rp_session(session_id, actor_tg_id, is_staff=False):
+    uid = int(actor_tg_id)
+    sessions = _load_rp_sessions()
+    s = sessions.get(str(session_id))
+    if not isinstance(s, dict):
+        return None, 'error', "Esta tarjeta ya no existe."
+    st = s.get('status')
+    idol_uid = int(s.get('idol_tg_id', 0))
+    client_uid = int(s.get('client_tg_id') or 0)
+
+    if st == 'available':
+        if uid != idol_uid and not is_staff:
+            return None, 'error', "Solo la Idol dueña de esta disponibilidad o el Staff puede retirarla."
+        s['status'] = 'cancelled'
+        s['ended_at'] = _now_iso()
+        _save_rp_sessions(sessions)
+        return dict(s), 'withdrawn', ''
+
+    if st == 'requested':
+        if uid == client_uid:
+            s['status'] = 'available'
+            s['client_tg_id'] = None
+            s['client_handle'] = ''
+            s['requested_at'] = None
+            _save_rp_sessions(sessions)
+            return dict(s), 'client_retracted', ''
+        if uid == idol_uid or is_staff:
+            s['status'] = 'cancelled'
+            s['ended_at'] = _now_iso()
+            _save_rp_sessions(sessions)
+            return dict(s), 'cancelled', ''
+        return None, 'error', "Solo los participantes o el Staff pueden cancelar esta solicitud."
+
+    if st == 'accepted':
+        if uid not in (idol_uid, client_uid) and not is_staff:
+            return None, 'error', "Solo la Idol, el Cliente o el Staff pueden cancelar esta cita."
+        s['status'] = 'cancelled'
+        s['ended_at'] = _now_iso()
+        _save_rp_sessions(sessions)
+        return dict(s), 'cancelled', ''
+
+    return None, 'error', "Esta sesión ya no se puede cancelar en su estado actual."
+
+
+def get_rp_leaderboard(limit=10):
+    stats_map = get_all_rp_stats_map()
+    profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.all()}
+    idols_by_tg = {}
+    for idl in IdolProfile.objects.all().order_by('stage_name'):
+        lbl = f"{idl.stage_name} ({idl.group})" if idl.group else idl.stage_name
+        idols_by_tg.setdefault(idl.telegram_user_id, []).append(lbl)
+
+    rated_rows = []
+    hours_rows = []
+    for uid, st in stats_map.items():
+        prof = profiles_map.get(uid)
+        handle = (prof.username if prof and prof.username else f"Miembro_{str(uid)[-4:]}")
+        if handle and not handle.startswith('@') and not handle.startswith('Miembro_') and ' ' not in handle:
+            handle = f"@{handle}"
+        idol_str = ', '.join(idols_by_tg.get(uid, []))
+        display_name = idol_str or handle
+        if st['ratings_count'] > 0:
+            rated_rows.append({
+                'tg_id': uid,
+                'display_name': display_name,
+                'handle': handle,
+                'avg_rating': st['avg_rating'],
+                'avg_rating_str': st['avg_rating_str'],
+                'ratings_count': st['ratings_count'],
+                'idol_hours_str': st['idol_hours_str'],
+                'idol_minutes': st['idol_minutes'],
+            })
+        if st['idol_minutes'] > 0 or st['idol_sessions'] > 0:
+            hours_rows.append({
+                'tg_id': uid,
+                'display_name': display_name,
+                'handle': handle,
+                'idol_minutes': st['idol_minutes'],
+                'idol_hours_str': st['idol_hours_str'],
+                'idol_sessions': st['idol_sessions'],
+                'avg_rating_str': st['avg_rating_str'],
+            })
+
+    rated_rows.sort(key=lambda x: (-x['avg_rating'], -x['ratings_count'], -x['idol_minutes'], x['display_name'].lower()))
+    hours_rows.sort(key=lambda x: (-x['idol_minutes'], -x['idol_sessions'], x['display_name'].lower()))
+    return {
+        'top_rated': rated_rows[:limit],
+        'top_hours': hours_rows[:limit],
+    }

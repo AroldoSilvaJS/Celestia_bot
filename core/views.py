@@ -697,6 +697,7 @@ def _process_telegram_update(data):
         decline_chat_join_request,
         answer_callback_query,
         edit_message_text,
+        send_telegram_msg_result,
     )
 
     def _is_staff_id(uid):
@@ -731,7 +732,9 @@ def _process_telegram_update(data):
                     "• <code>/idols</code> o <code>/ocupadas</code> — Ver lista oficial de Idols\n"
                     "• <code>/libre Nombre</code> — Comprobar si una Idol está libre\n"
                     "• <code>/seridol</code> — Pasar de Cliente a Idol en 1 paso\n"
-                    "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot) y música\n"
+                    "• <code>/disponible [nota]</code> — Ponerse disponible para rol (Idols)\n"
+                    "• <code>/citas</code> · <code>/finrol</code> · <code>/toprol</code> — Citas activas y Top notas 1-10\n"
+                    "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot), notas y música\n"
                     "• <code>/ranking</code> — Ver Top semanal de Idols y chat\n"
                     "• <code>/quienes</code> — Ver historial de @usuario y nombres (responde a un msg)"
                 )
@@ -781,6 +784,7 @@ def _process_telegram_update(data):
                 txt = (
                     "🛡️ <b>COMANDOS EXCLUSIVOS DE STAFF</b>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
+                    "• <code>/temacitas</code> — Fijar tema oficial de Citas/Rol (<code>/temacitas min 5</code>)\n"
                     "• <code>/censo</code> — Publicar tarjeta de registro en 1 toque\n"
                     "• <code>/hiatus lista</code> — Ver ausencias activas con fechas\n"
                     "• <code>/warn</code> · <code>/mute</code> · <code>/unmute</code> · <code>/ban</code> — Moderación (en reply)\n"
@@ -821,6 +825,140 @@ def _process_telegram_update(data):
                 kb.append(row3)
             kb.append([{'text': '✦ Abrir Portal Celestia', 'url': portal_link}])
             return txt, kb
+
+        def _render_rp_card(session, idol_stats_override=None):
+            """Construye el texto HTML y botones inline para la Tarjeta Viva de Citas & Rol."""
+            sid = session['id']
+            st = session.get('status', 'available')
+            idol_name = py_html.escape(session.get('idol_name') or 'Idol')
+            idol_handle = py_html.escape(session.get('idol_handle') or '')
+            client_handle = py_html.escape(session.get('client_handle') or '')
+            note_txt = py_html.escape(session.get('note') or '')
+            stats_i = idol_stats_override or store.get_rp_user_stats(session.get('idol_tg_id', 0))
+            rating_line = (
+                f"⭐ <b>{stats_i['avg_rating_str']}</b> ({stats_i['ratings_count']} reseñas) · ⏱️ <b>{stats_i['idol_hours_str']}</b> en rol"
+                if stats_i['ratings_count'] > 0
+                else f"✨ <i>Aún sin calificaciones</i> · ⏱️ <b>{stats_i['idol_hours_str']}</b> en rol"
+            )
+            note_block = f"\n📝 <b>Nota:</b> <i>«{note_txt}»</i>" if note_txt else ""
+
+            if st == 'available':
+                txt = (
+                    f"🟢 <b>IDOL DISPONIBLE PARA ROL — CELESTIA</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
+                    f"📊 {rating_line}"
+                    f"{note_block}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🥂 <i>¿Quieres rolear? Toca <b>Solicitar Rol</b> abajo y espera su confirmación.</i>"
+                )
+                kb = [
+                    [{'text': '📩 Solicitar Rol', 'callback_data': f'rp_req:{sid}'}],
+                    [{'text': '🔕 Retirar disponibilidad', 'callback_data': f'rp_cancel:{sid}'}],
+                ]
+                return txt, kb
+
+            if st == 'requested':
+                txt = (
+                    f"📩 <b>SOLICITUD DE ROL PENDIENTE (#{sid})</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
+                    f"🥂 <b>Solicita:</b> <b>{client_handle}</b>"
+                    f"{note_block}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"⏳ <i>{idol_handle}, ¿aceptas o rechazas esta solicitud?</i>"
+                )
+                kb = [
+                    [
+                        {'text': '✅ Aceptar Rol', 'callback_data': f'rp_acc:{sid}'},
+                        {'text': '❌ Rechazar', 'callback_data': f'rp_rej:{sid}'},
+                    ],
+                    [{'text': '↩️ Cancelar solicitud', 'callback_data': f'rp_cancel:{sid}'}],
+                ]
+                return txt, kb
+
+            if st == 'accepted':
+                txt = (
+                    f"🟡 <b>ROL CONFIRMADO (#{sid}) — LISTOS PARA INICIAR</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
+                    f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"▶️ <i>El reloj aún NO ha iniciado. Cuando ambos estén listos, cualquiera de los dos puede tocar <b>Iniciar Rol</b>.</i>"
+                )
+                kb = [
+                    [{'text': '▶️ Iniciar Rol', 'callback_data': f'rp_start:{sid}'}],
+                    [{'text': '🚫 Cancelar cita', 'callback_data': f'rp_cancel:{sid}'}],
+                ]
+                return txt, kb
+
+            if st == 'in_progress':
+                st_dt = store._parse_iso(session.get('started_at'))
+                st_hm = timezone.localtime(st_dt).strftime('%H:%M') if st_dt else timezone.localtime().strftime('%H:%M')
+                txt = (
+                    f"🔴 <b>EN ROL ACTIVO (#{sid})</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
+                    f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
+                    f"🕐 <b>Iniciado a las:</b> <code>{st_hm}</code>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"⏹️ <i>Cuando terminen, cualquiera de los dos toca <b>Finalizar Rol</b> (o escribe <code>/finrol</code>).</i>"
+                )
+                kb = [[{'text': '⏹️ Finalizar Rol', 'callback_data': f'rp_end:{sid}'}]]
+                return txt, kb
+
+            if st == 'completed':
+                dur_str = store.format_rp_duration(session.get('duration_seconds', 0))
+                if session.get('can_rate'):
+                    txt = (
+                        f"🏁 <b>ROL FINALIZADO (#{sid})</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
+                        f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
+                        f"⏱️ <b>Tiempo en rol:</b> <b>{dur_str}</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"⭐ <b>{client_handle}</b>, califica públicamente este rol del <b>1 al 10</b>:"
+                    )
+                    kb = [
+                        [{'text': f'⭐ {n}', 'callback_data': f'rp_rate:{sid}:{n}'} for n in range(1, 6)],
+                        [{'text': f'⭐ {n}', 'callback_data': f'rp_rate:{sid}:{n}'} for n in range(6, 11)],
+                    ]
+                    return txt, kb
+                cfg_rp = store.get_rp_topic_config()
+                min_m = int(cfg_rp.get('min_minutes_to_rate', 5) or 5)
+                txt = (
+                    f"🏁 <b>ROL FINALIZADO (#{sid})</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
+                    f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
+                    f"⏱️ <b>Tiempo registrado:</b> <b>{dur_str}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"ℹ️ <i>Duración menor a {min_m} min (tiempo guardado, sin calificación para evitar notas infladas).</i>"
+                )
+                return txt, []
+
+            if st == 'rated':
+                dur_str = store.format_rp_duration(session.get('duration_seconds', 0))
+                sc = int(session.get('rating') or 0)
+                stars = "🌟" if sc >= 9 else ("⭐" if sc >= 7 else "✨")
+                txt = (
+                    f"✨ <b>ROL COMPLETADO Y CALIFICADO (#{sid})</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
+                    f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
+                    f"⏱️ <b>Tiempo en rol:</b> <b>{dur_str}</b>\n"
+                    f"{stars} <b>Calificación pública:</b> <b>{sc} / 10</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"📊 <b>Promedio oficial de {idol_name}:</b> ⭐ <b>{stats_i['avg_rating_str']}</b> ({stats_i['ratings_count']} reseñas)"
+                )
+                return txt, []
+
+            # cancelled
+            txt = (
+                f"🔕 <b>Cita cerrada / retirada (#{sid})</b>\n"
+                f"🎀 {idol_name} ({idol_handle}) ya no está disponible en esta tarjeta."
+            )
+            return txt, []
 
         # 1. CALLBACK QUERIES (Botones Aprobar/Rechazar solicitudes de ingreso)
         cb = data.get('callback_query')
@@ -875,6 +1013,112 @@ def _process_telegram_update(data):
                             f"☀️ <b>Hiatus finalizado antes de tiempo</b> ({py_html.escape(cb_actor)})\n<i>¡Bienvenid@ de vuelta a Celestia! Tu estado ya figura como activo.</i>",
                         )
                 return
+
+            if cb_data.startswith(('rp_req:', 'rp_acc:', 'rp_rej:', 'rp_start:', 'rp_end:', 'rp_rate:', 'rp_cancel:')):
+                cb_uname_rp = cb_from.get('username') or ''
+                cb_fname_rp = cb_from.get('first_name') or 'Miembro'
+                cb_actor_rp = f"@{cb_uname_rp}" if cb_uname_rp else cb_fname_rp
+                is_st_rp = _is_staff_id(cb_uid)
+                parts_rp = cb_data.split(':')
+                act_rp = parts_rp[0]
+
+                if act_rp == 'rp_req' and len(parts_rp) == 2 and parts_rp[1].isdigit():
+                    sess, err = store.request_rp_session(int(parts_rp[1]), cb_uid, cb_actor_rp)
+                    if err:
+                        answer_callback_query(cb_id, err[:180])
+                        return
+                    answer_callback_query(cb_id, "📩 ¡Solicitud enviada! Espera a que la Idol acepte.")
+                    card_txt, card_kb = _render_rp_card(sess)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                    send_telegram_msg(
+                        chat_id=sess['idol_tg_id'],
+                        text=(
+                            f"📩 <b>¡Nueva solicitud de rol en Celestia!</b>\n\n"
+                            f"🥂 <b>Cliente:</b> {py_html.escape(cb_actor_rp)}\n"
+                            f"🎀 <b>Para tu tarjeta:</b> {py_html.escape(sess['idol_name'])}\n\n"
+                            f"Ve al tema de Citas en el grupo para pulsar <b>✅ Aceptar</b> o <b>❌ Rechazar</b>."
+                        ),
+                    )
+                    return
+
+                if act_rp in ('rp_acc', 'rp_rej') and len(parts_rp) == 2 and parts_rp[1].isdigit():
+                    accept_flag = (act_rp == 'rp_acc')
+                    sess, prev_cli, err = store.respond_rp_request(int(parts_rp[1]), cb_uid, accept=accept_flag, is_staff=is_st_rp)
+                    if err:
+                        answer_callback_query(cb_id, err[:180])
+                        return
+                    if accept_flag:
+                        answer_callback_query(cb_id, "✅ ¡Rol aceptado! Pulsen ▶️ Iniciar Rol cuando estén listos.")
+                        if prev_cli and prev_cli.get('tg_id'):
+                            send_telegram_msg(
+                                chat_id=prev_cli['tg_id'],
+                                text=(
+                                    f"✅ <b>¡{py_html.escape(sess['idol_name'])} aceptó tu solicitud de rol!</b>\n\n"
+                                    f"Cuando ambos estén listos para empezar, cualquiera de los dos puede tocar <b>▶️ Iniciar Rol</b> en la tarjeta del tema."
+                                ),
+                            )
+                    else:
+                        answer_callback_query(cb_id, "❌ Solicitud rechazada. Tu tarjeta vuelve a estar Disponible.")
+                        if prev_cli and prev_cli.get('tg_id'):
+                            send_telegram_msg(
+                                chat_id=prev_cli['tg_id'],
+                                text=f"ℹ️ <b>{py_html.escape(sess['idol_name'])}</b> no puede tomar tu solicitud de rol en este momento.",
+                            )
+                    card_txt, card_kb = _render_rp_card(sess)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                    return
+
+                if act_rp == 'rp_start' and len(parts_rp) == 2 and parts_rp[1].isdigit():
+                    sess, err = store.start_rp_session(int(parts_rp[1]), cb_uid, is_staff=is_st_rp)
+                    if err:
+                        answer_callback_query(cb_id, err[:180])
+                        return
+                    answer_callback_query(cb_id, "🔴 ¡Rol iniciado! El reloj ya está contando.")
+                    card_txt, card_kb = _render_rp_card(sess)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                    return
+
+                if act_rp == 'rp_end' and len(parts_rp) == 2 and parts_rp[1].isdigit():
+                    sess, err = store.finish_rp_session(int(parts_rp[1]), cb_uid, is_staff=is_st_rp)
+                    if err:
+                        answer_callback_query(cb_id, err[:180])
+                        return
+                    dur_s = store.format_rp_duration(sess.get('duration_seconds', 0))
+                    answer_callback_query(cb_id, f"🏁 ¡Rol finalizado ({dur_s})!")
+                    card_txt, card_kb = _render_rp_card(sess)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                    return
+
+                if act_rp == 'rp_rate' and len(parts_rp) == 3 and parts_rp[1].isdigit() and parts_rp[2].isdigit():
+                    sess, updated_st, err = store.rate_rp_session(int(parts_rp[1]), cb_uid, int(parts_rp[2]))
+                    if err:
+                        answer_callback_query(cb_id, err[:180])
+                        return
+                    answer_callback_query(cb_id, f"⭐ ¡Gracias! Calificaste este rol con {sess['rating']}/10.")
+                    card_txt, card_kb = _render_rp_card(sess, idol_stats_override=updated_st)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                    return
+
+                if act_rp == 'rp_cancel' and len(parts_rp) == 2 and parts_rp[1].isdigit():
+                    sess, kind, err = store.cancel_rp_session(int(parts_rp[1]), cb_uid, is_staff=is_st_rp)
+                    if err:
+                        answer_callback_query(cb_id, err[:180])
+                        return
+                    if kind == 'client_retracted':
+                        answer_callback_query(cb_id, "↩️ Solicitud retirada. La Idol vuelve a estar disponible.")
+                    elif kind == 'withdrawn':
+                        answer_callback_query(cb_id, "🔕 Disponibilidad retirada.")
+                    else:
+                        answer_callback_query(cb_id, "🚫 Cita cancelada.")
+                    card_txt, card_kb = _render_rp_card(sess)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                    return
 
             if cb_data.startswith(('iv_approve:', 'iv_reject:')):
                 if not _is_staff_id(cb_uid):
@@ -1415,6 +1659,217 @@ def _process_telegram_update(data):
         store.trigger_hiatus_expiry_check_bg()
 
         # ==============================================================
+        # SISTEMA DE CITAS, TIEMPO DE ROL Y CALIFICACIÓN (1-10) EN TEMA
+        # ==============================================================
+        if text.startswith(('/temacitas', '/temarol', '/settemarol')):
+            if not _is_staff_id(user_id):
+                send_telegram_msg(chat_id=chat_id, text="⛔ Solo el Staff puede configurar el Tema de Citas/Rol.", message_thread_id=message_thread_id)
+                return
+            parts_tc = raw_text.split()
+            arg_tc = parts_tc[1].lower() if len(parts_tc) >= 2 else ''
+            if arg_tc in ('quitar', 'off', 'libre', 'reset'):
+                store.save_rp_topic_config(clear_topic=True)
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="✅ Restricción de tema eliminada: ahora <code>/disponible</code> puede usarse en cualquier tema del grupo.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            if arg_tc in ('min', 'minimo', 'mínimo') and len(parts_tc) >= 3 and parts_tc[2].isdigit():
+                cfg_u = store.save_rp_topic_config(min_minutes_to_rate=int(parts_tc[2]))
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"✅ Mínimo de duración para calificar (1–10) actualizado a <b>{cfg_u['min_minutes_to_rate']} minutos</b>.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            if not is_group:
+                send_telegram_msg(chat_id=chat_id, text="ℹ️ Ejecuta <code>/temacitas</code> directamente dentro del Tema del grupo donde quieres que funcionen las citas de rol.")
+                return
+            cfg_u = store.save_rp_topic_config(
+                chat_id=chat_id,
+                topic_id=message_thread_id or 0,
+                topic_name=(chat.get('title') or 'Celestia'),
+            )
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"✅ <b>¡Tema Oficial de Citas &amp; Rol configurado!</b>\n\n"
+                    f"📌 <b>Topic ID:</b> <code>{cfg_u['topic_id'] or 'General'}</code>\n"
+                    f"⏱️ <b>Mínimo para calificar (1-10):</b> {cfg_u['min_minutes_to_rate']} min <i>(cámbialo con <code>/temacitas min X</code>)</i>\n\n"
+                    f"🎀 Las Idols ya pueden escribir <code>/disponible</code> (o <code>/disponible nota</code>) aquí mismo."
+                ),
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/disponible', '/disp', '/abrirrol')):
+            if not is_group:
+                send_telegram_msg(chat_id=chat_id, text="ℹ️ Usa <code>/disponible</code> dentro del grupo oficial (en el tema de Citas/Rol).")
+                return
+            rp_cfg = store.get_rp_topic_config()
+            req_topic = rp_cfg.get('topic_id')
+            if req_topic and int(message_thread_id or 0) != int(req_topic):
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="📌 <b>Usa <code>/disponible</code> únicamente dentro del Tema oficial de Citas/Rol</b> para mantener ordenado el grupo.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            user_idols = list(IdolProfile.objects.filter(telegram_user_id=user_id).order_by('stage_name'))
+            ur_disp = UserRole.objects.filter(telegram_id=user_id).first()
+            is_user_idol = bool(user_idols) or bool(ur_disp and ur_disp.role == 'idol')
+            if not is_user_idol:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"🥂 <b>{py_html.escape(handle_real)}</b>, solo las <b>Idols</b> pueden ponerse disponibles.\n"
+                        f"Como Cliente, toca <b>📩 Solicitar Rol</b> en la tarjeta de cualquier Idol disponible — o usa <code>/seridol</code> si quieres debutar como Idol."
+                    ),
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            parts_d = raw_text.split(None, 1)
+            note_d = parts_d[1].strip()[:160] if len(parts_d) > 1 else ''
+            if user_idols:
+                idol_display = " / ".join(
+                    f"{idl.stage_name} ({idl.group})" if idl.group else idl.stage_name
+                    for idl in user_idols
+                )
+            else:
+                idol_display = handle_real
+
+            sess, status_code = store.create_rp_availability(
+                idol_tg_id=user_id,
+                idol_handle=handle_real,
+                idol_name=idol_display,
+                note=note_d,
+                chat_id=chat_id,
+                topic_id=message_thread_id,
+            )
+            if status_code == 'already_open':
+                st_lbl = {
+                    'available': 'disponible',
+                    'requested': 'con una solicitud pendiente',
+                    'accepted': 'con una cita confirmada por iniciar',
+                    'in_progress': 'en un rol activo',
+                }.get(sess.get('status'), 'activa')
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"ℹ️ <b>{py_html.escape(idol_display)}</b>, ya tienes una tarjeta <b>{st_lbl}</b> (#{sess['id']}). Usa los botones de esa tarjeta o escribe <code>/finrol</code> si estás en rol.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            card_txt, card_kb = _render_rp_card(sess)
+            res_msg = send_telegram_msg_result(
+                chat_id=chat_id,
+                text=card_txt,
+                inline_keyboard=card_kb,
+                message_thread_id=message_thread_id,
+            )
+            if isinstance(res_msg, dict) and res_msg.get('ok'):
+                mid_new = (res_msg.get('result') or {}).get('message_id')
+                if mid_new:
+                    store.attach_rp_session_message(sess['id'], mid_new)
+            return
+
+        if text.startswith(('/finrol', '/terminarrol', '/cerrarrol')):
+            sess_act = store.find_active_rp_session_for_user(user_id, statuses=('in_progress',))
+            if not sess_act:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="ℹ️ No tienes ningún rol en curso en este momento.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            sess_done, err_fin = store.finish_rp_session(sess_act['id'], user_id, is_staff=_is_staff_id(user_id))
+            if err_fin:
+                send_telegram_msg(chat_id=chat_id, text=f"⚠️ {py_html.escape(err_fin)}", message_thread_id=message_thread_id)
+                return
+            card_txt, card_kb = _render_rp_card(sess_done)
+            if sess_done.get('chat_id') and sess_done.get('message_id'):
+                edit_message_text(sess_done['chat_id'], sess_done['message_id'], card_txt, inline_keyboard=card_kb)
+                if not is_group or int(sess_done['chat_id']) != int(chat_id) or int(sess_done.get('topic_id') or 0) != int(message_thread_id or 0):
+                    dur_s = store.format_rp_duration(sess_done.get('duration_seconds', 0))
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=f"🏁 Rol #{sess_done['id']} finalizado (<b>{dur_s}</b>). La tarjeta del tema de Citas fue actualizada para calificar.",
+                        message_thread_id=message_thread_id,
+                    )
+            else:
+                send_telegram_msg(chat_id=chat_id, text=card_txt, inline_keyboard=card_kb, message_thread_id=message_thread_id)
+            return
+
+        if text.startswith(('/citas', '/disponibles', '/enrol')):
+            actives = store.list_active_rp_sessions()
+            if not actives:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        "📋 <b>CITAS Y ROLES ACTIVOS — CELESTIA</b>\n\n"
+                        "<i>No hay Idols disponibles ni roles en curso en este momento.</i>\n"
+                        "🎀 Si eres Idol, escribe <code>/disponible</code> en el tema de Citas."
+                    ),
+                    message_thread_id=message_thread_id,
+                )
+                return
+            lines = ["📋 <b>CITAS Y ROLES ACTIVOS — CELESTIA</b>", "━━━━━━━━━━━━━━━━━━━━"]
+            avail = [a for a in actives if a.get('status') == 'available']
+            busy = [a for a in actives if a.get('status') in ('requested', 'accepted', 'in_progress')]
+            if avail:
+                lines.append("🟢 <b>IDOLS DISPONIBLES AHORA:</b>")
+                for a in avail:
+                    note_p = f" — <i>«{py_html.escape(a['note'])}»</i>" if a.get('note') else ""
+                    lines.append(f"  • <b>{py_html.escape(a['idol_name'])}</b> ({py_html.escape(a['idol_handle'])}){note_p}")
+            if busy:
+                if avail:
+                    lines.append("")
+                lines.append("🔴 <b>EN CITA / EN ROL:</b>")
+                st_icons = {'requested': '📩 Solicitado', 'accepted': '🟡 Confirmado', 'in_progress': '🔴 En rol'}
+                for b in busy:
+                    lines.append(
+                        f"  • {st_icons.get(b.get('status'), '🔴')} <b>{py_html.escape(b['idol_name'])}</b> × <b>{py_html.escape(b.get('client_handle') or '')}</b>"
+                    )
+            send_telegram_msg(chat_id=chat_id, text="\n".join(lines), message_thread_id=message_thread_id)
+            return
+
+        if text.startswith(('/toprol', '/topcalificaciones', '/topnotas', '/calificaciones')):
+            lb_rp = store.get_rp_leaderboard(limit=10)
+            top_r = lb_rp.get('top_rated') or []
+            top_h = lb_rp.get('top_hours') or []
+            if not top_r and not top_h:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="🏆 <b>TOP ROL Y CALIFICACIONES — CELESTIA</b>\n\n<i>Aún no hay roles finalizados ni calificaciones registradas.</i>",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            medals = ['🥇', '🥈', '🥉']
+            lines = ["🏆 <b>TOP ROL &amp; CALIFICACIONES (1–10)</b>", "━━━━━━━━━━━━━━━━━━━━"]
+            if top_r:
+                lines.append("⭐ <b>MEJOR CALIFICADAS:</b>")
+                for idx_r, row in enumerate(top_r[:7]):
+                    m = medals[idx_r] if idx_r < 3 else f"{idx_r+1}."
+                    lines.append(
+                        f"  {m} <b>{py_html.escape(row['display_name'])}</b> — ⭐ <b>{row['avg_rating_str']}</b> "
+                        f"<i>({row['ratings_count']} reseñas · {row['idol_hours_str']})</i>"
+                    )
+            if top_h:
+                lines.append("")
+                lines.append("⏱️ <b>MÁS TIEMPO EN ROL:</b>")
+                for idx_h, row in enumerate(top_h[:7]):
+                    m = medals[idx_h] if idx_h < 3 else f"{idx_h+1}."
+                    lines.append(
+                        f"  {m} <b>{py_html.escape(row['display_name'])}</b> — <b>{row['idol_hours_str']}</b> "
+                        f"<i>({row['idol_sessions']} roles · ⭐ {row['avg_rating_str']})</i>"
+                    )
+            send_telegram_msg(chat_id=chat_id, text="\n".join(lines), message_thread_id=message_thread_id)
+            return
+
+        # ==============================================================
         # COMANDO: /ayuda (/help, /comandos) — Menú interactivo por categorías
         # ==============================================================
         if text.startswith(('/ayuda', '/help', '/comandos', '!ayuda', '!comandos')):
@@ -1616,6 +2071,24 @@ def _process_telegram_update(data):
                 f"  💎 <b>#Of:</b> {pt['of']} <i>(sem: {pw['of']})</i>",
                 f"  🔥 <b>#Hot (Cuarto Rojo):</b> {pt['hot']} <i>(sem: {pw['hot']})</i>",
                 f"  🍓 <b>#Antojo:</b> {pt['antojo']} <i>(sem: {pw['antojo']})</i>",
+            ])
+            rp_st_p = store.get_rp_user_stats(target_uid)
+            if rp_st_p['idol_sessions'] > 0 or rp_st_p['client_sessions'] > 0 or rp_st_p['ratings_count'] > 0:
+                lines.append("━━━━━━━━━━━━━━━━━━━━")
+                lines.append("🎬 <b>Historial de Rol &amp; Calificación</b>")
+                if rp_st_p['idol_sessions'] > 0 or rp_st_p['ratings_count'] > 0:
+                    lines.append(
+                        f"  🎀 <b>Como Idol:</b> {rp_st_p['idol_sessions']} roles · ⏱️ <b>{rp_st_p['idol_hours_str']}</b> "
+                        f"(sem: {rp_st_p['idol_week_hours_str']})"
+                    )
+                    lines.append(
+                        f"  ⭐ <b>Calificación oficial:</b> <b>{rp_st_p['avg_rating_str']}</b> <i>({rp_st_p['ratings_count']} reseñas)</i>"
+                    )
+                if rp_st_p['client_sessions'] > 0:
+                    lines.append(
+                        f"  🥂 <b>Como Cliente:</b> {rp_st_p['client_sessions']} roles · ⏱️ <b>{rp_st_p['client_hours_str']}</b>"
+                    )
+            lines.extend([
                 "━━━━━━━━━━━━━━━━━━━━",
                 "🎧 <b>Radar Musical</b> <i>(@DeezerMusicBot · @VoiceShazamBot)</i>",
             ])
