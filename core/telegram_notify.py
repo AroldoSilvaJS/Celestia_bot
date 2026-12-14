@@ -230,6 +230,18 @@ def edit_message_text(chat_id, message_id, text, inline_keyboard=None):
     return tg_api_call('editMessageText', payload)
 
 
+def edit_message_caption(chat_id, message_id, caption, inline_keyboard=None):
+    payload = {
+        'chat_id': chat_id,
+        'message_id': message_id,
+        'caption': (caption or '')[:1020],
+        'parse_mode': 'HTML',
+    }
+    if inline_keyboard is not None:
+        payload['reply_markup'] = {'inline_keyboard': inline_keyboard}
+    return tg_api_call('editMessageCaption', payload)
+
+
 def edit_message_reply_markup(chat_id, message_id, inline_keyboard):
     payload = {
         'chat_id': chat_id,

@@ -817,6 +817,62 @@ def idols_directory(request):
             messages.success(request, f"📩 Aviso enviado a {sent_ok}/{len(targets)} dueña(s) de Idols en riesgo o inactivas.")
             return redirect(redir_idols)
 
+        elif action == 'save_rp_ad':
+            stage_n = request.POST.get('stage_name', '').strip()[:60]
+            owns_stage = IdolProfile.objects.filter(telegram_user_id=tg_id, stage_name__iexact=stage_n).exists() if stage_n else False
+            is_idol_u = owns_stage or IdolProfile.objects.filter(telegram_user_id=tg_id).exists() or bool(role_obj and role_obj.role == 'idol')
+            if not is_idol_u:
+                messages.error(request, "Solo las Idols pueden personalizar su anuncio /disponible.")
+                return redirect(redir_idols)
+            if request.POST.get('reset_ad') == '1':
+                store.reset_rp_ad_config(tg_id, stage_name=stage_n)
+                messages.success(request, f"♻️ Anuncio /disponible de «{stage_n or 'tu perfil'}» restablecido al formato estándar.")
+                return redirect(redir_idols)
+            ad_data = {
+                'style': request.POST.get('ad_style', 'classic').strip().lower(),
+                'title': request.POST.get('ad_title', '').strip()[:60],
+                'phrase': request.POST.get('ad_phrase', '').strip()[:220],
+                'genres': request.POST.get('ad_genres', '').strip()[:100],
+                'schedule': request.POST.get('ad_schedule', '').strip()[:80],
+                'media_type': request.POST.get('ad_media_type', 'none').strip().lower(),
+                'media_ref': request.POST.get('ad_media_ref', '').strip()[:500],
+            }
+            if request.POST.get('clear_media') == '1':
+                ad_data['media_type'] = 'none'
+                ad_data['media_ref'] = ''
+            store.save_rp_ad_config(tg_id, ad_data, stage_name=stage_n)
+            messages.success(request, f"✨ Anuncio /disponible de «{stage_n or 'tu perfil'}» guardado. Saldrá así la próxima vez que uses /disponible.")
+            return redirect(redir_idols)
+
+        elif action == 'preview_rp_ad':
+            stage_n = request.POST.get('stage_name', '').strip()[:60]
+            idl_obj = IdolProfile.objects.filter(telegram_user_id=tg_id, stage_name__iexact=stage_n).first() if stage_n else IdolProfile.objects.filter(telegram_user_id=tg_id).first()
+            idl_disp = f"{idl_obj.stage_name} ({idl_obj.group})" if (idl_obj and idl_obj.group) else (idl_obj.stage_name if idl_obj else tg_username)
+            idl_st = idl_obj.stage_name if idl_obj else stage_n
+            ad_c = store.get_rp_ad_config(tg_id, stage_name=idl_st)
+            fake_sess = {
+                'id': 0,
+                'status': 'available',
+                'idol_tg_id': tg_id,
+                'idol_handle': tg_username,
+                'idol_name': idl_disp,
+                'idol_stage_name': idl_st,
+                'note': '',
+                'ad_style': ad_c['style'],
+                'ad_title': ad_c['title'],
+                'ad_phrase': ad_c['phrase'],
+                'ad_genres': ad_c['genres'],
+                'ad_schedule': ad_c['schedule'],
+                'ad_media_type': ad_c['media_type'],
+                'ad_media_ref': ad_c['media_ref'],
+            }
+            res_p, _ = store.send_rp_availability_card(tg_id, fake_sess)
+            if isinstance(res_p, dict) and res_p.get('ok'):
+                messages.success(request, f"🧪 Vista previa del anuncio de «{idl_st or 'tu perfil'}» enviada a tu chat privado con el bot.")
+            else:
+                messages.error(request, "No pude enviarte la vista previa por DM. Inicia primero @CelestiaKpop_bot en privado.")
+            return redirect(redir_idols)
+
     all_idols = list(IdolProfile.objects.all().order_by('group', 'stage_name'))
     idols_by_tg_pre = defaultdict(list)
     for _i in all_idols:
@@ -966,6 +1022,23 @@ def idols_directory(request):
     is_client_role = not is_idol_role
     auto_open_debut = (request.GET.get('debut') == '1') and can_register_more
 
+    my_rp_ads_map = {}
+    for mc in my_idol_cards:
+        st_name_k = (mc.get('stage_name') or '').strip()
+        ad_cfg_c = store.get_rp_ad_config(tg_id, stage_name=st_name_k)
+        st_info = store.RP_AD_STYLES.get(ad_cfg_c.get('style', 'classic'), store.RP_AD_STYLES['classic'])
+        mc['ad_style_label'] = st_info['label']
+        mc['has_custom_ad'] = bool(
+            ad_cfg_c.get('style') != 'classic'
+            or ad_cfg_c.get('title')
+            or ad_cfg_c.get('phrase')
+            or ad_cfg_c.get('genres')
+            or ad_cfg_c.get('schedule')
+            or ad_cfg_c.get('media_type') != 'none'
+        )
+        my_rp_ads_map[st_name_k.lower()] = ad_cfg_c
+    rp_ad_style_choices = [(k, store.RP_AD_STYLES[k]['label']) for k in store.RP_AD_STYLE_ORDER]
+
     return render(request, 'celestia/idols_directory.html', {
         'tg_id': tg_id,
         'tg_username': tg_username,
@@ -978,6 +1051,8 @@ def idols_directory(request):
         'total_idols': len(all_idols),
         'my_idols': my_idols,
         'my_idol_cards': my_idol_cards,
+        'my_rp_ads_json': _json.dumps(my_rp_ads_map),
+        'rp_ad_style_choices': rp_ad_style_choices,
         'empty_slot_numbers': empty_slot_numbers,
         'can_register_more': can_register_more,
         'can_change_now': can_change_now,

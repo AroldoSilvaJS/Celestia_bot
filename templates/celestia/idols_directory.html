@@ -118,6 +118,15 @@
                         </button>
                     </form>
                 </div>
+
+                <button type="button"
+                        onclick="openRpAdDrawer('{{ my_i.stage_name|escapejs }}')"
+                        class="w-full min-h-[36px] px-3 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 text-[11px] font-bold text-fuchsia-200 flex items-center justify-between gap-2 active:scale-[0.99] transition-transform">
+                    <span>✨ Personalizar anuncio /disponible</span>
+                    <span class="text-[10px] font-semibold {% if my_i.has_custom_ad %}text-amber-300{% else %}text-slate-400{% endif %}">
+                        {% if my_i.has_custom_ad %}{{ my_i.ad_style_label }}{% else %}Estándar{% endif %}
+                    </span>
+                </button>
             </div>
             {% endfor %}
 
@@ -461,6 +470,100 @@
             </button>
         </form>
     </div>
+
+    <!-- ASISTENTE 4: PERSONALIZAR ANUNCIO /DISPONIBLE -->
+    <div id="rpAdDrawer" class="hidden p-4 rounded-2xl bg-[#160f24] border border-fuchsia-400/45 flex flex-col gap-3 shadow-lg">
+        <div class="flex items-center justify-between">
+            <div>
+                <h2 class="text-sm font-bold text-fuchsia-200">✨ Personalizar Anuncio /disponible</h2>
+                <p id="rpAdSubtitle" class="text-[11px] text-slate-400">Configura cómo se verá tu tarjeta al escribir /disponible en el grupo.</p>
+            </div>
+            <button type="button" onclick="closeAllDrawers()" class="min-w-[36px] min-h-[36px] rounded-lg bg-slate-900 text-slate-300 text-sm">✕</button>
+        </div>
+
+        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-3">
+            {% csrf_token %}
+            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+            <input type="hidden" name="action" value="save_rp_ad">
+            <input type="hidden" name="stage_name" id="rpAdStageInput" value="">
+
+            <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">🎨 Estilo visual de la tarjeta</label>
+                <select id="rpAdStyleSelect" name="ad_style" class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                    {% for skey, slbl in rp_ad_style_choices %}
+                    <option value="{{ skey }}">{{ slbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">🏷️ Título personalizado <span class="text-slate-500 font-normal">(opcional)</span></label>
+                <input type="text" id="rpAdTitleInput" name="ad_title" maxlength="60"
+                       placeholder="Ej: Karina lista para una noche de rol ✨"
+                       class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+            </div>
+
+            <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">💬 Frase fija de presentación <span class="text-slate-500 font-normal">(opcional)</span></label>
+                <textarea id="rpAdPhraseInput" name="ad_phrase" rows="2" maxlength="220"
+                          placeholder="Ej: Abierta a tramas románticas o drama, ¡escríbeme y creamos algo lindo!"
+                          class="w-full rounded-xl bg-slate-950 border border-white/15 p-2.5 text-xs text-white"></textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-300 mb-1">🎭 Temáticas favoritas</label>
+                    <input type="text" id="rpAdGenresInput" name="ad_genres" maxlength="100"
+                           placeholder="Ej: Romance, Drama, +18"
+                           class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-300 mb-1">⏰ Horario / duración</label>
+                    <input type="text" id="rpAdScheduleInput" name="ad_schedule" maxlength="80"
+                           placeholder="Ej: Libre 2 horas · Noches"
+                           class="w-full min-h-[40px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                </div>
+            </div>
+
+            <div class="rounded-xl bg-slate-950/75 border border-white/10 p-3 flex flex-col gap-2">
+                <p class="text-[11px] font-semibold text-slate-200">🖼️ Banner Foto o GIF <span class="text-slate-400 font-normal">(opcional)</span></p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select id="rpAdMediaTypeSelect" name="ad_media_type" class="w-full min-h-[38px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                        <option value="none">Solo texto</option>
+                        <option value="photo">Imagen (Foto)</option>
+                        <option value="animation">GIF / Video</option>
+                    </select>
+                    <input type="text" id="rpAdMediaRefInput" name="ad_media_ref" maxlength="500"
+                           placeholder="URL HTTPS o file_id de Telegram"
+                           class="sm:col-span-2 w-full min-h-[38px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                </div>
+                <p class="text-[10px] text-slate-400">💡 Tip: si prefieres subir una foto o GIF directo desde tu galería, escribe <code>/midisponible</code> en el chat privado con el bot.</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+                <button type="submit" class="min-h-[42px] rounded-xl bg-fuchsia-400 text-slate-950 font-bold text-xs shadow">
+                    💾 Guardar Anuncio
+                </button>
+                <button type="submit" name="reset_ad" value="1"
+                        onclick="return confirm('¿Restablecer el anuncio al formato estándar?')"
+                        class="min-h-[42px] rounded-xl bg-slate-900 border border-white/15 text-slate-300 font-semibold text-xs">
+                    ♻️ Restablecer
+                </button>
+            </div>
+        </form>
+
+        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+            {% csrf_token %}
+            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+            <input type="hidden" name="action" value="preview_rp_ad">
+            <input type="hidden" name="stage_name" id="rpAdPreviewStageInput" value="">
+            <button type="submit" class="w-full min-h-[38px] rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 font-semibold text-xs">
+                🧪 Enviar vista previa a mi chat privado
+            </button>
+        </form>
+    </div>
     {% endif %}
 
     <datalist id="kpopGroupsDatalist">
@@ -767,8 +870,10 @@ let activeGroupFilter = 'all';
 let activeStatusFilter = 'all';
 let currentViewMode = 'groups';
 
+const MY_RP_ADS_MAP = {{ my_rp_ads_json|safe }};
+
 function closeAllDrawers() {
-    ['registerIdolDrawer', 'changeIdolDrawer', 'editIdolDrawer'].forEach(id => {
+    ['registerIdolDrawer', 'changeIdolDrawer', 'editIdolDrawer', 'rpAdDrawer'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.classList.add('hidden');
     });
@@ -814,6 +919,25 @@ function openEditDrawer(idolId, stageName, currentGroup) {
     if (idInp) idInp.value = String(idolId);
     if (grpInp) grpInp.value = currentGroup || '';
     if (sub) sub.textContent = `Editando foto o grupo de «${stageName}» (no gasta cambios mensuales).`;
+    d.classList.remove('hidden');
+    d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function openRpAdDrawer(stageName) {
+    closeAllDrawers();
+    const d = document.getElementById('rpAdDrawer');
+    if (!d) return;
+    const cfg = MY_RP_ADS_MAP[(stageName || '').toLowerCase()] || {};
+    document.getElementById('rpAdStageInput').value = stageName || '';
+    document.getElementById('rpAdPreviewStageInput').value = stageName || '';
+    document.getElementById('rpAdSubtitle').textContent = `Editando anuncio /disponible de «${stageName}» (se aplica automáticamente).`;
+    document.getElementById('rpAdStyleSelect').value = cfg.style || 'classic';
+    document.getElementById('rpAdTitleInput').value = cfg.title || '';
+    document.getElementById('rpAdPhraseInput').value = cfg.phrase || '';
+    document.getElementById('rpAdGenresInput').value = cfg.genres || '';
+    document.getElementById('rpAdScheduleInput').value = cfg.schedule || '';
+    document.getElementById('rpAdMediaTypeSelect').value = cfg.media_type || 'none';
+    document.getElementById('rpAdMediaRefInput').value = cfg.media_ref || '';
     d.classList.remove('hidden');
     d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }

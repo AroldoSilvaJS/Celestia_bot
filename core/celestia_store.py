@@ -5187,14 +5187,39 @@ def render_rp_card_payload(session, idol_stats_override=None):
             rating_line = f"⭐ <b>{ist['avg_rating_str']}</b> ({ist['ratings_count']} notas) · ⏱️ {ist['idol_hours_str']}"
         else:
             rating_line = "✨ <i>Nueva en el tablero de citas</i>"
+
+        ad_style_key = (session.get('ad_style') or 'classic').strip().lower()
+        st_meta = RP_AD_STYLES.get(ad_style_key, RP_AD_STYLES['classic'])
+        custom_title = (session.get('ad_title') or '').strip()
+        custom_phrase = (session.get('ad_phrase') or '').strip()
+        custom_genres = (session.get('ad_genres') or '').strip()
+        custom_sched = (session.get('ad_schedule') or '').strip()
+
+        if custom_title:
+            header_line = f"{st_meta['badge']} <b>{py_html.escape(custom_title)}</b> <i>(#{sid})</i>"
+        else:
+            header_line = f"{st_meta['header']} <b>(#{sid})</b>"
+
+        extra_lines = []
+        if custom_genres:
+            extra_lines.append(f"🎭 <b>Temáticas:</b> {py_html.escape(custom_genres)}")
+        if custom_sched:
+            extra_lines.append(f"⏰ <b>Horario:</b> {py_html.escape(custom_sched)}")
+        if custom_phrase:
+            extra_lines.append(f"💬 <i>«{py_html.escape(custom_phrase)}»</i>")
+        if note_raw and note_raw.lower() != custom_phrase.lower():
+            extra_lines.append(f"📝 <b>Nota de hoy:</b> <i>«{py_html.escape(note_raw)}»</i>")
+
+        extra_block = ("\n" + "\n".join(extra_lines)) if extra_lines else ""
+        sep_line = st_meta['sep']
         txt = (
-            f"🟢 <b>IDOL DISPONIBLE PARA ROL (#{sid})</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
+            f"{header_line}\n"
+            f"{sep_line}\n"
+            f"{st_meta['icon']} <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"📊 {rating_line}"
-            f"{note_block}\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"🥂 <i>¿Quieres rolear? Toca <b>Solicitar Rol</b> abajo y espera su confirmación.</i>"
+            f"{extra_block}\n"
+            f"{sep_line}\n"
+            f"{st_meta['cta']}"
         )
         kb = [
             [{'text': '📩 Solicitar Rol', 'callback_data': f'rp_req:{sid}'}],
@@ -5495,7 +5520,7 @@ def run_rp_auto_cleanup():
                 try:
                     if s.get('chat_id') and s.get('message_id'):
                         txt, kb = render_rp_card_payload(s)
-                        edit_message_text(s['chat_id'], s['message_id'], txt, inline_keyboard=kb)
+                        update_rp_card_message(s, text=txt, inline_keyboard=kb)
                 except Exception:
                     pass
                 try:
@@ -5535,7 +5560,7 @@ def run_rp_auto_cleanup():
                 try:
                     if s.get('chat_id') and s.get('message_id'):
                         txt, kb = render_rp_card_payload(s)
-                        edit_message_text(s['chat_id'], s['message_id'], txt, inline_keyboard=kb)
+                        update_rp_card_message(s, text=txt, inline_keyboard=kb)
                 except Exception:
                     pass
                 for uid_n in {int(s.get('idol_tg_id') or 0), int(s.get('client_tg_id') or 0)}:
@@ -5634,6 +5659,7 @@ def create_rp_availability(idol_tg_id, idol_handle, idol_name, note='', chat_id=
     seq = int(_get_json('celestia_rp_seq_v1', 0) or 0) + 1
     _set_json('celestia_rp_seq_v1', seq)
 
+    ad_cfg = get_rp_ad_config(uid, stage_name=idol_stage_name)
     session = {
         'id': seq,
         'origin': 'idol',
@@ -5644,6 +5670,14 @@ def create_rp_availability(idol_tg_id, idol_handle, idol_name, note='', chat_id=
         'idol_stage_name': str(idol_stage_name or '').strip()[:60],
         'idol_alt_choices': [],
         'note': (note or '').strip()[:160],
+        'ad_style': ad_cfg.get('style', 'classic'),
+        'ad_title': ad_cfg.get('title', ''),
+        'ad_phrase': ad_cfg.get('phrase', ''),
+        'ad_genres': ad_cfg.get('genres', ''),
+        'ad_schedule': ad_cfg.get('schedule', ''),
+        'ad_media_type': ad_cfg.get('media_type', 'none'),
+        'ad_media_ref': ad_cfg.get('media_ref', ''),
+        'has_media': False,
         'client_tg_id': None,
         'client_handle': '',
         'chat_id': int(chat_id) if chat_id else None,
@@ -5752,11 +5786,13 @@ def claim_rp_seek_session(session_id, idol_tg_id, idol_handle, idol_choices):
     return dict(s), ''
 
 
-def attach_rp_session_message(session_id, message_id):
+def attach_rp_session_message(session_id, message_id, has_media=None):
     sessions = _load_rp_sessions()
     s = sessions.get(str(session_id))
     if isinstance(s, dict) and message_id:
         s['message_id'] = int(message_id)
+        if has_media is not None:
+            s['has_media'] = bool(has_media)
         _save_rp_sessions(sessions)
 
 
@@ -6633,8 +6669,8 @@ def resolve_welcome_member_context(telegram_id, first_name='', username='', chat
         try:
             owned = list(IdolProfile.objects.filter(telegram_user_id=uid).order_by('id'))
             for ip in owned:
-                g = (getattr(ip, 'group_name', '') or '').strip()
-                n = (getattr(ip, 'name', '') or '').strip()
+                g = (getattr(ip, 'group', '') or getattr(ip, 'group_name', '') or '').strip()
+                n = (getattr(ip, 'stage_name', '') or getattr(ip, 'name', '') or '').strip()
                 if n:
                     idol_names.append(f"{n} ({g})" if g else n)
             if idol_names:
@@ -7051,3 +7087,299 @@ def send_member_welcome(
         threading.Thread(target=_send_dm, args=(telegram_id, dm_payload), daemon=True).start()
 
     return {'ok': bool(sent_mid), 'message_id': sent_mid}
+
+
+# ==============================================================================
+# 24. PERSONALIZACIÓN DEL ANUNCIO /DISPONIBLE (POR IDOL — BOT DM + MINI APP)
+# ==============================================================================
+RP_AD_STYLES = {
+    'classic': {
+        'label': '🟢 Clásico',
+        'badge': '🟢',
+        'header': '🟢 <b>IDOL DISPONIBLE PARA ROL</b>',
+        'icon': '🎀',
+        'sep': '━━━━━━━━━━━━━━━━━━━━',
+        'cta': '🥂 <i>¿Quieres rolear? Toca <b>Solicitar Rol</b> abajo y espera su confirmación.</i>',
+    },
+    'glam': {
+        'label': '✨ Glam Estrella',
+        'badge': '✨',
+        'header': '✨ <b>✦ ESCENARIO ABIERTO PARA ROL ✦</b>',
+        'icon': '🌟',
+        'sep': '✦ ━━━━━━━━━━━━━━━ ✦',
+        'cta': '🥂 <i>¿Listo para brillar en rol? Toca <b>Solicitar Rol</b> abajo.</i>',
+    },
+    'romantic': {
+        'label': '🩷 Romántico',
+        'badge': '🩷',
+        'header': '🩷 <b>✧ CITA DISPONIBLE PARA ROL ✧</b>',
+        'icon': '🌷',
+        'sep': '✧ ━━━━━━━━━━━━━━━ ✧',
+        'cta': '💌 <i>¿Te animas a una cita? Toca <b>Solicitar Rol</b> y espera confirmación.</i>',
+    },
+    'hot': {
+        'label': '🔥 Intenso',
+        'badge': '🔥',
+        'header': '🔥 <b>✦ NOCHE DE ROL ACTIVA ✦</b>',
+        'icon': '💋',
+        'sep': '🔥 ━━━━━━━━━━━━━━━ 🔥',
+        'cta': '🥂 <i>¿Te atreves? Pulsa <b>Solicitar Rol</b> abajo y espera su visto bueno.</i>',
+    },
+    'mystery': {
+        'label': '🌙 Nocturno',
+        'badge': '🌙',
+        'header': '🌙 <b>✧ DISPONIBLE PARA ROL ✧</b>',
+        'icon': '🦋',
+        'sep': '☾ ━━━━━━━━━━━━━━━ ☽',
+        'cta': '🥂 <i>Toca <b>Solicitar Rol</b> abajo para proponer tu trama.</i>',
+    },
+}
+RP_AD_STYLE_ORDER = ['classic', 'glam', 'romantic', 'hot', 'mystery']
+
+DEFAULT_RP_AD_CONFIG = {
+    'style': 'classic',
+    'title': '',
+    'phrase': '',
+    'genres': '',
+    'schedule': '',
+    'media_type': 'none',
+    'media_ref': '',
+}
+
+
+def _rp_ad_key(tg_id):
+    return f"celestia_rp_ad_{int(tg_id)}"
+
+
+def _norm_rp_stage_key(stage_name=''):
+    clean = (stage_name or '').strip().lower()
+    return clean if clean else '__default__'
+
+
+def get_rp_ad_all(tg_id):
+    raw = _get_json(_rp_ad_key(tg_id), {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def get_rp_ad_config(tg_id, stage_name=''):
+    """Obtiene la configuración personalizada de /disponible para una Idol específica (o default del usuario)."""
+    try:
+        all_cfg = get_rp_ad_all(tg_id)
+    except Exception:
+        all_cfg = {}
+    base = dict(DEFAULT_RP_AD_CONFIG)
+    user_def = all_cfg.get('__default__')
+    if isinstance(user_def, dict):
+        base.update(user_def)
+    sk = _norm_rp_stage_key(stage_name)
+    if sk != '__default__' and isinstance(all_cfg.get(sk), dict):
+        base.update(all_cfg[sk])
+    if base.get('style') not in RP_AD_STYLES:
+        base['style'] = 'classic'
+    if base.get('media_type') not in ('none', 'photo', 'animation'):
+        base['media_type'] = 'none'
+    if not (base.get('media_ref') or '').strip():
+        base['media_type'] = 'none'
+        base['media_ref'] = ''
+    return base
+
+
+def save_rp_ad_config(tg_id, updates, stage_name=''):
+    all_cfg = get_rp_ad_all(tg_id)
+    sk = _norm_rp_stage_key(stage_name)
+    current = get_rp_ad_config(tg_id, stage_name=stage_name)
+    if isinstance(updates, dict):
+        if 'style' in updates:
+            st_v = str(updates['style'] or 'classic').strip().lower()
+            current['style'] = st_v if st_v in RP_AD_STYLES else 'classic'
+        if 'title' in updates:
+            current['title'] = str(updates['title'] or '').strip()[:60]
+        if 'phrase' in updates:
+            current['phrase'] = str(updates['phrase'] or '').strip()[:220]
+        if 'genres' in updates:
+            current['genres'] = str(updates['genres'] or '').strip()[:100]
+        if 'schedule' in updates:
+            current['schedule'] = str(updates['schedule'] or '').strip()[:80]
+        if 'media_type' in updates:
+            mt = str(updates['media_type'] or 'none').strip().lower()
+            current['media_type'] = mt if mt in ('none', 'photo', 'animation') else 'none'
+        if 'media_ref' in updates:
+            current['media_ref'] = str(updates['media_ref'] or '').strip()[:500]
+        if not current.get('media_ref'):
+            current['media_type'] = 'none'
+    current['updated_at'] = _now_iso()
+    all_cfg[sk] = current
+    _set_json(_rp_ad_key(tg_id), all_cfg)
+    return current
+
+
+def reset_rp_ad_config(tg_id, stage_name=''):
+    all_cfg = get_rp_ad_all(tg_id)
+    sk = _norm_rp_stage_key(stage_name)
+    all_cfg.pop(sk, None)
+    if sk == '__default__':
+        all_cfg.pop('__default__', None)
+    _set_json(_rp_ad_key(tg_id), all_cfg)
+    return dict(DEFAULT_RP_AD_CONFIG)
+
+
+def get_rp_ad_wizard(tg_id):
+    data = _get_json(f"celestia_rp_ad_wiz_{int(tg_id)}", None)
+    if not isinstance(data, dict):
+        return None
+    exp = _parse_iso(data.get('expires_at'))
+    if exp and timezone.now() > exp:
+        clear_rp_ad_wizard(tg_id)
+        return None
+    return data
+
+
+def set_rp_ad_wizard(tg_id, field_name, stage_name=''):
+    payload = {
+        'field': str(field_name),
+        'stage_name': str(stage_name or '').strip()[:60],
+        'expires_at': (timezone.now() + timedelta(minutes=15)).isoformat(),
+    }
+    _set_json(f"celestia_rp_ad_wiz_{int(tg_id)}", payload)
+    return payload
+
+
+def clear_rp_ad_wizard(tg_id):
+    try:
+        KingdomSetting.objects.filter(key=f"celestia_rp_ad_wiz_{int(tg_id)}").delete()
+    except Exception:
+        _set_json(f"celestia_rp_ad_wiz_{int(tg_id)}", {})
+
+
+def send_rp_availability_card(chat_id, session, message_thread_id=None, idol_stats_override=None):
+    """Envía la tarjeta /disponible como foto, GIF o texto según personalización. Devuelve (res_dict, has_media)."""
+    from core.telegram_notify import (
+        send_telegram_msg_result,
+        send_telegram_photo,
+        send_telegram_animation_result,
+    )
+    txt, kb = render_rp_card_payload(session, idol_stats_override=idol_stats_override)
+    m_type = (session.get('ad_media_type') or 'none').strip().lower()
+    m_ref = (session.get('ad_media_ref') or '').strip()
+
+    res = None
+    used_media = False
+    if m_type == 'photo' and m_ref:
+        res = send_telegram_photo(
+            chat_id=chat_id,
+            photo_url=m_ref,
+            caption=txt,
+            message_thread_id=message_thread_id,
+            inline_keyboard=kb,
+        )
+        if isinstance(res, dict) and res.get('ok'):
+            used_media = True
+    elif m_type == 'animation' and m_ref:
+        res = send_telegram_animation_result(
+            chat_id=chat_id,
+            animation=m_ref,
+            caption=txt,
+            message_thread_id=message_thread_id,
+            inline_keyboard=kb,
+        )
+        if isinstance(res, dict) and res.get('ok'):
+            used_media = True
+
+    if not used_media:
+        res = send_telegram_msg_result(
+            chat_id=chat_id,
+            text=txt,
+            message_thread_id=message_thread_id,
+            inline_keyboard=kb,
+        )
+    return res, used_media
+
+
+def update_rp_card_message(session, text=None, inline_keyboard=None, idol_stats_override=None):
+    """Edita una tarjeta de rol en Telegram respetando si es texto o foto/GIF (caption)."""
+    from core.telegram_notify import edit_message_text, edit_message_caption
+    if not isinstance(session, dict):
+        return {'ok': False}
+    cid = session.get('chat_id')
+    mid = session.get('message_id')
+    if not cid or not mid:
+        return {'ok': False}
+    if text is None:
+        text, inline_keyboard = render_rp_card_payload(session, idol_stats_override=idol_stats_override)
+    if session.get('has_media'):
+        res = edit_message_caption(cid, mid, text, inline_keyboard=inline_keyboard)
+        if isinstance(res, dict) and res.get('ok'):
+            return res
+        err_s = str((res or {}).get('error', '')).lower()
+        if 'not modified' in err_s:
+            return res
+        # Respaldo a edit_message_text si no era media
+        return edit_message_text(cid, mid, text, inline_keyboard=inline_keyboard)
+    return edit_message_text(cid, mid, text, inline_keyboard=inline_keyboard)
+
+
+def build_rp_ad_menu_payload(tg_id, idols_list=None, selected_stage=''):
+    """Construye el menú interactivo en DM para personalizar el anuncio /disponible de una Idol."""
+    import html as _html
+    idols = list(idols_list or [])
+    chosen_stage = (selected_stage or '').strip()
+    if idols and not chosen_stage:
+        chosen_stage = (getattr(idols[0], 'stage_name', '') or '').strip()
+    elif idols and chosen_stage:
+        valid_names = {((getattr(i, 'stage_name', '') or '').strip()).lower(): (getattr(i, 'stage_name', '') or '').strip() for i in idols}
+        chosen_stage = valid_names.get(chosen_stage.lower(), (getattr(idols[0], 'stage_name', '') or '').strip())
+
+    cfg = get_rp_ad_config(tg_id, stage_name=chosen_stage)
+    st_meta = RP_AD_STYLES.get(cfg['style'], RP_AD_STYLES['classic'])
+    sk_cb = chosen_stage[:28]
+
+    media_lbl = 'Ninguno (solo texto)'
+    if cfg['media_type'] == 'photo':
+        media_lbl = '🖼️ Foto guardada'
+    elif cfg['media_type'] == 'animation':
+        media_lbl = '🎞️ GIF guardado'
+
+    target_lbl = f"<b>{_html.escape(chosen_stage)}</b>" if chosen_stage else "<b>tu perfil Idol</b>"
+    txt = (
+        f"✨ <b>Personalizar anuncio /disponible</b>\n"
+        f"🎀 <b>Editando:</b> {target_lbl}\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🎨 <b>Estilo:</b> {st_meta['label']}\n"
+        f"🏷️ <b>Título:</b> {_html.escape(cfg['title']) if cfg['title'] else '<i>Estándar del estilo</i>'}\n"
+        f"💬 <b>Frase fija:</b> {_html.escape(cfg['phrase']) if cfg['phrase'] else '<i>Sin frase fija</i>'}\n"
+        f"🎭 <b>Temáticas:</b> {_html.escape(cfg['genres']) if cfg['genres'] else '<i>Sin definir</i>'}\n"
+        f"⏰ <b>Horario:</b> {_html.escape(cfg['schedule']) if cfg['schedule'] else '<i>Sin definir</i>'}\n"
+        f"🖼️ <b>Banner:</b> {media_lbl}\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"<i>Toca cualquier botón para personalizarlo. Lo que guardes aquí saldrá automáticamente cada vez que uses <code>/disponible</code>.</i>"
+    )
+
+    kb = []
+    if len(idols) > 1:
+        row_switch = []
+        for idx, idl in enumerate(idols[:2]):
+            sn = (getattr(idl, 'stage_name', '') or '').strip()
+            mark = '✅ ' if sn.lower() == chosen_stage.lower() else '🎀 '
+            row_switch.append({'text': f"{mark}{sn[:18]}", 'callback_data': f"rpad_sel:{idx}"})
+        kb.append(row_switch)
+
+    kb.append([
+        {'text': f"🎨 Estilo: {st_meta['label']}", 'callback_data': f"rpad_style:{sk_cb}"},
+    ])
+    kb.append([
+        {'text': '🏷️ Título', 'callback_data': f"rpad_edit:title:{sk_cb}"},
+        {'text': '💬 Frase fija', 'callback_data': f"rpad_edit:phrase:{sk_cb}"},
+    ])
+    kb.append([
+        {'text': '🎭 Temáticas', 'callback_data': f"rpad_edit:genres:{sk_cb}"},
+        {'text': '⏰ Horario', 'callback_data': f"rpad_edit:schedule:{sk_cb}"},
+    ])
+    media_row = [{'text': '🖼️ Poner Foto / GIF', 'callback_data': f"rpad_edit:media:{sk_cb}"}]
+    if cfg['media_type'] != 'none':
+        media_row.append({'text': '🗑️ Quitar Media', 'callback_data': f"rpad_clear_media:{sk_cb}"})
+    kb.append(media_row)
+    kb.append([
+        {'text': '🧪 Ver Vista Previa', 'callback_data': f"rpad_preview:{sk_cb}"},
+        {'text': '♻️ Restablecer', 'callback_data': f"rpad_reset:{sk_cb}"},
+    ])
+    return txt, kb, chosen_stage

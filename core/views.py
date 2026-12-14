@@ -740,6 +740,7 @@ def _process_telegram_update(data):
                     "• <code>/libre Nombre</code> — Comprobar si una Idol está libre\n"
                     "• <code>/seridol</code> — Pasar de Cliente a Idol en 1 paso\n"
                     "• <code>/disponible [nota]</code> — Ponerse disponible para rol (Idols)\n"
+                    "• <code>/midisponible</code> — Personalizar tu anuncio de /disponible (estilo, frase, foto/GIF)\n"
                     "• <code>/buscorol [trama]</code> — Publicar búsqueda de rol (Clientes)\n"
                     "• <code>/citas</code> · <code>/finrol</code> · <code>/resena</code> · <code>/toprol</code> — Citas, reseñas y Top 1-10\n"
                     "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot), notas y música\n"
@@ -837,6 +838,14 @@ def _process_telegram_update(data):
 
         def _render_rp_card(session, idol_stats_override=None):
             return store.render_rp_card_payload(session, idol_stats_override=idol_stats_override)
+
+        def _update_rp_msg(session, card_txt, card_kb, fallback_chat_id=None, fallback_msg_id=None):
+            s_ref = dict(session) if isinstance(session, dict) else {}
+            if fallback_chat_id and not s_ref.get('chat_id'):
+                s_ref['chat_id'] = fallback_chat_id
+            if fallback_msg_id and not s_ref.get('message_id'):
+                s_ref['message_id'] = fallback_msg_id
+            return store.update_rp_card_message(s_ref, text=card_txt, inline_keyboard=card_kb)
 
         # 1. CALLBACK QUERIES (Botones Aprobar/Rechazar solicitudes de ingreso)
         cb = data.get('callback_query')
@@ -936,12 +945,26 @@ def _process_telegram_update(data):
                         if cb_chat_id and cb_msg_id:
                             edit_message_text(cb_chat_id, cb_msg_id, f"ℹ️ Ya tienes una tarjeta de rol activa (#{sess['id']}).", inline_keyboard=[])
                         return
-                    if cb_msg_id:
-                        store.attach_rp_session_message(sess['id'], cb_msg_id)
                     answer_callback_query(cb_id, f"🟢 ¡Disponible como {chosen.get('stage_name')}!")
-                    card_txt, card_kb = _render_rp_card(sess)
-                    if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                    if sess.get('ad_media_type') in ('photo', 'animation') and sess.get('ad_media_ref'):
+                        target_cid = sess.get('chat_id') or cb_chat_id
+                        if cb_chat_id and cb_msg_id:
+                            delete_telegram_message(cb_chat_id, cb_msg_id)
+                        res_card, used_media = store.send_rp_availability_card(
+                            target_cid,
+                            sess,
+                            message_thread_id=sess.get('topic_id'),
+                        )
+                        if isinstance(res_card, dict) and res_card.get('ok'):
+                            mid_c = (res_card.get('result') or {}).get('message_id')
+                            if mid_c:
+                                store.attach_rp_session_message(sess['id'], mid_c, has_media=used_media)
+                    else:
+                        if cb_msg_id:
+                            store.attach_rp_session_message(sess['id'], cb_msg_id, has_media=False)
+                        card_txt, card_kb = _render_rp_card(sess)
+                        if cb_chat_id and cb_msg_id:
+                            edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
                     return
 
                 if act_rp == 'rp_claim_seek' and len(parts_rp) == 2 and parts_rp[1].isdigit():
@@ -965,7 +988,7 @@ def _process_telegram_update(data):
                     answer_callback_query(cb_id, f"✨ ¡Cita confirmada como {sess['idol_name']}! Pulsen Iniciar Rol cuando estén listos.")
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
                     if sess.get('client_tg_id'):
                         send_telegram_msg(
                             chat_id=sess['client_tg_id'],
@@ -985,7 +1008,7 @@ def _process_telegram_update(data):
                     answer_callback_query(cb_id, f"🔄 Personaje cambiado a {sess['idol_name']}.")
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
                     return
 
                 if act_rp == 'rp_review_btn' and len(parts_rp) == 2 and parts_rp[1].isdigit():
@@ -1019,7 +1042,7 @@ def _process_telegram_update(data):
                     answer_callback_query(cb_id, "📩 ¡Solicitud enviada! Espera a que la Idol acepte.")
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
                     send_telegram_msg(
                         chat_id=sess['idol_tg_id'],
                         text=(
@@ -1056,7 +1079,7 @@ def _process_telegram_update(data):
                             )
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
                     return
 
                 if act_rp == 'rp_start' and len(parts_rp) == 2 and parts_rp[1].isdigit():
@@ -1067,7 +1090,7 @@ def _process_telegram_update(data):
                     answer_callback_query(cb_id, "🔴 ¡Rol iniciado! El reloj ya está contando.")
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
                     return
 
                 if act_rp == 'rp_end' and len(parts_rp) == 2 and parts_rp[1].isdigit():
@@ -1079,7 +1102,7 @@ def _process_telegram_update(data):
                     answer_callback_query(cb_id, f"🏁 ¡Rol finalizado ({dur_s})!")
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
                     return
 
                 if act_rp == 'rp_rate' and len(parts_rp) == 3 and parts_rp[1].isdigit() and parts_rp[2].isdigit():
@@ -1090,7 +1113,7 @@ def _process_telegram_update(data):
                     answer_callback_query(cb_id, f"⭐ ¡Gracias! Calificaste con {sess['rating']}/10. Puedes dejar reseña corta en DM o con /resena.")
                     card_txt, card_kb = _render_rp_card(sess, idol_stats_override=updated_st)
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
                     send_telegram_msg(
                         chat_id=cb_uid,
                         text=(
@@ -1113,7 +1136,121 @@ def _process_telegram_update(data):
                         answer_callback_query(cb_id, "🚫 Cita cancelada.")
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
-                        edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
+                    return
+
+            if cb_data.startswith((
+                'rpad_sel:', 'rpad_style:', 'rpad_edit:',
+                'rpad_clear_media:', 'rpad_preview:', 'rpad_reset:', 'rpad_cancel_wiz',
+            )):
+                my_idols_ad = list(IdolProfile.objects.filter(telegram_user_id=cb_uid).order_by('stage_name'))
+                ur_ad = UserRole.objects.filter(telegram_id=cb_uid).first()
+                if not my_idols_ad and not (ur_ad and ur_ad.role == 'idol'):
+                    answer_callback_query(cb_id, "Solo las Idols pueden personalizar el anuncio /disponible.")
+                    return
+
+                if cb_data == 'rpad_cancel_wiz':
+                    store.clear_rp_ad_wizard(cb_uid)
+                    answer_callback_query(cb_id, "Edición cancelada.")
+                    m_txt, m_kb, _ = store.build_rp_ad_menu_payload(cb_uid, idols_list=my_idols_ad)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, m_txt, inline_keyboard=m_kb)
+                    return
+
+                if cb_data.startswith('rpad_sel:'):
+                    idx_s = cb_data.split(':', 1)[1].strip()
+                    sel_sn = ''
+                    if idx_s.isdigit() and int(idx_s) < len(my_idols_ad):
+                        sel_sn = my_idols_ad[int(idx_s)].stage_name
+                    answer_callback_query(cb_id, f"🎀 Editando a {sel_sn or 'tu perfil'}")
+                    m_txt, m_kb, _ = store.build_rp_ad_menu_payload(cb_uid, idols_list=my_idols_ad, selected_stage=sel_sn)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, m_txt, inline_keyboard=m_kb)
+                    return
+
+                if cb_data.startswith('rpad_style:'):
+                    st_stage = cb_data.split(':', 1)[1].strip()
+                    cur_c = store.get_rp_ad_config(cb_uid, stage_name=st_stage)
+                    cur_st = cur_c.get('style', 'classic')
+                    order_st = store.RP_AD_STYLE_ORDER
+                    nxt_st = order_st[(order_st.index(cur_st) + 1) % len(order_st)] if cur_st in order_st else 'classic'
+                    store.save_rp_ad_config(cb_uid, {'style': nxt_st}, stage_name=st_stage)
+                    st_lbl = store.RP_AD_STYLES[nxt_st]['label']
+                    answer_callback_query(cb_id, f"🎨 Estilo cambiado a {st_lbl}")
+                    m_txt, m_kb, _ = store.build_rp_ad_menu_payload(cb_uid, idols_list=my_idols_ad, selected_stage=st_stage)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, m_txt, inline_keyboard=m_kb)
+                    return
+
+                if cb_data.startswith('rpad_clear_media:'):
+                    st_stage = cb_data.split(':', 1)[1].strip()
+                    store.save_rp_ad_config(cb_uid, {'media_type': 'none', 'media_ref': ''}, stage_name=st_stage)
+                    answer_callback_query(cb_id, "🗑️ Foto/GIF eliminada del anuncio.")
+                    m_txt, m_kb, _ = store.build_rp_ad_menu_payload(cb_uid, idols_list=my_idols_ad, selected_stage=st_stage)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, m_txt, inline_keyboard=m_kb)
+                    return
+
+                if cb_data.startswith('rpad_reset:'):
+                    st_stage = cb_data.split(':', 1)[1].strip()
+                    store.reset_rp_ad_config(cb_uid, stage_name=st_stage)
+                    answer_callback_query(cb_id, "♻️ Anuncio restablecido al formato estándar.")
+                    m_txt, m_kb, _ = store.build_rp_ad_menu_payload(cb_uid, idols_list=my_idols_ad, selected_stage=st_stage)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, m_txt, inline_keyboard=m_kb)
+                    return
+
+                if cb_data.startswith('rpad_preview:'):
+                    st_stage = cb_data.split(':', 1)[1].strip()
+                    chosen_idl = None
+                    for i_obj in my_idols_ad:
+                        if i_obj.stage_name.lower() == st_stage.lower():
+                            chosen_idl = i_obj
+                            break
+                    if not chosen_idl and my_idols_ad:
+                        chosen_idl = my_idols_ad[0]
+                    idl_disp = f"{chosen_idl.stage_name} ({chosen_idl.group})" if (chosen_idl and chosen_idl.group) else (chosen_idl.stage_name if chosen_idl else cb_actor_rp)
+                    idl_st = chosen_idl.stage_name if chosen_idl else st_stage
+                    ad_c = store.get_rp_ad_config(cb_uid, stage_name=idl_st)
+                    fake_sess = {
+                        'id': 0,
+                        'status': 'available',
+                        'idol_tg_id': cb_uid,
+                        'idol_handle': cb_actor_rp,
+                        'idol_name': idl_disp,
+                        'idol_stage_name': idl_st,
+                        'note': '',
+                        'ad_style': ad_c['style'],
+                        'ad_title': ad_c['title'],
+                        'ad_phrase': ad_c['phrase'],
+                        'ad_genres': ad_c['genres'],
+                        'ad_schedule': ad_c['schedule'],
+                        'ad_media_type': ad_c['media_type'],
+                        'ad_media_ref': ad_c['media_ref'],
+                    }
+                    answer_callback_query(cb_id, "🧪 Enviando vista previa...")
+                    store.send_rp_availability_card(cb_uid, fake_sess)
+                    return
+
+                if cb_data.startswith('rpad_edit:'):
+                    p_ed = cb_data.split(':', 2)
+                    fld = p_ed[1] if len(p_ed) > 1 else ''
+                    st_stage = p_ed[2].strip() if len(p_ed) > 2 else ''
+                    prompts_map = {
+                        'title': "🏷️ <b>Envía el nuevo título</b> para tu anuncio <code>/disponible</code> (máx. 60 caracteres).\n<i>Ejemplo: Karina lista para rol nocturno</i>\n\nEscribe <code>borrar</code> para volver al título estándar.",
+                        'phrase': "💬 <b>Envía tu frase fija</b> que aparecerá siempre en tu anuncio <code>/disponible</code> (máx. 220 caracteres).\n<i>Ejemplo: Abierta a tramas románticas o drama, ¡escríbeme!</i>\n\nEscribe <code>borrar</code> para quitarla.",
+                        'genres': "🎭 <b>Envía tus temáticas o géneros favoritos</b> (máx. 100 caracteres).\n<i>Ejemplo: Romance, Drama, Slice of Life, +18</i>\n\nEscribe <code>borrar</code> para quitarlo.",
+                        'schedule': "⏰ <b>Envía tu horario o duración habitual</b> (máx. 80 caracteres).\n<i>Ejemplo: Disponible 2 horas · Noches</i>\n\nEscribe <code>borrar</code> para quitarlo.",
+                        'media': "🖼️ <b>Envía ahora una FOTO o un GIF</b> aquí mismo en este chat (o pega una URL HTTPS) para que salga como banner en tu anuncio <code>/disponible</code>.\n\nEscribe <code>borrar</code> para quitar la foto/GIF actual.",
+                    }
+                    if fld in prompts_map:
+                        store.set_rp_ad_wizard(cb_uid, fld, stage_name=st_stage)
+                        answer_callback_query(cb_id, "✍️ Esperando tu mensaje en el chat...")
+                        send_telegram_msg_result(
+                            chat_id=cb_uid,
+                            text=prompts_map[fld],
+                            inline_keyboard=[[{'text': '❌ Cancelar', 'callback_data': 'rpad_cancel_wiz'}]],
+                        )
                     return
 
             if cb_data.startswith((
@@ -1927,6 +2064,30 @@ def _process_telegram_update(data):
             )
             return
 
+        if text.startswith(('/midisponible', '/mianuncio', '/tarjeta', '/configdisponible')) or (not is_group and text.startswith('/start') and 'midisponible' in text.lower()):
+            my_idols_cfg = list(IdolProfile.objects.filter(telegram_user_id=user_id).order_by('stage_name'))
+            ur_cfg = UserRole.objects.filter(telegram_id=user_id).first()
+            if not my_idols_cfg and not (ur_cfg and ur_cfg.role == 'idol'):
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="🎀 Solo las <b>Idols</b> pueden personalizar su anuncio <code>/disponible</code>. Usa <code>/seridol</code> si quieres debutar como Idol.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            if is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"✨ <b>{py_html.escape(handle_real)}</b>, personaliza tu anuncio de <code>/disponible</code> (estilo, frase fija, temáticas, horario y foto/GIF) desde tu chat privado con el bot:",
+                    button_text="✨ Personalizar mi /disponible",
+                    button_url=_bot_url("midisponible"),
+                    message_thread_id=message_thread_id,
+                )
+                return
+            store.clear_rp_ad_wizard(user_id)
+            m_txt, m_kb, _ = store.build_rp_ad_menu_payload(user_id, idols_list=my_idols_cfg)
+            send_telegram_msg_result(chat_id=chat_id, text=m_txt, inline_keyboard=m_kb)
+            return
+
         if text.startswith(('/disponible', '/disp', '/abrirrol')):
             if not is_group:
                 send_telegram_msg(chat_id=chat_id, text="ℹ️ Usa <code>/disponible</code> dentro del grupo oficial (en el tema de Citas/Rol).")
@@ -2044,17 +2205,15 @@ def _process_telegram_update(data):
                 )
                 return
 
-            card_txt, card_kb = _render_rp_card(sess)
-            res_msg = send_telegram_msg_result(
-                chat_id=chat_id,
-                text=card_txt,
-                inline_keyboard=card_kb,
+            res_msg, used_media = store.send_rp_availability_card(
+                chat_id,
+                sess,
                 message_thread_id=message_thread_id,
             )
             if isinstance(res_msg, dict) and res_msg.get('ok'):
                 mid_new = (res_msg.get('result') or {}).get('message_id')
                 if mid_new:
-                    store.attach_rp_session_message(sess['id'], mid_new)
+                    store.attach_rp_session_message(sess['id'], mid_new, has_media=used_media)
             return
 
         if text.startswith(('/buscorol', '/buscarrol', '/busco_rol')):
@@ -2130,7 +2289,7 @@ def _process_telegram_update(data):
                 return
             card_txt, card_kb = _render_rp_card(sess_rv)
             if sess_rv.get('chat_id') and sess_rv.get('message_id'):
-                edit_message_text(sess_rv['chat_id'], sess_rv['message_id'], card_txt, inline_keyboard=card_kb)
+                _update_rp_msg(sess_rv, card_txt, card_kb)
             send_telegram_msg(
                 chat_id=chat_id,
                 text=f"💬 ¡Reseña guardada en el rol <b>#{sess_rv['id']}</b> de <b>{py_html.escape(sess_rv.get('idol_name') or 'Idol')}</b>!",
@@ -2196,7 +2355,7 @@ def _process_telegram_update(data):
                 return
             card_txt, card_kb = _render_rp_card(sess_done)
             if sess_done.get('chat_id') and sess_done.get('message_id'):
-                edit_message_text(sess_done['chat_id'], sess_done['message_id'], card_txt, inline_keyboard=card_kb)
+                _update_rp_msg(sess_done, card_txt, card_kb)
                 if not is_group or int(sess_done['chat_id']) != int(chat_id) or int(sess_done.get('topic_id') or 0) != int(message_thread_id or 0):
                     dur_s = store.format_rp_duration(sess_done.get('duration_seconds', 0))
                     send_telegram_msg(
@@ -3660,12 +3819,56 @@ def _process_telegram_update(data):
             )
             return
 
-        # Comando /cancelar en DM para salir de la entrevista guiada
+        # Comando /cancelar en DM para salir de entrevista guiada o editor /midisponible
         if (not is_group) and text.startswith('/cancelar'):
+            if store.get_rp_ad_wizard(user_id):
+                store.clear_rp_ad_wizard(user_id)
+                send_telegram_msg(chat_id=chat_id, text="🔕 Edición de anuncio cancelada. Escribe <code>/midisponible</code> cuando quieras volver.")
+                return
             if store.get_iv_chat_session(user_id):
                 store.clear_iv_chat_session(user_id)
                 send_telegram_msg(chat_id=chat_id, text="🔕 Entrevista guiada cancelada. Cuando gustes volver, escribe <code>/entrevista</code>.")
                 return
+
+        # Captura del editor interactivo /midisponible en DM (texto, foto o GIF)
+        if (not is_group) and (raw_text or msg.get('photo') or msg.get('animation')) and not raw_text.startswith('/'):
+            ad_wiz = store.get_rp_ad_wizard(user_id)
+            if ad_wiz:
+                fld_w = ad_wiz.get('field')
+                stg_w = ad_wiz.get('stage_name') or ''
+                clean_v = (raw_text or '').strip()
+                is_clear = clean_v.lower() in ('borrar', 'ninguno', 'ninguna', 'quitar', 'vaciar', '-')
+                saved_ok = False
+                if fld_w == 'media':
+                    if is_clear:
+                        store.save_rp_ad_config(user_id, {'media_type': 'none', 'media_ref': ''}, stage_name=stg_w)
+                        saved_ok = True
+                    elif msg.get('animation') and (msg.get('animation') or {}).get('file_id'):
+                        store.save_rp_ad_config(user_id, {'media_type': 'animation', 'media_ref': msg['animation']['file_id']}, stage_name=stg_w)
+                        saved_ok = True
+                    elif msg.get('photo'):
+                        best_p = msg['photo'][-1]
+                        if best_p.get('file_id'):
+                            store.save_rp_ad_config(user_id, {'media_type': 'photo', 'media_ref': best_p['file_id']}, stage_name=stg_w)
+                            saved_ok = True
+                    elif clean_v.startswith(('http://', 'https://')):
+                        is_gif = clean_v.lower().split('?')[0].endswith(('.gif', '.mp4'))
+                        store.save_rp_ad_config(user_id, {'media_type': 'animation' if is_gif else 'photo', 'media_ref': clean_v}, stage_name=stg_w)
+                        saved_ok = True
+                    else:
+                        send_telegram_msg(chat_id=chat_id, text="⚠️ Envíame una <b>foto</b>, un <b>GIF</b>, una URL HTTPS o escribe <code>borrar</code> (o <code>/cancelar</code>).")
+                        return
+                elif fld_w in ('title', 'phrase', 'genres', 'schedule'):
+                    val_save = '' if is_clear else clean_v
+                    store.save_rp_ad_config(user_id, {fld_w: val_save}, stage_name=stg_w)
+                    saved_ok = True
+
+                if saved_ok:
+                    store.clear_rp_ad_wizard(user_id)
+                    my_idols_w = list(IdolProfile.objects.filter(telegram_user_id=user_id).order_by('stage_name'))
+                    m_txt, m_kb, _ = store.build_rp_ad_menu_payload(user_id, idols_list=my_idols_w, selected_stage=stg_w)
+                    send_telegram_msg_result(chat_id=chat_id, text="✅ <b>¡Cambio guardado!</b>\n\n" + m_txt, inline_keyboard=m_kb)
+                    return
 
         # Flujo paso a paso de Entrevista Guiada en el chat privado del bot
         if (not is_group) and (raw_text or msg.get('photo')) and not raw_text.startswith('/'):
@@ -3808,7 +4011,7 @@ def _process_telegram_update(data):
                 if not err_rv and sess_rv:
                     card_txt, card_kb = _render_rp_card(sess_rv)
                     if sess_rv.get('chat_id') and sess_rv.get('message_id'):
-                        edit_message_text(sess_rv['chat_id'], sess_rv['message_id'], card_txt, inline_keyboard=card_kb)
+                        _update_rp_msg(sess_rv, card_txt, card_kb)
                     send_telegram_msg(
                         chat_id=chat_id,
                         text=f"💬 ¡Reseña añadida al rol <b>#{sess_rv['id']}</b> de <b>{py_html.escape(sess_rv.get('idol_name') or 'Idol')}</b>! Gracias por compartir tu opinión.",
