@@ -17,9 +17,19 @@ DEFAULT_GUIDE = {
     'tagline': 'Comunidad Oficial K-Pop & Rol en Telegram',
     'welcome_enabled': True,
     'welcome_message': (
-        '¡Bienvenida/o a Celestia, {name}! Consulta la guía rápida y las normas '
-        'desde el botón inferior para empezar en el grupo.'
+        '¡Bienvenida/o a Celestia, {name}! Nos alegra muchísimo tenerte por aquí. '
+        'Consulta la guía rápida y las normas desde los botones inferiores para comenzar.'
     ),
+    'welcome_message_idol': '',
+    'welcome_message_client': '',
+    'welcome_media_type': 'none',
+    'welcome_media_url': '',
+    'welcome_topic_id': '',
+    'welcome_greet_button': True,
+    'welcome_delete_previous': False,
+    'welcome_auto_delete_minutes': 0,
+    'welcome_dm_enabled': True,
+    'welcome_dm_note': '',
     'steps': [
         'Lee las normas básicas de convivencia y respeto del grupo.',
         'Revisa la Lista Oficial de Idols (/ocupadas) para ver qué personajes están disponibles.',
@@ -6564,3 +6574,480 @@ def trigger_inactivity_auto_alert_bg():
         threading.Thread(target=_run, daemon=True).start()
     except Exception:
         pass
+
+
+# ==============================================================================
+# 16. SISTEMA DE BIENVENIDA 2.0 (PERSONALIZADA, INTERACTIVA, MEDIA Y KIT DM)
+# ==============================================================================
+WELCOME_GREETS_KEY = 'celestia_welcome_greets_v1'
+WELCOME_LAST_MSG_KEY = 'celestia_last_welcome_msg_v1'
+
+
+def _welcome_bot_url(bot_username, start_param=''):
+    uname = (bot_username or 'CelestiaKpop_bot').strip().lstrip('@') or 'CelestiaKpop_bot'
+    if start_param:
+        return f"https://t.me/{uname}?start={start_param}"
+    return f"https://t.me/{uname}"
+
+
+def _get_cached_member_count(chat_id=None):
+    from django.core.cache import cache as _wmc_cache
+    cache_key = f"celestia_member_count_{chat_id or 'default'}"
+    cached = _wmc_cache.get(cache_key)
+    if isinstance(cached, int) and cached > 0:
+        return cached
+    count = None
+    if chat_id:
+        try:
+            from core.telegram_notify import get_chat_member_count
+            count = get_chat_member_count(chat_id)
+        except Exception:
+            count = None
+    if not count:
+        try:
+            count = UserRole.objects.filter(is_banned=False).count()
+        except Exception:
+            count = 0
+    if count and count > 0:
+        _wmc_cache.set(cache_key, count, timeout=300)
+    return int(count or 0)
+
+
+def resolve_welcome_member_context(telegram_id, first_name='', username='', chat_id=None, override_role=None):
+    """Resuelve rol (Idol vs Cliente), Idols asignadas, mención HTML y conteo de comunidad."""
+    import html as _html
+    uid = int(telegram_id) if str(telegram_id).isdigit() else 0
+    clean_fname = (first_name or '').strip() or (f"Usuario_{uid}" if uid else "Miembro")
+    clean_uname = (username or '').strip().lstrip('@')
+    mention_html = f'<a href="tg://user?id={uid}">{_html.escape(clean_fname)}</a>' if uid else f"<b>{_html.escape(clean_fname)}</b>"
+    handle_disp = f"@{clean_uname}" if clean_uname else clean_fname
+
+    is_idol = False
+    idol_names = []
+
+    if override_role in ('idol', 'client'):
+        is_idol = (override_role == 'idol')
+        if is_idol:
+            idol_names = ['Karina (aespa)']
+    else:
+        try:
+            owned = list(IdolProfile.objects.filter(telegram_user_id=uid).order_by('id'))
+            for ip in owned:
+                g = (getattr(ip, 'group_name', '') or '').strip()
+                n = (getattr(ip, 'name', '') or '').strip()
+                if n:
+                    idol_names.append(f"{n} ({g})" if g else n)
+            if idol_names:
+                is_idol = True
+        except Exception:
+            pass
+
+        if not is_idol and uid:
+            try:
+                ur = UserRole.objects.filter(telegram_id=uid).first()
+                if ur and (getattr(ur, 'is_idol', False) or str(getattr(ur, 'role', '')).lower() == 'idol'):
+                    is_idol = True
+            except Exception:
+                pass
+
+        if uid and (not is_idol or not idol_names):
+            try:
+                iv = get_interview(uid)
+                if iv and iv.get('status') in ('approved', 'pending'):
+                    if iv.get('desired_role') == 'idol':
+                        is_idol = True
+                        iv_in = (iv.get('idol_name') or '').strip()
+                        iv_ig = (iv.get('idol_group') or '').strip()
+                        if iv_in and not idol_names:
+                            idol_names.append(f"{iv_in} ({iv_ig})" if iv_ig else iv_in)
+            except Exception:
+                pass
+
+    role_label = 'Idol' if is_idol else 'Cliente'
+    idol_primary = ', '.join(idol_names) if idol_names else ('Tu Idol' if is_idol else 'Celestia')
+    member_count = _get_cached_member_count(chat_id)
+
+    return {
+        'uid': uid,
+        'first_name': clean_fname,
+        'username': clean_uname,
+        'handle_disp': handle_disp,
+        'mention_html': mention_html,
+        'is_idol': is_idol,
+        'role_label': role_label,
+        'idol_names': idol_names,
+        'idol_primary': idol_primary,
+        'member_count': member_count,
+    }
+
+
+def _render_welcome_template(raw_template, ctx):
+    import html as _html
+    escaped = _html.escape(raw_template or '')
+    count_str = str(ctx.get('member_count') or '')
+    out = escaped.replace('{name}', ctx['mention_html'])
+    out = out.replace('{username}', _html.escape(ctx['handle_disp']))
+    out = out.replace('{role}', f"<b>{_html.escape(ctx['role_label'])}</b>")
+    out = out.replace('{idol}', f"<b>{_html.escape(ctx['idol_primary'])}</b>")
+    out = out.replace('{count}', f"<b>#{_html.escape(count_str)}</b>" if count_str else '')
+    return out
+
+
+def _build_welcome_keyboard(welcome_token, is_idol, bot_username='CelestiaKpop_bot', greet_count=0, greet_enabled=True, is_preview=False):
+    guia_url = _welcome_bot_url(bot_username, 'guia')
+    idols_url = _welcome_bot_url(bot_username, 'idols')
+    kb = []
+    if greet_enabled:
+        if is_preview:
+            kb.append([{'text': '👋 Dar la bienvenida (0) · Vista previa', 'callback_data': 'wlc_preview_noop'}])
+        elif welcome_token:
+            kb.append([{'text': f'👋 Dar la bienvenida ({int(greet_count)})', 'callback_data': f'wlc_greet:{welcome_token}'}])
+    kb.append([
+        {'text': '📖 Guía y Reglas', 'url': guia_url},
+        {'text': '🎤 Mi Perfil Idol' if is_idol else '✨ Ver Idols', 'url': idols_url},
+    ])
+    return kb
+
+
+def build_group_welcome_payload(
+    telegram_id,
+    first_name='',
+    username='',
+    chat_id=None,
+    bot_username='CelestiaKpop_bot',
+    is_preview=False,
+    override_role=None,
+    welcome_token='',
+):
+    """Construye el texto HTML, media y teclado interactivo para la bienvenida en el grupo."""
+    import html as _html
+    cfg = get_guide_config()
+    ctx = resolve_welcome_member_context(
+        telegram_id,
+        first_name=first_name,
+        username=username,
+        chat_id=chat_id,
+        override_role=override_role,
+    )
+
+    if ctx['is_idol']:
+        header = "✦ <b>¡NUEVA IDOL EN CELESTIA!</b> 🎤✨"
+        raw_tpl = (cfg.get('welcome_message_idol') or '').strip() or (cfg.get('welcome_message') or '').strip()
+        if not raw_tpl:
+            raw_tpl = "¡Bienvenida al escenario de Celestia, {name}! Qué alegría recibirte como {idol}."
+    else:
+        header = "✦ <b>¡BIENVENID@ A CELESTIA!</b> 🌌✨"
+        raw_tpl = (cfg.get('welcome_message_client') or '').strip() or (cfg.get('welcome_message') or '').strip()
+        if not raw_tpl:
+            raw_tpl = "¡Bienvenida/o a Celestia, {name}! Consulta la guía rápida y disfruta del rol en la comunidad."
+
+    body = _render_welcome_template(raw_tpl, ctx)
+
+    meta_lines = []
+    if ctx['is_idol']:
+        if ctx['idol_names']:
+            meta_lines.append(f"🎤 <b>Idol:</b> {_html.escape(', '.join(ctx['idol_names']))}")
+        else:
+            meta_lines.append("🎤 <b>Rol:</b> Idol de Celestia")
+    else:
+        meta_lines.append("💫 <b>Rol:</b> Cliente")
+
+    if ctx['member_count'] > 0:
+        meta_lines.append(f"👥 <b>Comunidad:</b> Miembro #{ctx['member_count']}")
+
+    preview_banner = "🧪 <i>VISTA PREVIA — Así se verá en el grupo</i>\n\n" if is_preview else ""
+    text = f"{preview_banner}{header}\n\n{body}\n\n" + "\n".join(meta_lines)
+
+    if ctx['is_idol']:
+        text += "\n\n💡 <i>Tip rápido: usa <code>/disponible</code> cuando quieras rolear y <code>/tarjeta</code> para personalizar tu presentación.</i>"
+    else:
+        text += "\n\n💡 <i>Tip rápido: usa <code>/disponibles</code> para ver Idols activas ahora o <code>/buscorol</code> para pedir rol.</i>"
+
+    kb = _build_welcome_keyboard(
+        welcome_token=welcome_token,
+        is_idol=ctx['is_idol'],
+        bot_username=bot_username,
+        greet_count=0,
+        greet_enabled=bool(cfg.get('welcome_greet_button', True)),
+        is_preview=is_preview,
+    )
+
+    media_type = (cfg.get('welcome_media_type') or 'none').strip().lower()
+    media_url = (cfg.get('welcome_media_url') or '').strip()
+    if media_type not in ('photo', 'animation') or not media_url:
+        media_type = 'none'
+        media_url = ''
+
+    return {
+        'text': text,
+        'inline_keyboard': kb,
+        'media_type': media_type,
+        'media_url': media_url,
+        'ctx': ctx,
+        'cfg': cfg,
+    }
+
+
+def build_welcome_dm_payload(
+    telegram_id,
+    first_name='',
+    username='',
+    bot_username='CelestiaKpop_bot',
+    is_preview=False,
+    override_role=None,
+):
+    """Construye el Kit de Inicio privado por DM adaptado a Idol o Cliente."""
+    import html as _html
+    cfg = get_guide_config()
+    ctx = resolve_welcome_member_context(
+        telegram_id,
+        first_name=first_name,
+        username=username,
+        chat_id=None,
+        override_role=override_role,
+    )
+    prefix = "🧪 <i>VISTA PREVIA — Kit de Inicio privado por DM</i>\n\n" if is_preview else ""
+
+    if ctx['is_idol']:
+        idol_line = f" como <b>{_html.escape(', '.join(ctx['idol_names']))}</b>" if ctx['idol_names'] else ""
+        text = (
+            f"{prefix}✦ <b>¡Tu Kit de Inicio en Celestia, {_html.escape(ctx['first_name'])}!</b> 🎤✨\n\n"
+            f"Ya estás dentro del grupo oficial{idol_line}. Aquí tienes los 4 comandos clave para empezar con el pie derecho:\n\n"
+            f"1️⃣ <code>/disponible</code> — Avisa al grupo que estás lista para rolear.\n"
+            f"2️⃣ <code>/tarjeta</code> — Personaliza tu tarjeta de presentación y preferencias.\n"
+            f"3️⃣ <code>/miidol</code> — Mira tu perfil, calificación promedio y reseñas.\n"
+            f"4️⃣ <code>/hiatus</code> — Registra un permiso de ausencia si estarás unos días fuera."
+        )
+    else:
+        text = (
+            f"{prefix}✦ <b>¡Tu Kit de Inicio en Celestia, {_html.escape(ctx['first_name'])}!</b> 🌌✨\n\n"
+            f"Ya eres parte oficial de la comunidad. Aquí tienes los 4 comandos más útiles para empezar:\n\n"
+            f"1️⃣ <code>/disponibles</code> — Revisa qué Idols están activas para rolear ahora.\n"
+            f"2️⃣ <code>/buscorol</code> — Publica qué tipo de rol buscas para que te contacten.\n"
+            f"3️⃣ <code>/ocupadas</code> — Explora el catálogo oficial de Idols en Celestia.\n"
+            f"4️⃣ <code>/guia</code> y <code>/perfil</code> — Consulta las normas y tu progreso en el grupo."
+        )
+
+    extra_note = (cfg.get('welcome_dm_note') or '').strip()
+    if extra_note:
+        text += f"\n\n💌 <b>Nota del Staff:</b> {_html.escape(extra_note)}"
+
+    guia_url = _welcome_bot_url(bot_username, 'guia')
+    idols_url = _welcome_bot_url(bot_username, 'idols')
+    kb = [[
+        {'text': '📖 Abrir Guía de Celestia', 'url': guia_url},
+        {'text': '🎤 Mi Perfil Idol' if ctx['is_idol'] else '✨ Explorar Idols', 'url': idols_url},
+    ]]
+    return {'text': text, 'inline_keyboard': kb, 'ctx': ctx}
+
+
+def _save_welcome_greet_record(token, record):
+    data = _get_json(WELCOME_GREETS_KEY, {})
+    if not isinstance(data, dict):
+        data = {}
+    data[token] = record
+    if len(data) > 30:
+        ordered = sorted(data.items(), key=lambda kv: kv[1].get('created_at', ''), reverse=True)[:30]
+        data = dict(ordered)
+    _set_json(WELCOME_GREETS_KEY, data)
+
+
+def record_welcome_greet(welcome_token, greeter_uid, greeter_name='', bot_username='CelestiaKpop_bot'):
+    """Registra el saludo interactivo «👋 Dar la bienvenida» sin duplicados y devuelve teclado actualizado."""
+    token = (welcome_token or '').strip()
+    if not token:
+        return False, "Esta bienvenida ya expiró.", None
+    data = _get_json(WELCOME_GREETS_KEY, {})
+    rec = data.get(token) if isinstance(data, dict) else None
+    if not rec:
+        return False, "Esta bienvenida ya no acepta nuevos saludos.", None
+
+    gid_str = str(greeter_uid)
+    target_uid_str = str(rec.get('target_uid') or '')
+    target_name = rec.get('target_name') or 'el nuevo miembro'
+    if target_uid_str and gid_str == target_uid_str:
+        return False, "¡Esta es tu propia bienvenida! ✨", None
+
+    greeters = list(rec.get('greeters') or [])
+    if gid_str in greeters:
+        return False, f"Ya le diste la bienvenida a {target_name} 💫", None
+
+    greeters.append(gid_str)
+    rec['greeters'] = greeters
+    data[token] = rec
+    _set_json(WELCOME_GREETS_KEY, data)
+
+    new_kb = _build_welcome_keyboard(
+        welcome_token=token,
+        is_idol=bool(rec.get('is_idol')),
+        bot_username=rec.get('bot_username') or bot_username,
+        greet_count=len(greeters),
+        greet_enabled=True,
+        is_preview=False,
+    )
+    return True, f"¡Le diste la bienvenida a {target_name}! 👋 ({len(greeters)})", new_kb
+
+
+def _deliver_welcome_card(target_chat_id, payload, thread_id=None):
+    """Envía tarjeta como foto, GIF o texto con respaldo automático a texto si el medio falla."""
+    from core.telegram_notify import (
+        send_telegram_msg_result,
+        send_telegram_photo,
+        send_telegram_animation_result,
+    )
+    m_type = payload.get('media_type', 'none')
+    m_url = payload.get('media_url', '')
+    text = payload.get('text', '')
+    kb = payload.get('inline_keyboard')
+
+    res = None
+    if m_type == 'photo' and m_url:
+        res = send_telegram_photo(
+            chat_id=target_chat_id,
+            photo_url=m_url,
+            caption=text,
+            message_thread_id=thread_id,
+            inline_keyboard=kb,
+        )
+    elif m_type == 'animation' and m_url:
+        res = send_telegram_animation_result(
+            chat_id=target_chat_id,
+            animation=m_url,
+            caption=text,
+            message_thread_id=thread_id,
+            inline_keyboard=kb,
+        )
+
+    if not (isinstance(res, dict) and res.get('ok')):
+        res = send_telegram_msg_result(
+            chat_id=target_chat_id,
+            text=text,
+            message_thread_id=thread_id,
+            inline_keyboard=kb,
+        )
+    return res
+
+
+def send_member_welcome(
+    chat_id,
+    telegram_id,
+    first_name='',
+    username='',
+    message_thread_id=None,
+    bot_username='CelestiaKpop_bot',
+    is_preview=False,
+    preview_target_chat_id=None,
+    override_role=None,
+):
+    """Envía la bienvenida 2.0 (grupo + botón interactivo + anti-flood + Kit DM privado) o vista previa al Staff."""
+    import threading
+    import time as _time
+    from core.telegram_notify import send_telegram_msg_result, delete_telegram_message
+
+    cfg = get_guide_config()
+    if not is_preview and not cfg.get('welcome_enabled', True):
+        return {'ok': False, 'skipped': True}
+
+    token = '' if is_preview else uuid.uuid4().hex[:10]
+    payload = build_group_welcome_payload(
+        telegram_id=telegram_id,
+        first_name=first_name,
+        username=username,
+        chat_id=chat_id,
+        bot_username=bot_username,
+        is_preview=is_preview,
+        override_role=override_role,
+        welcome_token=token,
+    )
+
+    if is_preview:
+        dest = preview_target_chat_id or telegram_id
+        res_grp = _deliver_welcome_card(dest, payload, thread_id=None)
+        res_dm = None
+        if cfg.get('welcome_dm_enabled', True):
+            dm_p = build_welcome_dm_payload(
+                telegram_id=telegram_id,
+                first_name=first_name,
+                username=username,
+                bot_username=bot_username,
+                is_preview=True,
+                override_role=override_role,
+            )
+            res_dm = send_telegram_msg_result(
+                chat_id=dest,
+                text=dm_p['text'],
+                inline_keyboard=dm_p['inline_keyboard'],
+            )
+        return {
+            'ok': bool(isinstance(res_grp, dict) and res_grp.get('ok')),
+            'dm_ok': bool(isinstance(res_dm, dict) and res_dm.get('ok')) if res_dm is not None else None,
+        }
+
+    # Determinar topic destino (prioriza welcome_topic_id configurado por Staff)
+    cfg_tid = str(cfg.get('welcome_topic_id') or '').strip()
+    target_tid = int(cfg_tid) if cfg_tid.isdigit() and int(cfg_tid) > 1 else message_thread_id
+
+    # Borrar bienvenida anterior si está activado
+    if cfg.get('welcome_delete_previous'):
+        last_w = _get_json(WELCOME_LAST_MSG_KEY, {})
+        if isinstance(last_w, dict) and str(last_w.get('chat_id')) == str(chat_id) and last_w.get('message_id'):
+            try:
+                delete_telegram_message(chat_id, last_w['message_id'])
+            except Exception:
+                pass
+
+    res = _deliver_welcome_card(chat_id, payload, thread_id=target_tid)
+    sent_mid = (res.get('result') or {}).get('message_id') if isinstance(res, dict) and res.get('ok') else None
+
+    if sent_mid:
+        _set_json(WELCOME_LAST_MSG_KEY, {
+            'chat_id': str(chat_id),
+            'message_id': sent_mid,
+            'updated_at': _now_iso(),
+        })
+        if cfg.get('welcome_greet_button', True) and token:
+            _save_welcome_greet_record(token, {
+                'target_uid': str(telegram_id),
+                'target_name': payload['ctx']['first_name'],
+                'is_idol': payload['ctx']['is_idol'],
+                'chat_id': str(chat_id),
+                'message_id': sent_mid,
+                'bot_username': bot_username,
+                'greeters': [],
+                'created_at': _now_iso(),
+            })
+
+        try:
+            auto_del_mins = int(cfg.get('welcome_auto_delete_minutes') or 0)
+        except (ValueError, TypeError):
+            auto_del_mins = 0
+        if auto_del_mins > 0:
+            def _auto_del(cid, mid, delay_sec):
+                _time.sleep(delay_sec)
+                try:
+                    delete_telegram_message(cid, mid)
+                except Exception:
+                    pass
+            threading.Thread(target=_auto_del, args=(chat_id, sent_mid, min(auto_del_mins, 120) * 60), daemon=True).start()
+
+    # Kit de Inicio privado por DM (silencioso si el usuario nunca inició el bot)
+    if cfg.get('welcome_dm_enabled', True) and telegram_id:
+        dm_payload = build_welcome_dm_payload(
+            telegram_id=telegram_id,
+            first_name=first_name,
+            username=username,
+            bot_username=bot_username,
+            is_preview=False,
+        )
+        def _send_dm(uid_dm, p_dm):
+            try:
+                send_telegram_msg_result(
+                    chat_id=uid_dm,
+                    text=p_dm['text'],
+                    inline_keyboard=p_dm['inline_keyboard'],
+                )
+            except Exception:
+                pass
+        threading.Thread(target=_send_dm, args=(telegram_id, dm_payload), daemon=True).start()
+
+    return {'ok': bool(sent_mid), 'message_id': sent_mid}

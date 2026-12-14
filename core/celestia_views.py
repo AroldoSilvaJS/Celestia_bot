@@ -1423,6 +1423,22 @@ def staff_panel(request):
         elif action == 'save_guide':
             welcome_enabled = request.POST.get('welcome_enabled') == '1'
             welcome_message = request.POST.get('welcome_message', '').strip()[:600]
+            welcome_message_idol = request.POST.get('welcome_message_idol', '').strip()[:600]
+            welcome_message_client = request.POST.get('welcome_message_client', '').strip()[:600]
+            welcome_media_type = request.POST.get('welcome_media_type', 'none').strip().lower()
+            if welcome_media_type not in ('none', 'photo', 'animation'):
+                welcome_media_type = 'none'
+            welcome_media_url = request.POST.get('welcome_media_url', '').strip()[:500]
+            raw_wtid = request.POST.get('welcome_topic_id', '').strip()
+            welcome_topic_id = raw_wtid if raw_wtid.isdigit() else ''
+            welcome_greet_button = request.POST.get('welcome_greet_button') == '1'
+            welcome_delete_previous = request.POST.get('welcome_delete_previous') == '1'
+            try:
+                welcome_auto_delete_minutes = max(0, min(120, int(request.POST.get('welcome_auto_delete_minutes', '0') or 0)))
+            except (ValueError, TypeError):
+                welcome_auto_delete_minutes = 0
+            welcome_dm_enabled = request.POST.get('welcome_dm_enabled') == '1'
+            welcome_dm_note = request.POST.get('welcome_dm_note', '').strip()[:300]
             tagline = request.POST.get('tagline', '').strip()[:120]
             raw_steps = [s.strip() for s in request.POST.get('steps_text', '').splitlines() if s.strip()]
             raw_rules = [r.strip() for r in request.POST.get('rules_text', '').splitlines() if r.strip()]
@@ -1431,10 +1447,42 @@ def staff_panel(request):
                 'tagline': tagline or 'Comunidad Oficial K-Pop & Rol en Telegram',
                 'welcome_enabled': welcome_enabled,
                 'welcome_message': welcome_message,
+                'welcome_message_idol': welcome_message_idol,
+                'welcome_message_client': welcome_message_client,
+                'welcome_media_type': welcome_media_type,
+                'welcome_media_url': welcome_media_url,
+                'welcome_topic_id': welcome_topic_id,
+                'welcome_greet_button': welcome_greet_button,
+                'welcome_delete_previous': welcome_delete_previous,
+                'welcome_auto_delete_minutes': welcome_auto_delete_minutes,
+                'welcome_dm_enabled': welcome_dm_enabled,
+                'welcome_dm_note': welcome_dm_note,
                 'steps': raw_steps[:8],
                 'rules': raw_rules[:15],
             })
-            messages.success(request, "Guía de inicio, bienvenida y reglas de Celestia actualizadas.")
+            messages.success(request, "Sistema de bienvenida, guía y reglas de Celestia actualizados.")
+            return redirect(base_redirect)
+
+        elif action == 'test_welcome':
+            preview_role = request.POST.get('preview_role', 'client').strip().lower()
+            if preview_role not in ('idol', 'client'):
+                preview_role = 'client'
+            bot_uname = getattr(settings, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot')
+            res_prev = store.send_member_welcome(
+                chat_id=gid,
+                telegram_id=tg_id,
+                first_name=tg_username.lstrip('@') if tg_username else 'Staff',
+                username=tg_username.lstrip('@') if tg_username else '',
+                bot_username=bot_uname,
+                is_preview=True,
+                preview_target_chat_id=tg_id,
+                override_role=preview_role,
+            )
+            if res_prev.get('ok'):
+                lbl = 'Idol' if preview_role == 'idol' else 'Cliente'
+                messages.success(request, f"🧪 Vista previa ({lbl}) enviada a tu chat privado con el bot.")
+            else:
+                messages.error(request, "No pude enviarte la vista previa por DM. Asegúrate de haber iniciado @CelestiaKpop_bot.")
             return redirect(base_redirect)
 
         # --- G. ENLACES DE INVITACIÓN ---

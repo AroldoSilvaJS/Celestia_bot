@@ -703,6 +703,7 @@ def _process_telegram_update(data):
         decline_chat_join_request,
         answer_callback_query,
         edit_message_text,
+        edit_message_reply_markup,
         send_telegram_msg_result,
     )
 
@@ -1413,6 +1414,20 @@ def _process_telegram_update(data):
                         current_chat_id=cb_chat_id,
                         current_message_id=cb_msg_id,
                     )
+                elif cb_data == 'wlc_preview_noop':
+                    answer_callback_query(cb_id, "🧪 Vista previa: en el grupo los miembros pulsan aquí para saludar.")
+                elif cb_data.startswith('wlc_greet:'):
+                    w_token = cb_data.split(':', 1)[1].strip()
+                    bot_uname = getattr(settings, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot')
+                    ok_g, toast_g, new_kb = store.record_welcome_greet(
+                        w_token,
+                        cb_uid,
+                        greeter_name=cb_user.get('first_name') or '',
+                        bot_username=bot_uname,
+                    )
+                    answer_callback_query(cb_id, toast_g[:180])
+                    if ok_g and new_kb and cb_chat_id and cb_msg_id:
+                        edit_message_reply_markup(cb_chat_id, cb_msg_id, new_kb)
                 return
 
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
@@ -1467,16 +1482,15 @@ def _process_telegram_update(data):
                     store.record_membership_event('join')
                     if not store.is_bot_account(nm_id, nm_uname, nm_fname, nm_user.get('is_bot', False)):
                         store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
-                    guide_cfg_cm = store.get_guide_config()
-                    if guide_cfg_cm.get('welcome_enabled', True):
-                        raw_welcome = guide_cfg_cm.get('welcome_message') or '¡Bienvenida/o a Celestia, {name}!'
-                        w_text = py_html.escape(raw_welcome).replace('{name}', f"<b>{py_html.escape(nm_fname)}</b>")
-                        send_telegram_msg(
-                            chat_id=cm_chat_id,
-                            text=f"✨ {w_text}",
-                            button_text="📖 Abrir Guía de Celestia",
-                            button_url=_bot_url("guia"),
-                        )
+                        store.mark_interview_joined_group(nm_id)
+                    store.send_member_welcome(
+                        chat_id=cm_chat_id,
+                        telegram_id=nm_id,
+                        first_name=nm_fname,
+                        username=nm_uname,
+                        message_thread_id=None,
+                        bot_username=getattr(settings, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot'),
+                    )
             return
 
         # 2. SOLICITUDES DE UNIÓN AL GRUPO (chat_join_request)
@@ -1576,16 +1590,14 @@ def _process_telegram_update(data):
                     store.ensure_group_member_registered(nm_id, username=nm_uname, first_name=nm_fname, is_bot=False)
                     store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
                     store.mark_interview_joined_group(nm_id)
-                if guide_cfg.get('welcome_enabled', True):
-                    raw_welcome = guide_cfg.get('welcome_message') or '¡Bienvenida/o a Celestia, {name}!'
-                    w_text = py_html.escape(raw_welcome).replace('{name}', f"<b>{py_html.escape(nm_fname)}</b>")
-                    send_telegram_msg(
-                        chat_id=chat_id,
-                        text=f"✨ {w_text}",
-                        button_text="📖 Abrir Guía de Celestia",
-                        button_url=_bot_url("guia"),
-                        message_thread_id=message_thread_id,
-                    )
+                store.send_member_welcome(
+                    chat_id=chat_id,
+                    telegram_id=nm_id,
+                    first_name=nm_fname,
+                    username=nm_uname,
+                    message_thread_id=message_thread_id,
+                    bot_username=getattr(settings, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot'),
+                )
             return
 
         if is_group and msg.get('left_chat_member'):
@@ -3284,6 +3296,37 @@ def _process_telegram_update(data):
                 ),
                 message_thread_id=message_thread_id,
             )
+            return
+
+        if text.startswith('/testbienvenida'):
+            if not _is_staff_id(user_id):
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="🔒 Solo el Staff puede probar la bienvenida.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            arg_parts = text.split(None, 1)
+            role_arg = arg_parts[1].strip().lower() if len(arg_parts) > 1 else ''
+            ov_role = 'idol' if role_arg in ('idol', 'idols') else ('client' if role_arg in ('cliente', 'client') else None)
+            prev_res = store.send_member_welcome(
+                chat_id=getattr(settings, 'TELEGRAM_GROUP_ID', None) or chat_id,
+                telegram_id=user_id,
+                first_name=first_name,
+                username=username or '',
+                bot_username=getattr(settings, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot'),
+                is_preview=True,
+                preview_target_chat_id=user_id,
+                override_role=ov_role,
+            )
+            if is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="🧪 Te envié la vista previa de la bienvenida a tu chat privado con el bot." if prev_res.get('ok') else "⚠️ Abre primero un chat privado con el bot para recibir la vista previa.",
+                    message_thread_id=message_thread_id,
+                )
+            elif not prev_res.get('ok'):
+                send_telegram_msg(chat_id=chat_id, text="⚠️ No pude enviar la vista previa. Revisa la URL del banner/GIF configurado.")
             return
 
         if text.startswith(('/reglas', '/guia', '/normas')):

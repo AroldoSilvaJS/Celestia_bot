@@ -230,6 +230,24 @@ def edit_message_text(chat_id, message_id, text, inline_keyboard=None):
     return tg_api_call('editMessageText', payload)
 
 
+def edit_message_reply_markup(chat_id, message_id, inline_keyboard):
+    payload = {
+        'chat_id': chat_id,
+        'message_id': message_id,
+        'reply_markup': {'inline_keyboard': inline_keyboard},
+    }
+    return tg_api_call('editMessageReplyMarkup', payload)
+
+
+def get_chat_member_count(chat_id):
+    if not chat_id:
+        return None
+    res = tg_api_call('getChatMemberCount', {'chat_id': chat_id}, timeout=5)
+    if res.get('ok') and isinstance(res.get('result'), int):
+        return res['result']
+    return None
+
+
 def _do_send_telegram_animation(
     chat_id,
     animation,
@@ -303,25 +321,73 @@ def send_telegram_animation(
     return True
 
 
-def send_telegram_photo(chat_id, photo_url, caption='', button_text=None, button_url=None, message_thread_id=None):
+def send_telegram_photo(
+    chat_id,
+    photo_url,
+    caption='',
+    button_text=None,
+    button_url=None,
+    message_thread_id=None,
+    inline_keyboard=None,
+):
     if not chat_id or not photo_url:
         return {'ok': False, 'error': 'Faltan parámetros'}
     payload = {
         'chat_id': chat_id,
         'photo': photo_url,
-        'caption': caption[:1000],
+        'caption': (caption or '')[:1020],
         'parse_mode': 'HTML',
     }
-    if message_thread_id:
+    if message_thread_id is not None:
         try:
             tid = int(message_thread_id)
-            if tid > 0:
+            if tid > 1:
                 payload['message_thread_id'] = tid
         except (ValueError, TypeError):
             pass
-    if button_text and button_url:
+    if inline_keyboard:
+        payload['reply_markup'] = {'inline_keyboard': inline_keyboard}
+    elif button_text and button_url:
         payload['reply_markup'] = {'inline_keyboard': [[{'text': button_text, 'url': button_url}]]}
-    return tg_api_call('sendPhoto', payload)
+    res = tg_api_call('sendPhoto', payload, timeout=10)
+    if not res.get('ok') and 'message_thread_id' in payload and 'thread' in str(res.get('error', '')).lower():
+        retry_p = dict(payload)
+        retry_p.pop('message_thread_id', None)
+        res = tg_api_call('sendPhoto', retry_p, timeout=10)
+    return res
+
+
+def send_telegram_animation_result(
+    chat_id,
+    animation,
+    caption='',
+    message_thread_id=None,
+    inline_keyboard=None,
+):
+    """Envía GIF/MP4 (URL o file_id) con soporte de inline_keyboard y devuelve dict completo."""
+    if not chat_id or not animation:
+        return {'ok': False, 'error': 'Faltan parámetros'}
+    payload = {
+        'chat_id': chat_id,
+        'animation': animation,
+        'caption': (caption or '')[:1020],
+        'parse_mode': 'HTML',
+    }
+    if message_thread_id is not None:
+        try:
+            tid = int(message_thread_id)
+            if tid > 1:
+                payload['message_thread_id'] = tid
+        except (ValueError, TypeError):
+            pass
+    if inline_keyboard:
+        payload['reply_markup'] = {'inline_keyboard': inline_keyboard}
+    res = tg_api_call('sendAnimation', payload, timeout=10)
+    if not res.get('ok') and 'message_thread_id' in payload and 'thread' in str(res.get('error', '')).lower():
+        retry_p = dict(payload)
+        retry_p.pop('message_thread_id', None)
+        res = tg_api_call('sendAnimation', retry_p, timeout=10)
+    return res
 
 
 def setup_bot_webhook_and_commands(base_url):
