@@ -215,25 +215,84 @@
     <!-- ========================================================= -->
     <section id="stab-tickets" class="flex flex-col gap-4 {% if active_tab != 'tickets' %}hidden{% endif %}">
 
-        <!-- Entrevistas de Ingreso (Idol / Cliente) -->
+        <!-- Entrevistas de Ingreso (Semáforo, Corrección, Motivos 1-toque, Cooldown y Seguimiento de Ingreso) -->
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/25 flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-                <h2 class="text-sm font-semibold text-amber-200">Entrevistas de Ingreso</h2>
-                <span class="text-xs font-mono text-amber-300 tabular-nums">{{ pending_interviews_count }} pendientes</span>
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-semibold text-amber-200">Entrevistas de Ingreso</h2>
+                    <p class="text-[10.5px] text-slate-400">Web + Chat guiado en bot · Semáforo anti-fake</p>
+                </div>
+                <span class="text-xs font-mono text-amber-300 tabular-nums shrink-0">{{ pending_interviews_count }} pendientes</span>
             </div>
+
+            <!-- Ajustes rápidos de entrevistas (Cooldown anti-spam + Recordatorio ingreso 24h) -->
+            <details class="rounded-xl bg-slate-950/70 border border-white/10 px-3 py-2 text-[11px]">
+                <summary class="cursor-pointer font-semibold text-slate-300 flex items-center justify-between">
+                    <span>⚙️ Reglas anti-spam y recordatorio de ingreso</span>
+                    <span class="font-mono text-[10px] text-amber-300">{{ interview_cfg.reject_cooldown_hours|default:12 }}h / {{ interview_cfg.join_remind_hours|default:24 }}h</span>
+                </summary>
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="mt-2.5 flex flex-col gap-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="tickets">
+                    <input type="hidden" name="action" value="save_interview_settings">
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[10px] text-slate-400 block mb-1">Espera tras rechazo (h, 0=off)</label>
+                            <input type="number" name="reject_cooldown_hours" min="0" max="168" value="{{ interview_cfg.reject_cooldown_hours|default:12 }}"
+                                   class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white font-mono">
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400 block mb-1">Recordar ingreso sin entrar (h)</label>
+                            <input type="number" name="join_remind_hours" min="4" max="168" value="{{ interview_cfg.join_remind_hours|default:24 }}"
+                                   class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white font-mono">
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full min-h-[34px] rounded-lg bg-amber-400/20 border border-amber-400/50 text-amber-200 font-bold text-[11px]">
+                        Guardar Reglas de Entrevista
+                    </button>
+                </form>
+            </details>
+
             {% for iv in interviews %}
-            <div class="p-3.5 rounded-xl bg-slate-950/85 border {% if iv.status == 'pending' %}border-amber-400/35{% elif iv.status == 'approved' %}border-emerald-500/25{% else %}border-rose-500/25{% endif %} flex flex-col gap-2">
+            <div class="p-3.5 rounded-xl bg-slate-950/85 border {% if iv.status == 'pending' %}border-amber-400/40{% elif iv.status == 'needs_changes' %}border-sky-400/45{% elif iv.status == 'approved' %}border-emerald-500/30{% else %}border-rose-500/25{% endif %} flex flex-col gap-2.5">
                 <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="font-bold text-white">{{ iv.full_name|default:iv.username }} <span class="text-slate-400 font-normal">({{ iv.username }})</span></span>
-                    <span class="text-[10.5px] font-bold uppercase {% if iv.status == 'pending' %}text-amber-300{% elif iv.status == 'approved' %}text-emerald-300{% else %}text-rose-300{% endif %}">
-                        {% if iv.status == 'pending' %}Pendiente{% elif iv.status == 'approved' %}Aprobada{% else %}Rechazada{% endif %}
+                    <div class="min-w-0">
+                        <span class="font-bold text-white">{{ iv.full_name|default:iv.username }}</span>
+                        <span class="text-slate-400 font-normal">({{ iv.username }})</span>
+                        {% if iv.source_channel == 'bot_chat' %}
+                        <span class="ml-1 px-1.5 py-0.5 rounded bg-sky-500/15 text-[9.5px] text-sky-300 font-semibold">💬 Chat</span>
+                        {% endif %}
+                    </div>
+                    <span class="text-[10.5px] font-bold uppercase shrink-0 {% if iv.status == 'pending' %}text-amber-300{% elif iv.status == 'needs_changes' %}text-sky-300{% elif iv.status == 'approved' %}text-emerald-300{% else %}text-rose-300{% endif %}">
+                        {% if iv.status == 'pending' %}Pendiente
+                        {% elif iv.status == 'needs_changes' %}En corrección
+                        {% elif iv.status == 'approved' %}Aprobada
+                        {% elif iv.status == 'revoked' %}Revocada
+                        {% else %}Rechazada{% endif %}
                     </span>
                 </div>
-                {% if iv.account_age %}
-                <div class="text-[11px] font-medium px-2.5 py-1 rounded-lg border {% if iv.account_age.risk == 'new_alert' %}bg-rose-950/70 border-rose-500/40 text-rose-200{% elif iv.account_age.risk == 'recent' %}bg-amber-950/60 border-amber-400/40 text-amber-200{% else %}bg-emerald-950/50 border-emerald-500/30 text-emerald-200{% endif %}">
-                    🆔 <code>{{ iv.tg_id }}</code> · {{ iv.account_age.badge_text }}
+
+                <!-- Semáforo de Verificación Automática -->
+                {% if iv.signals %}
+                <div class="p-2.5 rounded-xl border {% if iv.signals.level == 'red' %}bg-rose-950/55 border-rose-500/40{% elif iv.signals.level == 'amber' %}bg-amber-950/45 border-amber-400/35{% else %}bg-emerald-950/35 border-emerald-500/30{% endif %} flex flex-col gap-1">
+                    <div class="flex items-center justify-between text-[10.5px]">
+                        <span class="font-bold {% if iv.signals.level == 'red' %}text-rose-200{% elif iv.signals.level == 'amber' %}text-amber-200{% else %}text-emerald-200{% endif %}">
+                            🚦 {{ iv.signals.badge }}
+                        </span>
+                        <span class="font-mono text-[10px] text-slate-400">ID {{ iv.tg_id }}</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1">
+                        {% for fl in iv.signals.flags %}
+                        <span class="px-1.5 py-0.5 rounded text-[10px] {% if fl.tone == 'red' %}bg-rose-500/20 text-rose-200 font-semibold{% elif fl.tone == 'amber' %}bg-amber-500/20 text-amber-200 font-semibold{% elif fl.tone == 'sky' %}bg-sky-500/20 text-sky-200{% else %}bg-white/5 text-slate-300{% endif %}">
+                            {{ fl.text }}
+                        </span>
+                        {% endfor %}
+                    </div>
                 </div>
                 {% endif %}
+
                 <div class="text-xs text-slate-300 space-y-1">
                     <p>
                         <strong class="text-slate-400">Rol:</strong>
@@ -253,32 +312,96 @@
                     <img src="{{ iv.proof_image_data }}" alt="Comprobante" onclick="openImageLightbox(this.src, 'Comprobante de entrevista')"
                          class="w-24 h-24 object-cover rounded-lg border border-white/15 cursor-pointer mt-1">
                     {% endif %}
+                    {% if iv.staff_note %}
+                    <p class="text-[11px] text-sky-200 pt-1 border-t border-white/10">📝 <strong>Nota Staff:</strong> {{ iv.staff_note }}</p>
+                    {% endif %}
                 </div>
+
+                <!-- Control post-aprobación (¿Ya entró al grupo?) -->
                 {% if iv.status == 'approved' %}
-                {% if iv.invite_url %}
-                <div class="p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-500/35 text-[11px] text-emerald-200 flex items-center justify-between gap-2">
-                    <span class="truncate font-mono">{{ iv.invite_url }}</span>
-                    <button type="button" onclick="navigator.clipboard.writeText('{{ iv.invite_url|escapejs }}'); this.innerText='¡Copiado!';"
-                            class="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px] shrink-0">
-                        Copiar Link
-                    </button>
+                <div class="p-2.5 rounded-xl {% if iv.joined_group %}bg-emerald-950/40 border border-emerald-500/35{% else %}bg-amber-950/45 border border-amber-400/40{% endif %} flex flex-col gap-2 text-[11px]">
+                    <div class="flex items-center justify-between gap-2">
+                        {% if iv.joined_group %}
+                        <span class="font-bold text-emerald-200">✅ Ya ingresó al grupo oficial</span>
+                        {% else %}
+                        <span class="font-bold text-amber-200">⏳ Aún NO ha entrado al grupo ({{ iv.hours_since_approved }}h)</span>
+                        {% endif %}
+                        {% if iv.join_reminded_at and not iv.joined_group %}
+                        <span class="text-[10px] text-sky-300 font-semibold">🔔 Recordada</span>
+                        {% endif %}
+                    </div>
+                    {% if iv.invite_url %}
+                    <div class="flex items-center justify-between gap-2 bg-black/35 px-2.5 py-1.5 rounded-lg">
+                        <span class="truncate font-mono text-[10.5px] text-emerald-200">{{ iv.invite_url }}</span>
+                        <button type="button" onclick="navigator.clipboard.writeText('{{ iv.invite_url|escapejs }}'); this.innerText='¡Copiado!';"
+                                class="px-2 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[10px] shrink-0">
+                            Copiar
+                        </button>
+                    </div>
+                    {% endif %}
+                    <div class="grid {% if iv.joined_group %}grid-cols-1{% else %}grid-cols-2{% endif %} gap-1.5">
+                        {% if not iv.joined_group %}
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="tickets">
+                            <input type="hidden" name="action" value="remind_approved_interview">
+                            <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                            <button type="submit" class="w-full min-h-[34px] rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 font-bold text-[10.5px]">
+                                🔔 Recordar ingreso
+                            </button>
+                        </form>
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                              onsubmit="return confirm('¿Revocar la invitación de {{ iv.username|escapejs }} y liberar su Idol reservada?')">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="tickets">
+                            <input type="hidden" name="action" value="revoke_approved_interview">
+                            <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                            <button type="submit" class="w-full min-h-[34px] rounded-lg bg-rose-950/80 border border-rose-500/45 text-rose-200 font-bold text-[10.5px]">
+                                🚫 Revocar y liberar
+                            </button>
+                        </form>
+                        {% endif %}
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="{% if not iv.joined_group %}col-span-2{% endif %}"
+                              onsubmit="const b=this.querySelector('button'); if(b){b.disabled=true; b.innerText='Enviando...';}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="tickets">
+                            <input type="hidden" name="action" value="approve_interview">
+                            <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                            <button type="submit" class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 text-slate-200 font-bold text-[10.5px]">
+                                🔄 {% if iv.invite_url %}Reenviar Link{% else %}Generar y Enviar Link{% endif %}
+                            </button>
+                        </form>
+                    </div>
                 </div>
                 {% endif %}
-                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                      onsubmit="const b=this.querySelector('button'); if(b){b.disabled=true; b.innerText='Enviando...';}">
-                    {% csrf_token %}
-                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
-                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                    <input type="hidden" name="back_tab" value="tickets">
-                    <input type="hidden" name="action" value="approve_interview">
-                    <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
-                    <button type="submit" class="w-full min-h-[36px] rounded-xl bg-sky-950/80 border border-sky-400/40 text-sky-200 font-bold text-[11px] active:scale-95 transition-all">
-                        🔄 {% if iv.invite_url %}Reenviar Link al Usuario{% else %}Generar y Enviar Link de Invitación{% endif %}
-                    </button>
-                </form>
+
+                <!-- Cooldown activo en entrevistas rechazadas -->
+                {% if iv.status == 'rejected' and iv.cooldown_info.blocked %}
+                <div class="p-2 rounded-xl bg-rose-950/40 border border-rose-500/30 flex items-center justify-between gap-2 text-[11px]">
+                    <span class="text-rose-200">⏳ Espera activa: <strong>{{ iv.cooldown_info.remaining_str }}</strong></span>
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="tickets">
+                        <input type="hidden" name="action" value="clear_interview_cooldown">
+                        <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                        <button type="submit" class="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 font-bold text-[10px]">
+                            🔓 Quitar espera
+                        </button>
+                    </form>
+                </div>
                 {% endif %}
-                {% if iv.status == 'pending' %}
-                <div class="grid grid-cols-2 gap-2 pt-1">
+
+                <!-- Acciones de evaluación (Pendiente o En corrección) -->
+                {% if iv.status == 'pending' or iv.status == 'needs_changes' %}
+                <div class="flex flex-col gap-2 pt-1">
                     <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
                           onsubmit="const b=this.querySelector('button'); if(b){b.disabled=true; b.innerText='Aprobando...';}">
                         {% csrf_token %}
@@ -287,22 +410,62 @@
                         <input type="hidden" name="back_tab" value="tickets">
                         <input type="hidden" name="action" value="approve_interview">
                         <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
-                        <button type="submit" class="w-full min-h-[40px] rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs active:scale-95 transition-all">
-                            Aprobar e Invitar
+                        <button type="submit" class="w-full min-h-[38px] rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs active:scale-[0.98] transition-all">
+                            ✅ Aprobar e Invitar
                         </button>
                     </form>
-                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                          onsubmit="const b=this.querySelector('button'); if(b){b.disabled=true; b.innerText='Rechazando...';}">
-                        {% csrf_token %}
-                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
-                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
-                        <input type="hidden" name="back_tab" value="tickets">
-                        <input type="hidden" name="action" value="reject_interview">
-                        <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
-                        <button type="submit" class="w-full min-h-[40px] rounded-xl bg-rose-950 border border-rose-500/40 text-rose-200 font-bold text-xs active:scale-95 transition-all">
-                            Rechazar
-                        </button>
-                    </form>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <!-- Pedir corrección -->
+                        <details class="rounded-xl bg-sky-950/50 border border-sky-400/35 p-2">
+                            <summary class="cursor-pointer text-center text-[11px] font-bold text-sky-200 list-none">
+                                💬 Pedir corrección
+                            </summary>
+                            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="mt-2 flex flex-col gap-1.5">
+                                {% csrf_token %}
+                                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                                <input type="hidden" name="back_tab" value="tickets">
+                                <input type="hidden" name="action" value="request_interview_changes">
+                                <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                                <select name="reason_code" class="w-full min-h-[32px] rounded-lg bg-slate-950 border border-white/15 px-2 text-[10.5px] text-white">
+                                    {% for k_c, v_c in iv_change_reasons.items %}
+                                    <option value="{{ k_c }}">{{ v_c|truncatechars:42 }}</option>
+                                    {% endfor %}
+                                </select>
+                                <input type="text" name="staff_note" placeholder="O escribe nota personalizada..."
+                                       class="w-full min-h-[32px] rounded-lg bg-slate-950 border border-white/15 px-2 text-[10.5px] text-white">
+                                <button type="submit" class="w-full min-h-[32px] rounded-lg bg-sky-400 text-slate-950 font-bold text-[10.5px]">
+                                    Enviar aviso
+                                </button>
+                            </form>
+                        </details>
+
+                        <!-- Rechazar con motivo -->
+                        <details class="rounded-xl bg-rose-950/60 border border-rose-500/35 p-2">
+                            <summary class="cursor-pointer text-center text-[11px] font-bold text-rose-200 list-none">
+                                ❌ Rechazar
+                            </summary>
+                            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="mt-2 flex flex-col gap-1.5">
+                                {% csrf_token %}
+                                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                                <input type="hidden" name="back_tab" value="tickets">
+                                <input type="hidden" name="action" value="reject_interview">
+                                <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                                <select name="reason_code" class="w-full min-h-[32px] rounded-lg bg-slate-950 border border-white/15 px-2 text-[10.5px] text-white">
+                                    {% for k_r, v_r in iv_reject_reasons.items %}
+                                    <option value="{{ k_r }}">{{ v_r|truncatechars:42 }}</option>
+                                    {% endfor %}
+                                </select>
+                                <input type="text" name="staff_note" placeholder="O escribe motivo personalizado..."
+                                       class="w-full min-h-[32px] rounded-lg bg-slate-950 border border-white/15 px-2 text-[10.5px] text-white">
+                                <button type="submit" class="w-full min-h-[32px] rounded-lg bg-rose-500 text-white font-bold text-[10.5px]">
+                                    Confirmar rechazo
+                                </button>
+                            </form>
+                        </details>
+                    </div>
                 </div>
                 {% endif %}
             </div>

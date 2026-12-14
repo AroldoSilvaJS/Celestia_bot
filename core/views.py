@@ -1115,49 +1115,262 @@ def _process_telegram_update(data):
                         edit_message_text(cb_chat_id, cb_msg_id, card_txt, inline_keyboard=card_kb)
                     return
 
-            if cb_data.startswith(('iv_approve:', 'iv_reject:')):
+            if cb_data.startswith((
+                'iv_approve:', 'iv_reject:', 'iv_rej_menu:', 'iv_rej_r:',
+                'iv_chg_menu:', 'iv_chg_r:', 'iv_back:',
+            )):
                 if not _is_staff_id(cb_uid):
                     answer_callback_query(cb_id, "Solo el Staff de Celestia puede evaluar entrevistas.")
                     return
                 parts = cb_data.split(':')
-                if len(parts) == 2 and parts[1].isdigit():
-                    target_uid = int(parts[1])
-                    sync_key = f"interview:{target_uid}"
-                    actor_disp = f"@{cb_from.get('username')}" if cb_from.get('username') else (cb_from.get('first_name') or str(cb_uid))
-                    prev_state = store.get_staff_alert_state(sync_key)
-                    if prev_state and prev_state.get('resolved'):
-                        prev_actor = prev_state.get('actor_label') or 'otro Admin'
-                        prev_status = prev_state.get('status_line') or 'Ya gestionada'
-                        answer_callback_query(cb_id, f"ℹ️ Ya fue atendida por {prev_actor}.")
-                        store.sync_resolve_staff_alerts(
-                            sync_key,
-                            status_line=prev_status,
-                            actor_label=prev_actor,
-                            fallback_text=cb_msg.get('text', ''),
-                            current_chat_id=cb_chat_id,
-                            current_message_id=cb_msg_id,
-                        )
-                        return
-                    gid_cfg = getattr(settings, 'TELEGRAM_GROUP_ID', None)
-                    try:
-                        if parts[0] == 'iv_approve':
-                            _, ok, res_txt = store.approve_interview_and_provision(target_uid, reviewer=str(cb_uid), group_id=gid_cfg)
-                            label = "✅ Entrevista APROBADA e invitación enviada" if ok else f"⚠️ {res_txt}"
-                        else:
-                            _, ok, res_txt = store.reject_interview_and_notify(target_uid, reviewer=str(cb_uid), group_id=gid_cfg)
-                            label = "❌ Entrevista RECHAZADA" if ok else f"⚠️ {res_txt}"
-                    except Exception as _cbe:
-                        label = f"⚠️ Error al procesar: {_cbe}"
-                    answer_callback_query(cb_id, label[:180])
+                act_iv = parts[0]
+                target_uid = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
+                if not target_uid:
+                    answer_callback_query(cb_id, "Solicitud inválida.")
+                    return
+                sync_key = f"interview:{target_uid}"
+                actor_disp = f"@{cb_from.get('username')}" if cb_from.get('username') else (cb_from.get('first_name') or str(cb_uid))
+                prev_state = store.get_staff_alert_state(sync_key)
+                if prev_state and prev_state.get('resolved'):
+                    prev_actor = prev_state.get('actor_label') or 'otro Admin'
+                    prev_status = prev_state.get('status_line') or 'Ya gestionada'
+                    answer_callback_query(cb_id, f"ℹ️ Ya fue atendida por {prev_actor}.")
                     store.sync_resolve_staff_alerts(
                         sync_key,
-                        status_line=label,
-                        actor_label=py_html.escape(actor_disp),
+                        status_line=prev_status,
+                        actor_label=prev_actor,
                         fallback_text=cb_msg.get('text', ''),
                         current_chat_id=cb_chat_id,
                         current_message_id=cb_msg_id,
                     )
+                    return
+
+                # Submenú de motivos rápidos de RECHAZO (1 toque)
+                if act_iv in ('iv_rej_menu', 'iv_reject'):
+                    kb_rej = [
+                        [{'text': '📷 Falta foto pública / nombre', 'callback_data': f'iv_rej_r:{target_uid}:foto'}],
+                        [{'text': '🎀 Idol ocupada / reservada', 'callback_data': f'iv_rej_r:{target_uid}:idol'}],
+                        [{'text': '📝 Respuestas muy cortas', 'callback_data': f'iv_rej_r:{target_uid}:corta'}],
+                        [{'text': '🔞 No cumple requisitos / +18', 'callback_data': f'iv_rej_r:{target_uid}:req'}],
+                        [{'text': '⬅️ Volver', 'callback_data': f'iv_back:{target_uid}'}],
+                    ]
+                    answer_callback_query(cb_id, "Elige el motivo de rechazo:")
+                    if cb_chat_id and cb_msg_id:
+                        base_t = (prev_state or {}).get('base_text') or cb_msg.get('text', '')
+                        edit_message_text(cb_chat_id, cb_msg_id, base_t + "\n\n❌ <b>Selecciona el motivo del rechazo:</b>", inline_keyboard=kb_rej)
+                    return
+
+                # Submenú de motivos rápidos de PEDIR CORRECCIÓN (1 toque)
+                if act_iv == 'iv_chg_menu':
+                    kb_chg = [
+                        [{'text': '🎀 Idol ocupada — elegir otra', 'callback_data': f'iv_chg_r:{target_uid}:idol'}],
+                        [{'text': '📷 Activar foto pública / nombre', 'callback_data': f'iv_chg_r:{target_uid}:foto'}],
+                        [{'text': '🏷️ Configurar @usuario público', 'callback_data': f'iv_chg_r:{target_uid}:user'}],
+                        [{'text': '💬 Ampliar presentación', 'callback_data': f'iv_chg_r:{target_uid}:pres'}],
+                        [{'text': '📎 Adjuntar comprobante / ref', 'callback_data': f'iv_chg_r:{target_uid}:comp'}],
+                        [{'text': '⬅️ Volver', 'callback_data': f'iv_back:{target_uid}'}],
+                    ]
+                    answer_callback_query(cb_id, "Elige qué ajuste pedir:")
+                    if cb_chat_id and cb_msg_id:
+                        base_t = (prev_state or {}).get('base_text') or cb_msg.get('text', '')
+                        edit_message_text(cb_chat_id, cb_msg_id, base_t + "\n\n💬 <b>Selecciona qué corrección pedir:</b>", inline_keyboard=kb_chg)
+                    return
+
+                # Botón Volver al teclado principal
+                if act_iv == 'iv_back':
+                    kb_main = [
+                        [
+                            {'text': '✅ Aprobar e Invitar', 'callback_data': f'iv_approve:{target_uid}'},
+                            {'text': '💬 Pedir cambio', 'callback_data': f'iv_chg_menu:{target_uid}'},
+                        ],
+                        [{'text': '❌ Rechazar (elegir motivo)', 'callback_data': f'iv_rej_menu:{target_uid}'}],
+                    ]
+                    answer_callback_query(cb_id, "Volviendo...")
+                    if cb_chat_id and cb_msg_id:
+                        base_t = (prev_state or {}).get('base_text') or cb_msg.get('text', '')
+                        edit_message_text(cb_chat_id, cb_msg_id, base_t, inline_keyboard=kb_main)
+                    return
+
+                gid_cfg = getattr(settings, 'TELEGRAM_GROUP_ID', None)
+                try:
+                    if act_iv == 'iv_approve':
+                        _, ok, res_txt = store.approve_interview_and_provision(target_uid, reviewer=str(cb_uid), group_id=gid_cfg)
+                        label = "✅ Entrevista APROBADA e invitación enviada" if ok else f"⚠️ {res_txt}"
+                    elif act_iv == 'iv_chg_r':
+                        r_code = parts[2] if len(parts) >= 3 else 'pres'
+                        note_chg = store.INTERVIEW_CHANGE_REASONS.get(r_code, 'Revisa y corrige los datos indicados.')
+                        _, ok, res_txt = store.request_interview_changes_and_notify(target_uid, reviewer=str(cb_uid), staff_note=note_chg)
+                        label = f"💬 Corrección solicitada ({r_code})" if ok else f"⚠️ {res_txt}"
+                    else:
+                        r_code = parts[2] if len(parts) >= 3 else 'req'
+                        note_rej = store.INTERVIEW_REJECT_REASONS.get(r_code, 'No cumple los requisitos de ingreso.')
+                        _, ok, res_txt = store.reject_interview_and_notify(target_uid, reviewer=str(cb_uid), group_id=gid_cfg, staff_note=note_rej)
+                        label = f"❌ Entrevista RECHAZADA ({r_code})" if ok else f"⚠️ {res_txt}"
+                except Exception as _cbe:
+                    label = f"⚠️ Error al procesar: {_cbe}"
+                answer_callback_query(cb_id, label[:180])
+                store.sync_resolve_staff_alerts(
+                    sync_key,
+                    status_line=label,
+                    actor_label=py_html.escape(actor_disp),
+                    fallback_text=cb_msg.get('text', ''),
+                    current_chat_id=cb_chat_id,
+                    current_message_id=cb_msg_id,
+                )
                 return
+
+            # Callbacks de ENTREVISTA GUIADA POR CHAT DEL BOT (DM)
+            if cb_data == 'iv_chat_start' or cb_data.startswith(('iv_chat_role:', 'iv_chat_exp:', 'iv_chat_skip_proof', 'iv_chat_cancel')):
+                cb_actor_iv = f"@{cb_from.get('username')}" if cb_from.get('username') else f"Miembro_{str(cb_uid)[-4:]}"
+                cb_full_iv = f"{cb_from.get('first_name') or ''} {cb_from.get('last_name') or ''}".strip() or cb_actor_iv
+
+                if cb_data == 'iv_chat_cancel':
+                    store.clear_iv_chat_session(cb_uid)
+                    answer_callback_query(cb_id, "Entrevista en chat cancelada.")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, "🔕 <i>Entrevista guiada cancelada. Puedes volver a iniciarla cuando quieras con /entrevista.</i>", inline_keyboard=[])
+                    return
+
+                if cb_data == 'iv_chat_start':
+                    prev_iv = store.get_interview(cb_uid)
+                    if prev_iv:
+                        cd_i = store.get_interview_cooldown_info(prev_iv)
+                        if cd_i.get('blocked'):
+                            answer_callback_query(cb_id, f"⏳ Espera {cd_i['remaining_str']} para volver a postular.")
+                            send_telegram_msg(
+                                chat_id=cb_uid,
+                                text=f"⏳ Tu entrevista anterior fue rechazada hace poco. Podrás volver a postular en <b>{cd_i['remaining_str']}</b>.",
+                            )
+                            return
+                    pre_data = {}
+                    if isinstance(prev_iv, dict) and prev_iv.get('status') in ('needs_changes', 'rejected', 'revoked'):
+                        pre_data = {
+                            'role_choice': prev_iv.get('role_choice', 'cliente'),
+                            'idol_name': prev_iv.get('idol_name', ''),
+                            'idol_group': prev_iv.get('idol_group', ''),
+                            'age': prev_iv.get('age', ''),
+                            'experience': prev_iv.get('experience', ''),
+                            'source_where': prev_iv.get('source_where', ''),
+                            'presentation': prev_iv.get('presentation', ''),
+                            'proof_note': prev_iv.get('proof_note', ''),
+                        }
+                    store.save_iv_chat_session(cb_uid, {
+                        'step': 'role',
+                        'username': cb_actor_iv,
+                        'full_name': cb_full_iv,
+                        'data': pre_data,
+                    })
+                    answer_callback_query(cb_id, "✨ ¡Comenzamos tu entrevista en el chat!")
+                    note_prev = ""
+                    if isinstance(prev_iv, dict) and prev_iv.get('status') == 'needs_changes' and prev_iv.get('staff_note'):
+                        note_prev = f"\n📝 <b>Indicación del Staff:</b> <i>{py_html.escape(prev_iv['staff_note'])}</i>\n"
+                    kb_r = [
+                        [
+                            {'text': '✨ Idol (con personaje)', 'callback_data': 'iv_chat_role:idol'},
+                            {'text': '🥂 Cliente (sin personaje)', 'callback_data': 'iv_chat_role:cliente'},
+                        ],
+                        [{'text': '❌ Cancelar', 'callback_data': 'iv_chat_cancel'}],
+                    ]
+                    send_telegram_msg_result(
+                        chat_id=cb_uid,
+                        text=(
+                            f"📝 <b>Entrevista Guiada — Celestia (Paso 1/6)</b>{note_prev}\n"
+                            f"¿Con qué rol deseas ingresar a Celestia?\n\n"
+                            f"<i>(Puedes cancelar en cualquier momento escribiendo <code>/cancelar</code>).</i>"
+                        ),
+                        inline_keyboard=kb_r,
+                    )
+                    return
+
+                sess_iv = store.get_iv_chat_session(cb_uid)
+                if not sess_iv:
+                    answer_callback_query(cb_id, "Tu sesión de entrevista expiró. Escribe /entrevista para reiniciar.")
+                    return
+
+                if cb_data.startswith('iv_chat_role:'):
+                    rc = 'idol' if cb_data.endswith(':idol') else 'cliente'
+                    sess_iv['data']['role_choice'] = rc
+                    if rc == 'idol':
+                        sess_iv['step'] = 'idol_name'
+                        store.save_iv_chat_session(cb_uid, sess_iv)
+                        answer_callback_query(cb_id, "Rol: Idol ✨")
+                        prev_in = sess_iv['data'].get('idol_name') or ''
+                        hint_p = f"\n<i>(Anterior: {py_html.escape(prev_in)})</i>" if prev_in else ""
+                        if cb_chat_id and cb_msg_id:
+                            edit_message_text(cb_chat_id, cb_msg_id, "✨ <b>Rol elegido: Idol</b>", inline_keyboard=[])
+                        send_telegram_msg(
+                            chat_id=cb_uid,
+                            text=(
+                                f"🎀 <b>Paso 2/6 — Personaje Idol</b>{hint_p}\n\n"
+                                f"Escribe el <b>nombre artístico de la Idol</b> que deseas llevar (ej: <code>Karina</code>, <code>Wonyoung</code>).\n"
+                                f"<i>Comprobaré automáticamente si está libre en Celestia.</i>"
+                            ),
+                        )
+                    else:
+                        sess_iv['data']['idol_name'] = ''
+                        sess_iv['data']['idol_group'] = ''
+                        sess_iv['step'] = 'age'
+                        store.save_iv_chat_session(cb_uid, sess_iv)
+                        answer_callback_query(cb_id, "Rol: Cliente 🥂")
+                        if cb_chat_id and cb_msg_id:
+                            edit_message_text(cb_chat_id, cb_msg_id, "🥂 <b>Rol elegido: Cliente</b>", inline_keyboard=[])
+                        send_telegram_msg(
+                            chat_id=cb_uid,
+                            text="🎂 <b>Paso 2/5 — Edad</b>\n\n¿Cuántos años tienes? (Solo números, requisito +18).",
+                        )
+                    return
+
+                if cb_data.startswith('iv_chat_exp:'):
+                    exp_map = {
+                        'exp_si': 'Sí, tengo experiencia',
+                        'exp_mid': 'Un poco / intermedia',
+                        'exp_new': 'Soy nuev@, quiero aprender',
+                    }
+                    exp_code = cb_data.split(':', 1)[1]
+                    sess_iv['data']['experience'] = exp_map.get(exp_code, 'Un poco / intermedia')
+                    sess_iv['step'] = 'source_where'
+                    store.save_iv_chat_session(cb_uid, sess_iv)
+                    answer_callback_query(cb_id, "Experiencia guardada ✅")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, f"🎭 <b>Experiencia:</b> {sess_iv['data']['experience']}", inline_keyboard=[])
+                    send_telegram_msg(
+                        chat_id=cb_uid,
+                        text="📍 <b>Siguiente paso — ¿Dónde encontraste Celestia?</b>\n\nEscribe cómo nos encontraste (ej: TikTok, recomendación de @usuario, enlace...).",
+                    )
+                    return
+
+                if cb_data == 'iv_chat_skip_proof':
+                    d_iv = sess_iv.get('data') or {}
+                    iv_saved = store.submit_interview(
+                        tg_id=cb_uid,
+                        username=sess_iv.get('username') or cb_actor_iv,
+                        full_name=sess_iv.get('full_name') or cb_full_iv,
+                        age=d_iv.get('age', ''),
+                        role_choice=d_iv.get('role_choice', 'cliente'),
+                        experience=d_iv.get('experience', ''),
+                        idol_name=d_iv.get('idol_name', ''),
+                        idol_group=d_iv.get('idol_group', ''),
+                        source_where=d_iv.get('source_where', ''),
+                        presentation=d_iv.get('presentation', ''),
+                        proof_note=d_iv.get('proof_note', ''),
+                        source_channel='bot_chat',
+                    )
+                    staff_msg, staff_kb = store.build_interview_staff_alert_payload(
+                        iv_saved,
+                        already_member=False,
+                        is_resubmission=iv_saved.get('was_resubmission', False),
+                    )
+                    store.notify_staff_synced(f'interview:{cb_uid}', staff_msg, inline_keyboard=staff_kb)
+                    answer_callback_query(cb_id, "✅ ¡Entrevista enviada al Staff!")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(
+                            cb_chat_id,
+                            cb_msg_id,
+                            "✅ <b>¡Entrevista enviada al Staff de Celestia!</b>\n\n"
+                            "En cuanto la revisen, te llegará el resultado (y tu enlace personal de acceso) por este mismo chat.",
+                            inline_keyboard=[],
+                        )
+                    return
 
             if cb_data.startswith(('join_approve:', 'join_decline:')):
                 if not _is_staff_id(cb_uid):
@@ -1362,6 +1575,7 @@ def _process_telegram_update(data):
                 if not store.is_bot_account(nm_id, nm_uname, nm_fname, nm.get('is_bot', False)):
                     store.ensure_group_member_registered(nm_id, username=nm_uname, first_name=nm_fname, is_bot=False)
                     store.record_group_activity(nm_id, username=nm_uname, first_name=nm_fname, is_group_msg=False)
+                    store.mark_interview_joined_group(nm_id)
                 if guide_cfg.get('welcome_enabled', True):
                     raw_welcome = guide_cfg.get('welcome_message') or '¡Bienvenida/o a Celestia, {name}!'
                     w_text = py_html.escape(raw_welcome).replace('{name}', f"<b>{py_html.escape(nm_fname)}</b>")
@@ -1654,6 +1868,7 @@ def _process_telegram_update(data):
         store.trigger_hiatus_expiry_check_bg()
         store.trigger_rp_auto_cleanup_bg()
         store.trigger_inactivity_auto_alert_bg()
+        store.trigger_interview_join_reminder_bg()
 
         # ==============================================================
         # SISTEMA DE CITAS, TIEMPO DE ROL Y CALIFICACIÓN (1-10) EN TEMA
@@ -3245,16 +3460,32 @@ def _process_telegram_update(data):
         # ==============================================================
         if text.startswith(('/entrevista', '/registro')) or (text.startswith('/start') and ('entrevista' in text.lower() or 'registro' in text.lower())):
             iv_url = _bot_url("entrevista") if is_group else f"{_app_url()}/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
-            send_telegram_msg(
-                chat_id=chat_id,
-                text=(
-                    f"📝 <b>Registro y Entrevista — Celestia</b>\n\n"
-                    f"Hola, {py_html.escape(first_name)}. Toca el botón de abajo para completar tu registro (elegir Idol o Cliente, ver la lista de idols ocupadas y enviarlo directo al Staff)."
-                ),
-                button_text="📝 Abrir Registro / Entrevista",
-                button_url=iv_url,
-                message_thread_id=message_thread_id
-            )
+            if is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"📝 <b>Registro y Entrevista — Celestia</b>\n\n"
+                        f"Hola, {py_html.escape(first_name)}. Escríbeme por privado para completar tu entrevista (por formulario web o guiada paso a paso en el chat)."
+                    ),
+                    button_text="📝 Iniciar Entrevista en el Bot",
+                    button_url=iv_url,
+                    message_thread_id=message_thread_id,
+                )
+            else:
+                iv_kb = [
+                    [{'text': '💬 Hacer entrevista aquí en el chat', 'callback_data': 'iv_chat_start'}],
+                    [{'text': '🌐 Abrir formulario web', 'url': iv_url}],
+                ]
+                send_telegram_msg_result(
+                    chat_id=chat_id,
+                    text=(
+                        f"📝 <b>Entrevista de Ingreso — Celestia</b>\n\n"
+                        f"Hola, {py_html.escape(first_name)}. Elige cómo prefieres responder tu entrevista:\n"
+                        f"• <b>💬 Aquí en el chat:</b> el bot te hace las preguntas una por una.\n"
+                        f"• <b>🌐 Formulario web:</b> ves la lista completa de Idols ocupadas y envías en 1 pantalla."
+                    ),
+                    inline_keyboard=iv_kb,
+                )
             return
 
         if text.startswith(('/start', '/id', '/menu', '/app', 'entrar')):
@@ -3308,14 +3539,17 @@ def _process_telegram_update(data):
                             )
                             return
                     iv_url = f"{_app_url()}/celestia/entrevista/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
-                    send_telegram_msg(
+                    iv_kb = [
+                        [{'text': '💬 Hacer entrevista aquí en el chat', 'callback_data': 'iv_chat_start'}],
+                        [{'text': '🌐 Abrir formulario web', 'url': iv_url}],
+                    ]
+                    send_telegram_msg_result(
                         chat_id=chat_id,
                         text=(
                             f"✦ <b>Bienvenid@ a Celestia, {py_html.escape(first_name)}</b>\n\n"
-                            f"Aún no apareces dentro del grupo oficial. Completa tu entrevista rápida para elegir rol (Idol o Cliente) y que el Staff revise tu ingreso."
+                            f"Aún no apareces dentro del grupo oficial. Completa tu entrevista rápida para elegir rol (Idol o Cliente) y que el Staff revise tu ingreso:"
                         ),
-                        button_text="📝 Realizar Entrevista de Ingreso",
-                        button_url=iv_url
+                        inline_keyboard=iv_kb,
                     )
                     return
                 elif not has_role:
@@ -3382,6 +3616,146 @@ def _process_telegram_update(data):
                 message_thread_id=message_thread_id,
             )
             return
+
+        # Comando /cancelar en DM para salir de la entrevista guiada
+        if (not is_group) and text.startswith('/cancelar'):
+            if store.get_iv_chat_session(user_id):
+                store.clear_iv_chat_session(user_id)
+                send_telegram_msg(chat_id=chat_id, text="🔕 Entrevista guiada cancelada. Cuando gustes volver, escribe <code>/entrevista</code>.")
+                return
+
+        # Flujo paso a paso de Entrevista Guiada en el chat privado del bot
+        if (not is_group) and (raw_text or msg.get('photo')) and not raw_text.startswith('/'):
+            iv_sess = store.get_iv_chat_session(user_id)
+            if iv_sess:
+                step_iv = iv_sess.get('step')
+                d_iv = iv_sess.get('data') or {}
+
+                if step_iv == 'idol_name':
+                    iname = raw_text.strip()[:60]
+                    if len(iname) < 2:
+                        send_telegram_msg(chat_id=chat_id, text="⚠️ Escribe el nombre artístico de la Idol que deseas (mínimo 2 caracteres).")
+                        return
+                    conflict_db = IdolProfile.objects.filter(stage_name__iexact=iname).exclude(telegram_user_id=user_id).first()
+                    if conflict_db:
+                        send_telegram_msg(
+                            chat_id=chat_id,
+                            text=f"⛔ <b>«{py_html.escape(conflict_db.stage_name)}»</b> ya está ocupada en Celestia. Escribe otro nombre de Idol disponible:",
+                        )
+                        return
+                    pend_map = store.get_pending_interview_idol_names(exclude_tg_id=user_id)
+                    pend_hit = pend_map.get(iname.lower())
+                    warn_p = f"\n⚠️ <i>Aviso: otra entrevista pendiente también pidió a {py_html.escape(iname)}, el Staff decidirá según orden.</i>\n" if pend_hit else ""
+                    d_iv['idol_name'] = iname
+                    iv_sess['data'] = d_iv
+                    iv_sess['step'] = 'idol_group'
+                    store.save_iv_chat_session(user_id, iv_sess)
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=f"✨ <b>¡{py_html.escape(iname)} está libre!</b>{warn_p}\n🎵 <b>Paso 3/6 — Grupo K-Pop</b>\nEscribe a qué grupo pertenece (o escribe <code>Solista</code>):",
+                    )
+                    return
+
+                if step_iv == 'idol_group':
+                    igrp = raw_text.strip()[:60] or 'Solista'
+                    d_iv['idol_group'] = igrp
+                    iv_sess['data'] = d_iv
+                    iv_sess['step'] = 'age'
+                    store.save_iv_chat_session(user_id, iv_sess)
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="🎂 <b>Paso 4/6 — Edad</b>\n\n¿Cuántos años tienes? (Solo números, requisito +18).",
+                    )
+                    return
+
+                if step_iv == 'age':
+                    m_age = re.search(r'\d+', raw_text)
+                    age_num = int(m_age.group(0)) if m_age else 0
+                    if age_num < 18 or age_num > 99:
+                        send_telegram_msg(chat_id=chat_id, text="⚠️ Debes escribir una edad válida entre <b>18 y 99</b> años para ingresar a Celestia.")
+                        return
+                    d_iv['age'] = str(age_num)
+                    iv_sess['data'] = d_iv
+                    iv_sess['step'] = 'experience'
+                    store.save_iv_chat_session(user_id, iv_sess)
+                    kb_exp = [
+                        [{'text': '✅ Sí, tengo experiencia', 'callback_data': 'iv_chat_exp:exp_si'}],
+                        [{'text': '🟡 Un poco / intermedia', 'callback_data': 'iv_chat_exp:exp_mid'}],
+                        [{'text': '🌱 Soy nuev@, quiero aprender', 'callback_data': 'iv_chat_exp:exp_new'}],
+                    ]
+                    send_telegram_msg_result(
+                        chat_id=chat_id,
+                        text="🎭 <b>Experiencia en rol</b>\n\nSelecciona tu nivel de experiencia tocando un botón:",
+                        inline_keyboard=kb_exp,
+                    )
+                    return
+
+                if step_iv == 'source_where':
+                    d_iv['source_where'] = raw_text.strip()[:200]
+                    iv_sess['data'] = d_iv
+                    iv_sess['step'] = 'presentation'
+                    store.save_iv_chat_session(user_id, iv_sess)
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="💬 <b>Última pregunta — Presentación</b>\n\nCuéntanos brevemente sobre ti y por qué te gustaría unirte a Celestia:",
+                    )
+                    return
+
+                if step_iv == 'presentation':
+                    pres_t = raw_text.strip()[:800]
+                    if len(pres_t) < 6:
+                        send_telegram_msg(chat_id=chat_id, text="⚠️ Escribe una presentación un poco más completa (al menos una frase corta).")
+                        return
+                    d_iv['presentation'] = pres_t
+                    iv_sess['data'] = d_iv
+                    iv_sess['step'] = 'proof'
+                    store.save_iv_chat_session(user_id, iv_sess)
+                    kb_pr = [
+                        [{'text': '✅ Enviar entrevista ahora (sin comprobante)', 'callback_data': 'iv_chat_skip_proof'}],
+                        [{'text': '❌ Cancelar', 'callback_data': 'iv_chat_cancel'}],
+                    ]
+                    send_telegram_msg_result(
+                        chat_id=chat_id,
+                        text=(
+                            "📎 <b>Comprobante o referencia (Opcional)</b>\n\n"
+                            "Si alguien te invitó o tienes referencia, escríbela aquí (o envía una captura). "
+                            "Si no necesitas adjuntar nada, toca el botón para enviar tu entrevista al Staff:"
+                        ),
+                        inline_keyboard=kb_pr,
+                    )
+                    return
+
+                if step_iv == 'proof':
+                    note_pr = raw_text.strip()[:240] if raw_text else ('Captura enviada por chat' if msg.get('photo') else '')
+                    d_iv['proof_note'] = note_pr
+                    iv_saved = store.submit_interview(
+                        tg_id=user_id,
+                        username=iv_sess.get('username') or handle_real,
+                        full_name=iv_sess.get('full_name') or first_name,
+                        age=d_iv.get('age', ''),
+                        role_choice=d_iv.get('role_choice', 'cliente'),
+                        experience=d_iv.get('experience', ''),
+                        idol_name=d_iv.get('idol_name', ''),
+                        idol_group=d_iv.get('idol_group', ''),
+                        source_where=d_iv.get('source_where', ''),
+                        presentation=d_iv.get('presentation', ''),
+                        proof_note=d_iv.get('proof_note', ''),
+                        source_channel='bot_chat',
+                    )
+                    staff_msg, staff_kb = store.build_interview_staff_alert_payload(
+                        iv_saved,
+                        already_member=False,
+                        is_resubmission=iv_saved.get('was_resubmission', False),
+                    )
+                    store.notify_staff_synced(f'interview:{user_id}', staff_msg, inline_keyboard=staff_kb)
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=(
+                            "✅ <b>¡Entrevista enviada al Staff de Celestia!</b>\n\n"
+                            "En cuanto la revisen, te avisaremos por este mismo chat con el resultado y tu enlace personal."
+                        ),
+                    )
+                    return
 
         # Captura automática de reseña corta opcional cuando el Cliente responde por DM tras calificar
         if (not is_group) and raw_text and not raw_text.startswith('/'):

@@ -1080,21 +1080,33 @@ def staff_panel(request):
                 messages.success(request, '🔄 Reinicio total desde 0 completado. Todos los miembros, idols, entrevistas, tickets y actividad fueron borrados; todos deberán registrarse desde 0 (incluidos quienes ya están en el grupo).')
             return redirect(base_redirect)
 
-        elif action in ['approve_interview', 'reject_interview']:
+        elif action in ['approve_interview', 'reject_interview', 'request_interview_changes']:
             target_uid = request.POST.get('target_tg_id', '').strip()
+            preset_code = request.POST.get('reason_code', '').strip()
             staff_note = request.POST.get('staff_note', '').strip()[:300]
+            if not staff_note and preset_code:
+                if action == 'request_interview_changes':
+                    staff_note = store.INTERVIEW_CHANGE_REASONS.get(preset_code, '')
+                elif action == 'reject_interview':
+                    staff_note = store.INTERVIEW_REJECT_REASONS.get(preset_code, '')
             if target_uid.isdigit():
                 uid_int = int(target_uid)
                 if action == 'approve_interview':
                     _, ok, msg_txt = store.approve_interview_and_provision(
                         uid_int, reviewer=tg_id, group_id=gid, staff_note=staff_note
                     )
+                    status_lbl = "✅ Entrevista APROBADA (Panel Staff)"
+                elif action == 'request_interview_changes':
+                    _, ok, msg_txt = store.request_interview_changes_and_notify(
+                        uid_int, reviewer=tg_id, staff_note=staff_note
+                    )
+                    status_lbl = "💬 Corrección solicitada (Panel Staff)"
                 else:
                     _, ok, msg_txt = store.reject_interview_and_notify(
                         uid_int, reviewer=tg_id, group_id=gid, staff_note=staff_note
                     )
+                    status_lbl = "❌ Entrevista RECHAZADA (Panel Staff)"
                 if ok:
-                    status_lbl = "✅ Entrevista APROBADA (Panel Staff)" if action == 'approve_interview' else "❌ Entrevista RECHAZADA (Panel Staff)"
                     store.sync_resolve_staff_alerts(
                         f"interview:{uid_int}",
                         status_line=status_lbl,
@@ -1103,6 +1115,47 @@ def staff_panel(request):
                     messages.success(request, msg_txt)
                 else:
                     messages.error(request, msg_txt)
+            return redirect(base_redirect)
+
+        elif action == 'clear_interview_cooldown':
+            target_uid = request.POST.get('target_tg_id', '').strip()
+            if target_uid.isdigit():
+                store.clear_interview_cooldown(int(target_uid))
+                messages.success(request, f"🔓 Periodo de espera retirado para el usuario {target_uid}.")
+            return redirect(base_redirect)
+
+        elif action == 'remind_approved_interview':
+            target_uid = request.POST.get('target_tg_id', '').strip()
+            if target_uid.isdigit():
+                ok, msg_txt = store.remind_approved_interview_join(int(target_uid), actor_label=tg_username)
+                if ok:
+                    messages.success(request, msg_txt)
+                else:
+                    messages.error(request, msg_txt)
+            return redirect(base_redirect)
+
+        elif action == 'revoke_approved_interview':
+            target_uid = request.POST.get('target_tg_id', '').strip()
+            staff_note = request.POST.get('staff_note', '').strip()[:240]
+            if target_uid.isdigit():
+                _, ok, msg_txt = store.revoke_approved_interview_and_release(
+                    int(target_uid), reviewer=tg_id, group_id=gid, staff_note=staff_note
+                )
+                if ok:
+                    messages.success(request, msg_txt)
+                else:
+                    messages.error(request, msg_txt)
+            return redirect(base_redirect)
+
+        elif action == 'save_interview_settings':
+            cur_ic = store.get_interview_config()
+            cur_ic['reject_cooldown_hours'] = request.POST.get('reject_cooldown_hours', '12')
+            cur_ic['join_remind_hours'] = request.POST.get('join_remind_hours', '24')
+            saved_ic = store.save_interview_config(cur_ic)
+            messages.success(
+                request,
+                f"⚙️ Reglas de entrevistas guardadas (Espera tras rechazo: {saved_ic['reject_cooldown_hours']}h · Recordatorio de ingreso: {saved_ic['join_remind_hours']}h)."
+            )
             return redirect(base_redirect)
 
         elif action in ['approve_join', 'decline_join']:
@@ -1806,6 +1859,9 @@ def staff_panel(request):
         'join_requests': join_requests,
         'interviews': interviews,
         'pending_interviews_count': pending_interviews_count,
+        'interview_cfg': store.get_interview_config(),
+        'iv_reject_reasons': store.INTERVIEW_REJECT_REASONS,
+        'iv_change_reasons': store.INTERVIEW_CHANGE_REASONS,
         'mod_config': mod_config,
         'default_topic_id': getattr(settings, 'TELEGRAM_TOPIC_ID', '') or '',
         'night_mode_now': store.is_night_mode_active(mod_config),
@@ -1972,6 +2028,11 @@ def interview_view(request):
                 )
                 return redirect(redir)
 
+        cd_check = store.get_interview_cooldown_info(existing_interview)
+        if cd_check.get('blocked'):
+            messages.error(request, f"⏳ Tu entrevista anterior fue rechazada hace poco. Podrás volver a postular en {cd_check['remaining_str']}.")
+            return redirect(redir)
+
         iv = store.submit_interview(
             tg_id=tg_id,
             username=tg_username,
@@ -1985,43 +2046,22 @@ def interview_view(request):
             presentation=presentation,
             proof_note=proof_note,
             proof_image_data=proof_image_data[:120000],
+            source_channel='web',
         )
 
-        role_line = (
-            f"✨ <b>Idol solicitada:</b> {py_html.escape(idol_name)} ({py_html.escape(idol_group)})"
-            if iv['role_choice'] == 'idol'
-            else "🥂 <b>Rol elegido:</b> Cliente"
+        staff_msg, kb = store.build_interview_staff_alert_payload(
+            iv,
+            already_member=already_member,
+            is_resubmission=iv.get('was_resubmission', False),
         )
-        proof_line = f"\n📎 <b>Comprobante:</b> {py_html.escape(proof_note)}" if proof_note else ""
-        if proof_image_data:
-            proof_line += " (Captura adjunta visible en Panel Staff)"
-
-        iv_header = (
-            "🔄 <b>Registro desde 0 (Miembro ya en el grupo) — Celestia</b>"
-            if already_member
-            else "📝 <b>Nueva Entrevista de Ingreso — Celestia</b>"
-        )
-        acc_age = store.estimate_telegram_account_age(tg_id)
-        staff_msg = (
-            f"{iv_header}\n\n"
-            f"👤 <b>Usuario:</b> {py_html.escape(full_name)} ({py_html.escape(tg_username)})\n"
-            f"🆔 <b>ID:</b> <code>{tg_id}</code>\n"
-            f"📅 <b>Antigüedad de cuenta:</b> {py_html.escape(acc_age['badge_text'])}\n"
-            f"🎂 <b>Edad:</b> {py_html.escape(age)}\n"
-            f"{role_line}\n"
-            f"🎭 <b>Experiencia:</b> {py_html.escape(experience or 'No especificada')}\n"
-            f"📍 <b>Dónde nos encontró:</b> {py_html.escape(source_where or 'No especificado')}"
-            f"{proof_line}\n\n"
-            f"💬 <b>Presentación:</b>\n<i>{py_html.escape(presentation)}</i>"
-        )
-        kb = [[
-            {'text': '✅ Aprobar Registro' if already_member else '✅ Aprobar e Invitar', 'callback_data': f"iv_approve:{tg_id}"},
-            {'text': '❌ Rechazar', 'callback_data': f"iv_reject:{tg_id}"},
-        ]]
         store.notify_staff_synced(f'interview:{tg_id}', staff_msg, inline_keyboard=kb)
 
         messages.success(request, 'Entrevista enviada al Staff de Celestia. Te avisaremos por el bot en cuanto sea revisada.')
         return redirect(redir)
+
+    cooldown_info = store.get_interview_cooldown_info(existing_interview)
+    pending_idols_map = store.get_pending_interview_idol_names(exclude_tg_id=tg_id)
+    prefill = existing_interview if isinstance(existing_interview, dict) else {}
 
     return render(request, 'celestia/interview.html', {
         'tg_id': tg_id,
@@ -2031,8 +2071,11 @@ def interview_view(request):
         'config': cfg,
         'occupied_idols': occupied_idols,
         'occupied_names_lower': [x['stage_name'].strip().lower() for x in occupied_idols],
+        'pending_idol_names_lower': list(pending_idols_map.keys()),
         'existing_interview': existing_interview,
-        'reapply': request.GET.get('reapply') == '1',
+        'cooldown_info': cooldown_info,
+        'prefill': prefill,
+        'reapply': (request.GET.get('reapply') == '1') and (not cooldown_info.get('blocked')),
     })
 
 def _bot_url(start_param=''):

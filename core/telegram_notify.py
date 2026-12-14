@@ -200,6 +200,15 @@ def create_chat_invite_link(chat_id, name, creates_join_request=True, member_lim
     return tg_api_call('createChatInviteLink', payload)
 
 
+def revoke_chat_invite_link(chat_id, invite_link):
+    if not chat_id or not invite_link:
+        return {'ok': False, 'error': 'Faltan parámetros'}
+    return tg_api_call('revokeChatInviteLink', {
+        'chat_id': chat_id,
+        'invite_link': str(invite_link).strip(),
+    })
+
+
 def answer_callback_query(callback_query_id, text=''):
     return tg_api_call('answerCallbackQuery', {
         'callback_query_id': callback_query_id,

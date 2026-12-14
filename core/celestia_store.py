@@ -1161,7 +1161,7 @@ def delete_announcement_record(aid):
     KingdomSetting.objects.filter(key=f"ann:{aid}").delete()
 
 # ---------------------------------------------------------------------------
-# 10. ENTREVISTAS DE INGRESO (IDOL O CLIENTE)
+# 10. ENTREVISTAS DE INGRESO (IDOL O CLIENTE — WEB + CHAT GUIADO + SEMÁFORO)
 # ---------------------------------------------------------------------------
 
 DEFAULT_INTERVIEW_CONFIG = {
@@ -1172,6 +1172,24 @@ DEFAULT_INTERVIEW_CONFIG = {
         'Si ingresas como Idol, revisa antes la lista de idols ocupadas y escribe una disponible con su grupo.',
         'Mantén actividad semanal en el grupo o solicita permiso de Hiatus desde el Portal.',
     ],
+    'reject_cooldown_hours': 12,
+    'join_remind_hours': 24,
+}
+
+INTERVIEW_REJECT_REASONS = {
+    'foto': 'Falta foto de perfil pública y/o nombre legible en Telegram.',
+    'idol': 'La Idol solicitada ya está ocupada o reservada en Celestia.',
+    'corta': 'Respuestas demasiado cortas o incompletas; cuéntanos un poco más.',
+    'req': 'No cumple los requisitos de ingreso de Celestia.',
+    'edad': 'No cumple el requisito mínimo de edad (+18).',
+}
+
+INTERVIEW_CHANGE_REASONS = {
+    'idol': 'La Idol que pediste ya fue solicitada u ocupada. Por favor elige otra disponible.',
+    'foto': 'Activa tu foto de perfil pública y nombre legible en Telegram y vuelve a confirmar.',
+    'user': 'Configura un @usuario público en Telegram para poder identificarte en el grupo.',
+    'pres': 'Amplía un poco más tu presentación / motivo de ingreso.',
+    'comp': 'Adjunta el comprobante o referencia de quién te invitó.',
 }
 
 
@@ -1187,8 +1205,242 @@ def get_interview_config():
 def save_interview_config(cfg):
     clean = dict(DEFAULT_INTERVIEW_CONFIG)
     clean.update(cfg)
+    try:
+        clean['reject_cooldown_hours'] = max(0, min(168, int(clean.get('reject_cooldown_hours', 12))))
+    except (TypeError, ValueError):
+        clean['reject_cooldown_hours'] = 12
+    try:
+        clean['join_remind_hours'] = max(4, min(168, int(clean.get('join_remind_hours', 24))))
+    except (TypeError, ValueError):
+        clean['join_remind_hours'] = 24
     _set_json('celestia_interview_cfg_v1', clean)
     return clean
+
+
+def get_interview_cooldown_info(iv):
+    """Comprueba si una entrevista rechazada está en periodo de espera anti-spam."""
+    if not isinstance(iv, dict) or iv.get('status') != 'rejected':
+        return {'blocked': False, 'remaining_str': '', 'until_iso': ''}
+    until_iso = (iv.get('cooldown_until') or '').strip()
+    if not until_iso:
+        return {'blocked': False, 'remaining_str': '', 'until_iso': ''}
+    dt = _parse_iso(until_iso)
+    if not dt:
+        return {'blocked': False, 'remaining_str': '', 'until_iso': ''}
+    now = timezone.now()
+    rem_secs = int((dt - now).total_seconds())
+    if rem_secs <= 0:
+        return {'blocked': False, 'remaining_str': '', 'until_iso': ''}
+    hrs = rem_secs // 3600
+    mins = (rem_secs % 3600) // 60
+    if hrs > 0:
+        lbl = f"{hrs}h {mins:02d}m"
+    else:
+        lbl = f"{max(1, mins)} min"
+    return {'blocked': True, 'remaining_str': lbl, 'until_iso': until_iso}
+
+
+def clear_interview_cooldown(tg_id):
+    iv = get_interview(tg_id)
+    if not iv:
+        return False
+    iv['cooldown_until'] = ''
+    _set_json(f"interview:{int(tg_id)}", iv)
+    return True
+
+
+def get_pending_interview_idol_names(exclude_tg_id=None):
+    """Devuelve {idol_lower: {tg_id, username, idol_name}} para entrevistas pendientes/en corrección."""
+    out = {}
+    ex = int(exclude_tg_id) if exclude_tg_id else None
+    for row in KingdomSetting.objects.filter(key__startswith='interview:'):
+        try:
+            it = json.loads(row.value)
+        except Exception:
+            continue
+        if not isinstance(it, dict):
+            continue
+        if it.get('status') not in ('pending', 'needs_changes'):
+            continue
+        if it.get('role_choice') != 'idol':
+            continue
+        uid = int(it.get('tg_id') or 0)
+        if ex and uid == ex:
+            continue
+        iname = (it.get('idol_name') or '').strip()
+        if iname:
+            out[iname.lower()] = {
+                'tg_id': uid,
+                'username': it.get('username') or f"ID {uid}",
+                'idol_name': iname,
+            }
+    return out
+
+
+def build_interview_verification_signals(iv, all_interviews=None, taken_idols_lower=None):
+    """
+    Calcula el semáforo de verificación automática para el Staff:
+    - Antigüedad de cuenta Telegram
+    - Presencia de @usuario público
+    - Intentos previos, rechazos previos y expediente/sanciones
+    - Conflicto de Idol (ya ocupada o pedida en otra entrevista pendiente)
+    - Comprobante adjunto
+    """
+    uid = int(iv.get('tg_id') or 0)
+    age_info = estimate_telegram_account_age(uid)
+    flags = []
+    red_count = 0
+    amber_count = 0
+
+    # 1. Antigüedad de cuenta
+    if age_info.get('risk') == 'new_alert':
+        red_count += 1
+        flags.append({'tone': 'red', 'text': f"🚨 {age_info.get('badge_text', 'Cuenta muy nueva')}"})
+    elif age_info.get('risk') == 'recent':
+        amber_count += 1
+        flags.append({'tone': 'amber', 'text': f"⚠️ {age_info.get('badge_text', 'Cuenta reciente')}"})
+    else:
+        flags.append({'tone': 'green', 'text': f"📅 {age_info.get('badge_text', 'Cuenta consolidada')}"})
+
+    # 2. @usuario público
+    uname = (iv.get('username') or '').strip()
+    has_public_handle = uname.startswith('@') and len(uname) > 2
+    if not has_public_handle:
+        amber_count += 1
+        flags.append({'tone': 'amber', 'text': '⚠️ Sin @usuario público en Telegram'})
+    else:
+        flags.append({'tone': 'green', 'text': f'🏷️ Handle público ({uname})'})
+
+    # 3. Intentos / rechazos previos / expediente
+    attempts = int(iv.get('attempts_count') or 1)
+    rejections = int(iv.get('rejections_count') or 0)
+    if rejections > 0:
+        amber_count += 1
+        flags.append({'tone': 'amber', 'text': f'🔁 {rejections} rechazo(s) previo(s) ({attempts} intentos)'})
+    elif attempts > 1:
+        flags.append({'tone': 'sky', 'text': f'🔄 Reenvío / corrección (intento #{attempts})'})
+
+    try:
+        dos = get_member_dossier(uid)
+        w_cnt = len(dos.get('warnings') or [])
+        s_cnt = len(dos.get('sanctions') or [])
+        if w_cnt > 0 or s_cnt > 0:
+            red_count += 1
+            flags.append({'tone': 'red', 'text': f'🚨 Expediente previo: {w_cnt} avisos · {s_cnt} sanciones'})
+    except Exception:
+        pass
+
+    # 4. Conflicto de Idol (solo para solicitudes Idol)
+    if iv.get('role_choice') == 'idol' and (iv.get('idol_name') or '').strip():
+        in_low = iv['idol_name'].strip().lower()
+        if taken_idols_lower is None:
+            taken_idols_lower = {
+                (n or '').strip().lower()
+                for n in IdolProfile.objects.exclude(telegram_user_id=uid).values_list('stage_name', flat=True)
+            }
+        if in_low in taken_idols_lower and iv.get('status') in ('pending', 'needs_changes'):
+            red_count += 1
+            flags.append({'tone': 'red', 'text': f"⛔ «{iv['idol_name']}» ya está ocupada actualmente"})
+        else:
+            # Revisar si otra entrevista pendiente pide la misma Idol
+            pending_conflict = None
+            if all_interviews is not None:
+                for other in all_interviews:
+                    if not isinstance(other, dict):
+                        continue
+                    if int(other.get('tg_id') or 0) == uid:
+                        continue
+                    if other.get('status') in ('pending', 'needs_changes') and other.get('role_choice') == 'idol':
+                        if (other.get('idol_name') or '').strip().lower() == in_low:
+                            pending_conflict = other
+                            break
+            else:
+                pend_map = get_pending_interview_idol_names(exclude_tg_id=uid)
+                pending_conflict = pend_map.get(in_low)
+            if pending_conflict and iv.get('status') in ('pending', 'needs_changes'):
+                amber_count += 1
+                other_u = pending_conflict.get('username') or f"ID {pending_conflict.get('tg_id')}"
+                flags.append({'tone': 'amber', 'text': f"⚠️ Otra entrevista pendiente ({other_u}) también pidió a {iv['idol_name']}"})
+
+    # 5. Comprobante
+    if iv.get('proof_image_data') or (iv.get('proof_note') or '').strip():
+        flags.append({'tone': 'green', 'text': '📎 Comprobante / referencia adjunta'})
+
+    if red_count > 0:
+        level, badge = 'red', '🔴 ALERTA (Revisar)'
+    elif amber_count > 0:
+        level, badge = 'amber', '🟡 ÁMBAR (Atención)'
+    else:
+        level, badge = 'green', '🟢 VERDE (Verificado)'
+
+    return {
+        'level': level,
+        'badge': badge,
+        'flags': flags,
+        'account_age': age_info,
+        'has_public_handle': has_public_handle,
+    }
+
+
+def build_interview_staff_alert_payload(iv, already_member=False, is_resubmission=False):
+    """Genera (mensaje_html, inline_keyboard) estandarizado para alertar al Staff (Web o Chat Bot)."""
+    import html as py_html
+    uid = int(iv['tg_id'])
+    full_name = iv.get('full_name') or iv.get('username') or f"Usuario_{uid}"
+    tg_username = iv.get('username') or f"ID {uid}"
+    age = iv.get('age') or '-'
+    role_choice = iv.get('role_choice', 'cliente')
+    idol_name = iv.get('idol_name') or ''
+    idol_group = iv.get('idol_group') or 'Solista'
+    experience = iv.get('experience') or 'No especificada'
+    source_where = iv.get('source_where') or 'No especificado'
+    presentation = iv.get('presentation') or ''
+    proof_note = iv.get('proof_note') or ''
+    proof_image_data = iv.get('proof_image_data') or ''
+    source_ch = "💬 Chat Bot" if iv.get('source_channel') == 'bot_chat' else "🌐 Formulario Web"
+
+    signals = build_interview_verification_signals(iv)
+    sig_lines = "\n".join(f"  • {py_html.escape(f['text'])}" for f in signals['flags'][:5])
+
+    role_line = (
+        f"✨ <b>Idol solicitada:</b> {py_html.escape(idol_name)} ({py_html.escape(idol_group)})"
+        if role_choice == 'idol'
+        else "🥂 <b>Rol elegido:</b> Cliente"
+    )
+    proof_line = f"\n📎 <b>Comprobante:</b> {py_html.escape(proof_note)}" if proof_note else ""
+    if proof_image_data:
+        proof_line += " (Captura adjunta visible en Panel Staff)"
+
+    if already_member:
+        iv_header = "🔄 <b>Registro desde 0 (Miembro en grupo) — Celestia</b>"
+    elif is_resubmission:
+        iv_header = f"🔄 <b>Corrección / Reenvío de Entrevista ({source_ch}) — Celestia</b>"
+    else:
+        iv_header = f"📝 <b>Nueva Entrevista de Ingreso ({source_ch}) — Celestia</b>"
+
+    staff_msg = (
+        f"{iv_header}\n"
+        f"🚦 <b>Semáforo:</b> <b>{signals['badge']}</b>\n"
+        f"{sig_lines}\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 <b>Usuario:</b> {py_html.escape(full_name)} ({py_html.escape(tg_username)})\n"
+        f"🆔 <b>ID:</b> <code>{uid}</code> · 🎂 <b>Edad:</b> {py_html.escape(str(age))}\n"
+        f"{role_line}\n"
+        f"🎭 <b>Experiencia:</b> {py_html.escape(experience)}\n"
+        f"📍 <b>Dónde nos encontró:</b> {py_html.escape(source_where)}"
+        f"{proof_line}\n\n"
+        f"💬 <b>Presentación:</b>\n<i>{py_html.escape(presentation)}</i>"
+    )
+    kb = [
+        [
+            {'text': '✅ Aprobar Registro' if already_member else '✅ Aprobar e Invitar', 'callback_data': f"iv_approve:{uid}"},
+            {'text': '💬 Pedir cambio', 'callback_data': f"iv_chg_menu:{uid}"},
+        ],
+        [
+            {'text': '❌ Rechazar (elegir motivo)', 'callback_data': f"iv_rej_menu:{uid}"},
+        ],
+    ]
+    return staff_msg, kb
 
 
 def submit_interview(
@@ -1204,9 +1456,19 @@ def submit_interview(
     presentation='',
     proof_note='',
     proof_image_data='',
+    source_channel='web',
 ):
     uid = int(tg_id)
+    prev = get_interview(uid) or {}
+    attempts = int(prev.get('attempts_count') or 0) + 1
+    rejections = int(prev.get('rejections_count') or 0)
+    was_needs_changes = (prev.get('status') == 'needs_changes')
+
     role_clean = 'idol' if str(role_choice).strip().lower() == 'idol' else 'cliente'
+    keep_proof_img = (proof_image_data or '').strip()[:120000]
+    if not keep_proof_img and was_needs_changes and prev.get('proof_image_data'):
+        keep_proof_img = prev.get('proof_image_data')
+
     data = {
         'tg_id': uid,
         'username': (username or '').strip()[:64],
@@ -1219,15 +1481,25 @@ def submit_interview(
         'source_where': (source_where or '').strip()[:200],
         'presentation': (presentation or '').strip()[:800],
         'proof_note': (proof_note or '').strip()[:240],
-        'proof_image_data': (proof_image_data or '').strip()[:120000],
+        'proof_image_data': keep_proof_img,
+        'source_channel': 'bot_chat' if source_channel == 'bot_chat' else 'web',
         'status': 'pending',
         'staff_note': '',
         'reviewer': '',
         'invite_url': '',
+        'auto_created_idol': '',
+        'approved_at': '',
+        'joined_group_at': '',
+        'join_reminded_at': '',
+        'cooldown_until': '',
+        'attempts_count': attempts,
+        'rejections_count': rejections,
+        'was_resubmission': bool(was_needs_changes or attempts > 1),
         'created_at': _now_iso(),
         'resolved_at': '',
     }
     _set_json(f"interview:{uid}", data)
+    clear_iv_chat_session(uid)
     return data
 
 
@@ -1244,24 +1516,49 @@ def list_interviews(only_pending=False):
     for row in KingdomSetting.objects.filter(key__startswith='interview:'):
         try:
             item = json.loads(row.value)
+            if not isinstance(item, dict):
+                continue
             if only_pending and item.get('status') != 'pending':
                 continue
             items.append(item)
         except Exception:
             continue
-    items.sort(key=lambda x: (x.get('status') != 'pending', x.get('created_at', '')), reverse=False)
-    # Put pending newest first, then resolved newest first
+
     pending = [x for x in items if x.get('status') == 'pending']
-    others = [x for x in items if x.get('status') != 'pending']
+    needs_chg = [x for x in items if x.get('status') == 'needs_changes']
+    others = [x for x in items if x.get('status') not in ('pending', 'needs_changes')]
     pending.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+    needs_chg.sort(key=lambda x: x.get('resolved_at') or x.get('created_at', ''), reverse=True)
     others.sort(key=lambda x: x.get('resolved_at') or x.get('created_at', ''), reverse=True)
-    all_items = pending + others
+    all_items = pending + needs_chg + others
+
+    # Bulk taken idols + active member lookup (0 N+1)
+    taken_idols_by_owner = {}
+    for idl in IdolProfile.objects.all().values('telegram_user_id', 'stage_name'):
+        nm = (idl.get('stage_name') or '').strip().lower()
+        if nm:
+            taken_idols_by_owner[nm] = int(idl['telegram_user_id'])
+
+    now = timezone.now()
     for it in all_items:
-        it['account_age'] = estimate_telegram_account_age(it.get('tg_id'))
+        uid = int(it.get('tg_id') or 0)
+        taken_excl = {nm for nm, owner in taken_idols_by_owner.items() if owner != uid}
+        sig = build_interview_verification_signals(it, all_interviews=all_items, taken_idols_lower=taken_excl)
+        it['signals'] = sig
+        it['account_age'] = sig['account_age']
+        it['cooldown_info'] = get_interview_cooldown_info(it)
+
+        # Seguimiento de ingreso post-aprobación
+        it['joined_group'] = bool(it.get('joined_group_at'))
+        it['hours_since_approved'] = 0
+        if it.get('status') == 'approved':
+            app_dt = _parse_iso(it.get('approved_at') or it.get('resolved_at'))
+            if app_dt:
+                it['hours_since_approved'] = max(0, int((now - app_dt).total_seconds() // 3600))
     return all_items
 
 
-def resolve_interview(tg_id, status, reviewer='', staff_note='', invite_url=''):
+def resolve_interview(tg_id, status, reviewer='', staff_note='', invite_url='', extra_updates=None):
     iv = get_interview(tg_id)
     if not iv:
         return None
@@ -1270,9 +1567,54 @@ def resolve_interview(tg_id, status, reviewer='', staff_note='', invite_url=''):
     iv['staff_note'] = str(staff_note or '').strip()[:300]
     if invite_url:
         iv['invite_url'] = invite_url
+    if isinstance(extra_updates, dict):
+        iv.update(extra_updates)
     iv['resolved_at'] = _now_iso()
     _set_json(f"interview:{int(tg_id)}", iv)
     return iv
+
+
+def request_interview_changes_and_notify(tg_id, reviewer, staff_note=''):
+    """Marca una entrevista como 'needs_changes' y notifica al aspirante para corregir sin perder sus datos."""
+    import html as py_html
+    from core.models import AdminAuditLog
+    from core.telegram_notify import send_telegram_msg_result
+
+    iv = get_interview(tg_id)
+    if not iv:
+        return None, False, 'No se encontró la entrevista solicitada.'
+
+    uid = int(tg_id)
+    note_clean = (staff_note or '').strip()[:300] or 'Por favor revisa y completa los datos indicados por el Staff.'
+    iv = resolve_interview(
+        uid,
+        'needs_changes',
+        reviewer=reviewer,
+        staff_note=note_clean,
+        extra_updates={'cooldown_until': ''},
+    )
+    try:
+        AdminAuditLog.objects.create(
+            admin_tg_id=int(reviewer) if str(reviewer).isdigit() else 0,
+            action='CELESTIA_INTERVIEW_CHANGES_REQ',
+            target_tg_id=uid,
+            details=f"Pidió corrección en entrevista: {note_clean[:180]}",
+        )
+    except Exception:
+        pass
+
+    msg = (
+        f"💬 <b>El Staff de Celestia te pide un pequeño ajuste en tu entrevista</b>\n\n"
+        f"📝 <b>Indicación del Staff:</b>\n<i>{py_html.escape(note_clean)}</i>\n\n"
+        f"✨ No necesitas empezar desde cero: tus respuestas anteriores se conservaron. "
+        f"Elige abajo si prefieres corregirla en el formulario o aquí mismo en el chat:"
+    )
+    kb = [
+        [{'text': '💬 Corregir aquí en el chat', 'callback_data': 'iv_chat_start'}],
+        [{'text': '🌐 Corregir en formulario web', 'url': _bot_url('entrevista')}],
+    ]
+    send_telegram_msg_result(chat_id=uid, text=msg, inline_keyboard=kb)
+    return iv, True, '💬 Solicitud de corrección enviada al postulante (sus datos se conservan).'
 
 
 def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note=''):
@@ -1291,10 +1633,7 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
     uid = int(tg_id)
     role_choice = iv.get('role_choice', 'cliente')
     username = iv.get('username') or iv.get('full_name') or f'Miembro_{uid}'
-    if not username.startswith('@') and not username.startswith('Miembro_'):
-        username_clean = username
-    else:
-        username_clean = username
+    username_clean = username
 
     UserRole.objects.update_or_create(
         telegram_id=uid,
@@ -1306,6 +1645,7 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
     )
 
     idol_registered_note = ''
+    auto_created_idol = ''
     if role_choice == 'idol' and iv.get('idol_name'):
         stage_name = iv['idol_name'].strip()[:60]
         group_name = (iv.get('idol_group') or 'Solista').strip()[:60]
@@ -1320,6 +1660,7 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
                     'owner_username': username_clean,
                 },
             )
+            auto_created_idol = stage_name
             idol_registered_note = f"\n✨ Tu idol <b>{stage_name} ({group_name})</b> ya quedó reservada a tu nombre."
         else:
             idol_registered_note = f"\n⚠️ Nota: <b>{stage_name}</b> fue registrada por otra persona mientras tanto; elige otra disponible en la Lista de Idols al entrar."
@@ -1332,7 +1673,6 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
     except Exception:
         already_in_group = False
 
-    # Si aún no está en el grupo, aprobar solicitud pendiente + enlace personal de 1 uso
     invite_url = iv.get('invite_url', '') or ''
     link_err_detail = ''
     if group_id and not already_in_group and not invite_url:
@@ -1355,7 +1695,13 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
             link_err_detail = str(_le)
 
     resolve_join_request(uid, 'approved')
-    iv = resolve_interview(uid, 'approved', reviewer=reviewer, staff_note=staff_note, invite_url=invite_url)
+    extra_up = {
+        'approved_at': iv.get('approved_at') or _now_iso(),
+        'auto_created_idol': auto_created_idol or iv.get('auto_created_idol', ''),
+        'joined_group_at': _now_iso() if already_in_group else (iv.get('joined_group_at') or ''),
+        'cooldown_until': '',
+    }
+    iv = resolve_interview(uid, 'approved', reviewer=reviewer, staff_note=staff_note, invite_url=invite_url, extra_updates=extra_up)
 
     try:
         AdminAuditLog.objects.create(
@@ -1393,7 +1739,7 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
     if invite_url:
         summary_msg = f"✅ Entrevista aprobada, rol activado y enlace de invitación generado ({invite_url})."
     elif already_in_group:
-        summary_msg = f"✅ Entrevista aprobada y rol activado (el usuario ya está dentro del grupo)."
+        summary_msg = "✅ Entrevista aprobada y rol activado (el usuario ya está dentro del grupo)."
     else:
         err_hint = f" [{link_err_detail}]" if link_err_detail else ""
         summary_msg = f"⚠️ Entrevista aprobada, pero Telegram no permitió generar el link del grupo{err_hint}. Pon a @CelestiaKpop_bot como Admin en el grupo con permiso «Invitar usuarios mediante enlace» y pulsa «🔄 Reenviar Link»."
@@ -1403,6 +1749,7 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
 
 
 def reject_interview_and_notify(tg_id, reviewer, group_id=None, staff_note=''):
+    import html as py_html
     from core.models import AdminAuditLog
     from core.telegram_notify import decline_chat_join_request, send_telegram_msg
 
@@ -1417,8 +1764,22 @@ def reject_interview_and_notify(tg_id, reviewer, group_id=None, staff_note=''):
         except Exception:
             pass
 
+    cfg = get_interview_config()
+    cd_hours = max(0, int(cfg.get('reject_cooldown_hours', 12) or 0))
+    cd_until = (timezone.now() + timedelta(hours=cd_hours)).isoformat() if cd_hours > 0 else ''
+    prev_rejs = int(iv.get('rejections_count') or 0)
+
     resolve_join_request(uid, 'declined')
-    iv = resolve_interview(uid, 'rejected', reviewer=reviewer, staff_note=staff_note)
+    iv = resolve_interview(
+        uid,
+        'rejected',
+        reviewer=reviewer,
+        staff_note=staff_note,
+        extra_updates={
+            'rejections_count': prev_rejs + 1,
+            'cooldown_until': cd_until,
+        },
+    )
 
     try:
         AdminAuditLog.objects.create(
@@ -1430,14 +1791,230 @@ def reject_interview_and_notify(tg_id, reviewer, group_id=None, staff_note=''):
     except Exception:
         pass
 
-    reason_block = f"\nMotivo indicado por el Staff: <i>{staff_note}</i>" if staff_note else ""
+    reason_block = f"\n📝 <b>Motivo indicado por el Staff:</b> <i>{py_html.escape(staff_note)}</i>" if staff_note else ""
+    cd_block = f"\n⏳ Podrás volver a postular en <b>{cd_hours} horas</b>." if cd_hours > 0 else "\nSi corriges los requisitos podrás volver a enviarla desde el bot."
     send_telegram_msg(
         uid,
         f"✦ <b>Actualización de tu entrevista en Celestia</b>\n\n"
-        f"En esta ocasión tu solicitud de ingreso no fue aprobada.{reason_block}\n"
-        f"Si corriges los requisitos podrás volver a enviarla desde el bot."
+        f"En esta ocasión tu solicitud de ingreso no fue aprobada.{reason_block}{cd_block}",
     )
-    return iv, True, 'Entrevista rechazada y aspirante notificado.'
+    return iv, True, f"Entrevista rechazada y aspirante notificado{f' (espera {cd_hours}h)' if cd_hours > 0 else ''}."
+
+
+def mark_interview_joined_group(tg_id):
+    """Marca automáticamente que un miembro aprobado ya ingresó al grupo oficial."""
+    iv = get_interview(tg_id)
+    if not isinstance(iv, dict):
+        return False
+    if iv.get('status') == 'approved' and not iv.get('joined_group_at'):
+        iv['joined_group_at'] = _now_iso()
+        _set_json(f"interview:{int(tg_id)}", iv)
+        return True
+    return False
+
+
+def remind_approved_interview_join(tg_id, actor_label='Staff'):
+    """Envía recordatorio a un aprobado que aún no entra al grupo (o marca ingresado si ya entró)."""
+    from core.telegram_auth import is_user_in_group
+    from core.telegram_notify import send_telegram_msg
+
+    iv = get_interview(tg_id)
+    if not isinstance(iv, dict) or iv.get('status') != 'approved':
+        return False, "No hay entrevista aprobada para este usuario."
+    uid = int(tg_id)
+    try:
+        if is_user_in_group(uid):
+            mark_interview_joined_group(uid)
+            return True, "✅ Esta persona ya está dentro del grupo (estado actualizado)."
+    except Exception:
+        pass
+
+    inv_url = (iv.get('invite_url') or '').strip()
+    idol_txt = f" (y tu Idol <b>{iv.get('idol_name')}</b> reservada)" if iv.get('role_choice') == 'idol' and iv.get('idol_name') else ""
+    msg = (
+        f"⏰ <b>Recordatorio de Acceso — Celestia</b>\n\n"
+        f"¡Tu entrevista fue aprobada{idol_txt}, pero todavía no te vemos dentro del grupo oficial!\n"
+        + (f"\n🔗 <b>Tu enlace personal de acceso:</b>\n{inv_url}\n" if inv_url else "")
+        + "\n<i>Si no ingresas pronto, el Staff podría revocar la invitación y liberar el cupo de Idol.</i>"
+    )
+    send_telegram_msg(
+        uid,
+        msg,
+        button_text="✦ Entrar a Celestia" if inv_url else "🧭 Abrir Bot",
+        button_url=inv_url if inv_url else _bot_url(),
+    )
+    iv['join_reminded_at'] = _now_iso()
+    _set_json(f"interview:{uid}", iv)
+    return True, f"🔔 Recordatorio enviado a {iv.get('username') or uid}."
+
+
+def revoke_approved_interview_and_release(tg_id, reviewer, group_id=None, staff_note=''):
+    """Revoca el enlace de invitación de un aprobado que no entró y libera su Idol reservada."""
+    from core.models import AdminAuditLog
+    from core.telegram_notify import revoke_chat_invite_link, send_telegram_msg
+
+    iv = get_interview(tg_id)
+    if not isinstance(iv, dict) or iv.get('status') != 'approved':
+        return None, False, "Esta entrevista no está en estado aprobada."
+
+    uid = int(tg_id)
+    inv_url = (iv.get('invite_url') or '').strip()
+    if group_id and inv_url:
+        try:
+            revoke_chat_invite_link(group_id, inv_url)
+        except Exception:
+            pass
+
+    released_name = ''
+    idol_to_free = (iv.get('auto_created_idol') or iv.get('idol_name') or '').strip()
+    if idol_to_free:
+        deleted_cnt, _ = IdolProfile.objects.filter(telegram_user_id=uid, stage_name__iexact=idol_to_free).delete()
+        if deleted_cnt > 0:
+            released_name = idol_to_free
+
+    note_clean = (staff_note or '').strip() or 'Invitación revocada por no ingresar al grupo a tiempo.'
+    iv = resolve_interview(
+        uid,
+        'revoked',
+        reviewer=reviewer,
+        staff_note=note_clean,
+        extra_updates={'invite_url': ''},
+    )
+    invalidate_directory_cache()
+
+    try:
+        AdminAuditLog.objects.create(
+            admin_tg_id=int(reviewer) if str(reviewer).isdigit() else 0,
+            action='CELESTIA_INTERVIEW_REVOKED',
+            target_tg_id=uid,
+            details=f"Invitación revocada{f' e Idol «{released_name}» liberada' if released_name else ''}. {note_clean}",
+        )
+    except Exception:
+        pass
+
+    send_telegram_msg(
+        uid,
+        f"🚫 <b>Invitación a Celestia revocada</b>\n\n"
+        f"Tu invitación personal fue revocada porque no se registró tu ingreso al grupo"
+        + (f" y el cupo de <b>{released_name}</b> volvió a quedar libre" if released_name else "")
+        + ".\nSi deseas intentarlo más adelante, podrás volver a enviar tu entrevista desde el bot.",
+    )
+    extra_lbl = f" e Idol «{released_name}» liberada" if released_name else ""
+    return iv, True, f"🚫 Invitación revocada{extra_lbl}."
+
+
+def run_interview_join_reminder_check():
+    """
+    Revisa entrevistas aprobadas que llevan >= join_remind_hours sin entrar al grupo:
+    - Si ya entraron (via is_user_in_group), marca joined_group_at.
+    - Si siguen sin entrar, les manda recordatorio DM y avisa al Staff una vez.
+    """
+    import html as py_html
+    from core.telegram_auth import is_user_in_group
+    from core.telegram_notify import send_telegram_msg
+
+    cfg = get_interview_config()
+    remind_hrs = max(4, int(cfg.get('join_remind_hours', 24) or 24))
+    now = timezone.now()
+    reminded_list = []
+
+    for row in KingdomSetting.objects.filter(key__startswith='interview:'):
+        try:
+            iv = json.loads(row.value)
+        except Exception:
+            continue
+        if not isinstance(iv, dict) or iv.get('status') != 'approved':
+            continue
+        if iv.get('joined_group_at') or iv.get('join_reminded_at'):
+            continue
+        app_dt = _parse_iso(iv.get('approved_at') or iv.get('resolved_at'))
+        if not app_dt or (now - app_dt).total_seconds() < remind_hrs * 3600:
+            continue
+        uid = int(iv.get('tg_id') or 0)
+        if not uid:
+            continue
+        try:
+            if is_user_in_group(uid):
+                mark_interview_joined_group(uid)
+                continue
+        except Exception:
+            pass
+        remind_approved_interview_join(uid, actor_label='Recordatorio Auto')
+        reminded_list.append(iv)
+
+    if reminded_list:
+        lines = [
+            f"⏳ <b>APROBADOS QUE AÚN NO ENTRAN AL GRUPO (+{remind_hrs}h)</b>",
+            "━━━━━━━━━━━━━━━━━━━━",
+        ]
+        for iv in reminded_list[:10]:
+            uname = py_html.escape(iv.get('username') or f"ID {iv.get('tg_id')}")
+            idol_p = f" — Idol reservada: <b>{py_html.escape(iv.get('idol_name') or '')}</b>" if iv.get('role_choice') == 'idol' and iv.get('idol_name') else " — Cliente"
+            lines.append(f"  • {uname}{idol_p}")
+        lines.append("\n<i>Ya se les envió recordatorio por DM. Puedes revocar su invitación y liberar el cupo en Panel Staff → Entrevistas.</i>")
+        msg_st = "\n".join(lines)
+        for sid in get_all_staff_tg_ids():
+            try:
+                send_telegram_msg(chat_id=sid, text=msg_st)
+            except Exception:
+                pass
+    return len(reminded_list)
+
+
+def trigger_interview_join_reminder_bg():
+    """Ejecuta run_interview_join_reminder_check en segundo plano como máximo cada 2 horas."""
+    from django.core.cache import cache as _ivcache
+    import threading
+    if _ivcache.get('celestia_iv_join_rem_v1'):
+        return
+    _ivcache.set('celestia_iv_join_rem_v1', True, timeout=7200)
+
+    def _run():
+        try:
+            run_interview_join_reminder_check()
+        except Exception:
+            pass
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except Exception:
+        pass
+
+
+# --- Estado temporal para Entrevista Guiada en el Chat del Bot (30 min TTL) ---
+
+def get_iv_chat_session(tg_id):
+    all_s = _get_json('celestia_iv_chat_state_v1', {})
+    if not isinstance(all_s, dict):
+        return None
+    rec = all_s.get(str(int(tg_id)))
+    if not isinstance(rec, dict):
+        return None
+    if (int(timezone.now().timestamp()) - int(rec.get('ts', 0))) >= 1800:
+        all_s.pop(str(int(tg_id)), None)
+        _set_json('celestia_iv_chat_state_v1', all_s)
+        return None
+    return dict(rec)
+
+
+def save_iv_chat_session(tg_id, state_dict):
+    all_s = _get_json('celestia_iv_chat_state_v1', {})
+    if not isinstance(all_s, dict):
+        all_s = {}
+    now_ts = int(timezone.now().timestamp())
+    all_s = {k: v for k, v in all_s.items() if isinstance(v, dict) and (now_ts - int(v.get('ts', 0))) < 1800}
+    rec = dict(state_dict)
+    rec['ts'] = now_ts
+    all_s[str(int(tg_id))] = rec
+    _set_json('celestia_iv_chat_state_v1', all_s)
+    return rec
+
+
+def clear_iv_chat_session(tg_id):
+    all_s = _get_json('celestia_iv_chat_state_v1', {})
+    if isinstance(all_s, dict) and str(int(tg_id)) in all_s:
+        all_s.pop(str(int(tg_id)), None)
+        _set_json('celestia_iv_chat_state_v1', all_s)
 
 
 def delete_user_completely(target_tg_id, actor_tg_id=0):

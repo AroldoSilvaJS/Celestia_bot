@@ -42,13 +42,16 @@
     </section>
 
     {% if existing_interview and not reapply and not already_member %}
-    <section class="vip-panel p-5 border {% if existing_interview.status == 'approved' %}border-emerald-500/50{% elif existing_interview.status == 'rejected' %}border-rose-500/50{% else %}border-amber-400/50{% endif %} space-y-3">
+    <section class="vip-panel p-5 border {% if existing_interview.status == 'approved' %}border-emerald-500/50{% elif existing_interview.status == 'needs_changes' %}border-sky-400/60{% elif existing_interview.status == 'rejected' or existing_interview.status == 'revoked' %}border-rose-500/50{% else %}border-amber-400/50{% endif %} space-y-3">
         <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-extrabold uppercase tracking-wider
                 {% if existing_interview.status == 'approved' %}text-emerald-300
-                {% elif existing_interview.status == 'rejected' %}text-rose-300
+                {% elif existing_interview.status == 'needs_changes' %}text-sky-300
+                {% elif existing_interview.status == 'rejected' or existing_interview.status == 'revoked' %}text-rose-300
                 {% else %}text-amber-300{% endif %}">
                 {% if existing_interview.status == 'approved' %}✦ Entrevista Aprobada
+                {% elif existing_interview.status == 'needs_changes' %}💬 Corrección Solicitada por el Staff
+                {% elif existing_interview.status == 'revoked' %}🚫 Invitación Revocada
                 {% elif existing_interview.status == 'rejected' %}⛔ Entrevista No Aprobada
                 {% else %}⏳ En Revisión por el Staff{% endif %}
             </span>
@@ -67,7 +70,7 @@
             <p><strong class="text-stone-400">Presentación:</strong> {{ existing_interview.presentation }}</p>
             {% if existing_interview.staff_note %}
             <p class="pt-1.5 border-t border-white/10 text-sky-200">
-                <strong>Nota del Staff:</strong> {{ existing_interview.staff_note }}
+                <strong>Indicación del Staff:</strong> {{ existing_interview.staff_note }}
             </p>
             {% endif %}
         </div>
@@ -83,11 +86,25 @@
                     class="w-full py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-bold text-white">
                 Abrir Portal Celestia
             </button>
-        {% elif existing_interview.status == 'rejected' %}
+        {% elif existing_interview.status == 'needs_changes' %}
+            <p class="text-[11px] text-sky-200/90 leading-relaxed">
+                Tus respuestas anteriores se conservaron. Toca abajo para ajustar solo lo que te indicó el Staff y reenviar:
+            </p>
             <button type="button" onclick="universalNav('/celestia/entrevista/?reapply=1')"
-                    class="w-full btn-gold py-3 rounded-xl text-xs font-black uppercase tracking-wider">
+                    class="w-full btn-gold py-3.5 rounded-xl text-xs font-black uppercase tracking-wider">
+                ✏️ Corregir mi entrevista (datos conservados)
+            </button>
+        {% elif existing_interview.status == 'rejected' or existing_interview.status == 'revoked' %}
+            {% if cooldown_info.blocked %}
+            <div class="p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-200 text-center">
+                ⏳ Podrás volver a enviar una nueva entrevista en <strong>{{ cooldown_info.remaining_str }}</strong>.
+            </div>
+            {% else %}
+            <button type="button" onclick="universalNav('/celestia/entrevista/?reapply=1')"
+                    class="w-full btn-gold py-3.5 rounded-xl text-xs font-black uppercase tracking-wider">
                 Volver a enviar entrevista
             </button>
+            {% endif %}
         {% else %}
             <p class="text-[11px] text-stone-400 leading-relaxed">
                 El Staff ya recibió tu aviso automático por Telegram. En cuanto la aprueben, el bot te enviará tu invitación personal.
@@ -95,6 +112,13 @@
         {% endif %}
     </section>
     {% else %}
+    {% if existing_interview and existing_interview.status == 'needs_changes' and existing_interview.staff_note %}
+    <div class="p-3.5 rounded-2xl bg-sky-950/60 border border-sky-400/50 text-xs text-sky-100 space-y-1">
+        <p class="font-bold text-sky-300">💬 Corrección pedida por el Staff:</p>
+        <p class="italic">«{{ existing_interview.staff_note }}»</p>
+        <p class="text-[10.5px] text-slate-300">Tus datos anteriores ya están cargados abajo; ajusta lo necesario y vuelve a enviar.</p>
+    </div>
+    {% endif %}
 
     <form method="POST" action="/celestia/entrevista/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" id="celestia-interview-form" class="flex flex-col gap-4">
         {% csrf_token %}
@@ -110,7 +134,7 @@
             </h3>
             <div class="grid grid-cols-2 gap-2.5">
                 <label class="cursor-pointer">
-                    <input type="radio" name="role_choice" value="idol" id="role-idol" class="sr-only peer" onchange="toggleRoleSection()">
+                    <input type="radio" name="role_choice" value="idol" id="role-idol" class="sr-only peer" {% if prefill.role_choice == 'idol' %}checked{% endif %} onchange="toggleRoleSection()">
                     <div class="p-3.5 rounded-2xl border border-white/15 bg-black/40 peer-checked:border-amber-400 peer-checked:bg-amber-500/15 transition-all text-center min-h-[82px] flex flex-col items-center justify-center gap-1">
                         <span class="text-xl">✨</span>
                         <span class="text-xs font-extrabold text-white uppercase tracking-wider">Idol</span>
@@ -119,7 +143,7 @@
                 </label>
 
                 <label class="cursor-pointer">
-                    <input type="radio" name="role_choice" value="cliente" id="role-cliente" class="sr-only peer" checked onchange="toggleRoleSection()">
+                    <input type="radio" name="role_choice" value="cliente" id="role-cliente" class="sr-only peer" {% if prefill.role_choice != 'idol' %}checked{% endif %} onchange="toggleRoleSection()">
                     <div class="p-3.5 rounded-2xl border border-white/15 bg-black/40 peer-checked:border-sky-400 peer-checked:bg-sky-500/15 transition-all text-center min-h-[82px] flex flex-col items-center justify-center gap-1">
                         <span class="text-xl">🥂</span>
                         <span class="text-xs font-extrabold text-white uppercase tracking-wider">Cliente</span>
@@ -161,19 +185,22 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                         <label class="block text-[11px] font-semibold text-stone-300 mb-1">Nombre de la Idol *</label>
-                        <input type="text" name="idol_name" id="iv-idol-name" oninput="checkIdolConflict()"
+                        <input type="text" name="idol_name" id="iv-idol-name" value="{{ prefill.idol_name|default:"" }}" oninput="checkIdolConflict()"
                                placeholder="Ej. Wonyoung"
                                class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-amber-400">
                     </div>
                     <div>
                         <label class="block text-[11px] font-semibold text-stone-300 mb-1">Grupo / Solista *</label>
-                        <input type="text" name="idol_group" id="iv-idol-group"
+                        <input type="text" name="idol_group" id="iv-idol-group" value="{{ prefill.idol_group|default:"" }}"
                                placeholder="Ej. IVE"
                                class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-amber-400">
                     </div>
                 </div>
                 <p id="idol-conflict-msg" class="hidden text-[11px] font-bold text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded-xl px-3 py-2">
                     ⛔ Esa idol ya aparece en la lista de ocupadas. Por favor escribe otra.
+                </p>
+                <p id="idol-pending-msg" class="hidden text-[11px] font-bold text-amber-200 bg-amber-950/50 border border-amber-400/45 rounded-xl px-3 py-2">
+                    ⚠️ Atención: otra entrevista pendiente también pidió esta Idol. Puedes continuar o elegir otra sin competencia.
                 </p>
                 <p id="idol-free-msg" class="hidden text-[11px] font-bold text-emerald-300 bg-emerald-950/40 border border-emerald-500/35 rounded-xl px-3 py-2">
                     ✦ Disponible: no está registrada en Celestia.
@@ -191,23 +218,23 @@
             <div class="grid grid-cols-2 gap-2.5">
                 <div>
                     <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Cuántos años tienes? *</label>
-                    <input type="number" name="age" min="18" max="99" required placeholder="Ej. 21"
+                    <input type="number" name="age" min="18" max="99" required value="{{ prefill.age|default:"" }}" placeholder="Ej. 21"
                            class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400">
                 </div>
                 <div>
                     <label class="block text-[11px] font-semibold text-stone-300 mb-1">Experiencia en rol *</label>
                     <select name="experience" required
                             class="w-full min-h-[44px] px-3 rounded-xl bg-black/60 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400">
-                        <option value="Sí, tengo experiencia">Sí, tengo experiencia</option>
-                        <option value="Un poco / intermedia">Un poco / intermedia</option>
-                        <option value="Soy nuev@, quiero aprender">Soy nuev@, quiero aprender</option>
+                        <option value="Sí, tengo experiencia" {% if prefill.experience == "Sí, tengo experiencia" %}selected{% endif %}>Sí, tengo experiencia</option>
+                        <option value="Un poco / intermedia" {% if prefill.experience == "Un poco / intermedia" %}selected{% endif %}>Un poco / intermedia</option>
+                        <option value="Soy nuev@, quiero aprender" {% if prefill.experience == "Soy nuev@, quiero aprender" %}selected{% endif %}>Soy nuev@, quiero aprender</option>
                     </select>
                 </div>
             </div>
 
             <div>
                 <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Dónde encontraste el grupo? *</label>
-                <input type="text" name="source_where" required placeholder="Ej. TikTok, recomendación de @usuario, enlace..."
+                <input type="text" name="source_where" required value="{{ prefill.source_where|default:"" }}" placeholder="Ej. TikTok, recomendación de @usuario, enlace..."
                        class="w-full min-h-[44px] px-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400">
             </div>
 
@@ -215,7 +242,7 @@
                 <label class="block text-[11px] font-semibold text-stone-300 mb-1">Comprobante / captura (opcional)</label>
                 <input type="file" id="iv-proof-file" accept="image/*" onchange="encodeProofImage(this)"
                        class="w-full text-[11px] text-stone-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-sky-500/25 file:text-sky-200">
-                <input type="text" name="proof_note" placeholder="O escribe referencia / usuario que te invitó..."
+                <input type="text" name="proof_note" value="{{ prefill.proof_note|default:"" }}" placeholder="O escribe referencia / usuario que te invitó..."
                        class="w-full min-h-[40px] px-3.5 mt-2 rounded-xl bg-black/50 border border-white/15 text-xs text-white focus:outline-none focus:border-sky-400">
                 <p id="proof-status" class="hidden text-[10.5px] text-emerald-300 mt-1"></p>
             </div>
@@ -224,7 +251,7 @@
                 <label class="block text-[11px] font-semibold text-stone-300 mb-1">¿Por qué te gustaría unirte a Celestia? *</label>
                 <textarea name="presentation" rows="3" required
                           placeholder="Cuéntanos un poco sobre ti y por qué quieres formar parte de Celestia..."
-                          class="w-full p-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white leading-relaxed focus:outline-none focus:border-sky-400"></textarea>
+                          class="w-full p-3.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white leading-relaxed focus:outline-none focus:border-sky-400">{{ prefill.presentation|default:"" }}</textarea>
             </div>
 
             <label class="flex items-start gap-2.5 text-[11px] text-stone-300 cursor-pointer pt-1">
@@ -246,6 +273,9 @@
 <script>
     const occupiedSet = new Set([
         {% for nm in occupied_names_lower %}"{{ nm|escapejs }}",{% endfor %}
+    ]);
+    const pendingSet = new Set([
+        {% for nm in pending_idol_names_lower %}"{{ nm|escapejs }}",{% endfor %}
     ]);
 
     document.addEventListener("DOMContentLoaded", () => {
@@ -292,20 +322,29 @@
         const isIdol = document.getElementById('role-idol')?.checked;
         const val = (document.getElementById('iv-idol-name')?.value || '').trim().toLowerCase();
         const conflictEl = document.getElementById('idol-conflict-msg');
+        const pendingEl = document.getElementById('idol-pending-msg');
         const freeEl = document.getElementById('idol-free-msg');
         const submitBtn = document.getElementById('btn-submit-iv');
         if (!isIdol || !val) {
             if (conflictEl) conflictEl.classList.add('hidden');
+            if (pendingEl) pendingEl.classList.add('hidden');
             if (freeEl) freeEl.classList.add('hidden');
             if (submitBtn) submitBtn.disabled = false;
             return;
         }
         if (occupiedSet.has(val)) {
             if (conflictEl) conflictEl.classList.remove('hidden');
+            if (pendingEl) pendingEl.classList.add('hidden');
             if (freeEl) freeEl.classList.add('hidden');
             if (submitBtn) submitBtn.disabled = true;
+        } else if (pendingSet.has(val)) {
+            if (conflictEl) conflictEl.classList.add('hidden');
+            if (pendingEl) pendingEl.classList.remove('hidden');
+            if (freeEl) freeEl.classList.add('hidden');
+            if (submitBtn) submitBtn.disabled = false;
         } else {
             if (conflictEl) conflictEl.classList.add('hidden');
+            if (pendingEl) pendingEl.classList.add('hidden');
             if (freeEl) freeEl.classList.remove('hidden');
             if (submitBtn) submitBtn.disabled = false;
         }
