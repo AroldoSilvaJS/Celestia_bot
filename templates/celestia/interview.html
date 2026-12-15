@@ -126,6 +126,8 @@
         <input type="hidden" name="tg_username" value="{{ tg_username }}">
         <input type="hidden" name="full_name" id="iv-full-name" value="{{ tg_username }}">
         <input type="hidden" name="proof_image_data" id="iv-proof-image-data" value="">
+        <input type="hidden" name="language_code" id="iv-language-code" value="">
+        <input type="hidden" name="timezone_name" id="iv-timezone-name" value="">
 
         <!-- 1. Elección de Rol -->
         <section class="vip-panel p-4 space-y-3">
@@ -377,5 +379,29 @@
         };
         reader.readAsDataURL(file);
     }
+
+    // Detectar automáticamente idioma de Telegram y zona horaria del dispositivo
+    (function populateInterviewLocale() {
+        try {
+            const langEl = document.getElementById('iv-language-code');
+            const tzEl = document.getElementById('iv-timezone-name');
+            const tgLang = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user
+                ? (window.Telegram.WebApp.initDataUnsafe.user.language_code || '')
+                : '';
+            if (langEl) {
+                langEl.value = (tgLang || navigator.language || '').slice(0, 24);
+            }
+            if (tzEl) {
+                const iana = (Intl && Intl.DateTimeFormat) ? (Intl.DateTimeFormat().resolvedOptions().timeZone || '') : '';
+                const offMin = -new Date().getTimezoneOffset();
+                const sign = offMin >= 0 ? '+' : '-';
+                const absM = Math.abs(offMin);
+                const hh = Math.floor(absM / 60);
+                const mm = absM % 60;
+                const utcStr = mm ? `UTC${sign}${hh}:${String(mm).padStart(2, '0')}` : `UTC${sign}${hh}`;
+                tzEl.value = iana ? `${iana} (${utcStr})` : utcStr;
+            }
+        } catch (e) {}
+    })();
 </script>
 {% endblock %}

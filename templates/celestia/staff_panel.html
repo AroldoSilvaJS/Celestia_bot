@@ -304,6 +304,9 @@
                         · <strong class="text-slate-400">Edad:</strong> {{ iv.age }}
                     </p>
                     <p><strong class="text-slate-400">Experiencia:</strong> {{ iv.experience|default:"-" }} · <strong class="text-slate-400">Origen:</strong> {{ iv.source_where|default:"-" }}</p>
+                    {% if iv.language_label or iv.language_code or iv.timezone_name %}
+                    <p class="text-[11px] text-slate-300">{% if iv.language_label or iv.language_code %}🌐 <strong class="text-slate-400">Idioma:</strong> {{ iv.language_label|default:iv.language_code }}{% endif %}{% if iv.language_label or iv.language_code %}{% if iv.timezone_name %} · {% endif %}{% endif %}{% if iv.timezone_name %}🕒 <strong class="text-slate-400">Zona horaria:</strong> {{ iv.timezone_name }}{% endif %}</p>
+                    {% endif %}
                     <p class="text-slate-200 leading-relaxed">{{ iv.presentation }}</p>
                     {% if iv.proof_note %}
                     <p class="text-[11px] text-sky-300">📎 {{ iv.proof_note }}</p>

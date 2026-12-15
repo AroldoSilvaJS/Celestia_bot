@@ -1407,6 +1407,7 @@ def _process_telegram_update(data):
                         'step': 'role',
                         'username': cb_actor_iv,
                         'full_name': cb_full_iv,
+                        'language_code': (cb_from.get('language_code') or '').strip()[:24],
                         'data': pre_data,
                     })
                     answer_callback_query(cb_id, "✨ ¡Comenzamos tu entrevista en el chat!")
@@ -1503,6 +1504,7 @@ def _process_telegram_update(data):
                         presentation=d_iv.get('presentation', ''),
                         proof_note=d_iv.get('proof_note', ''),
                         source_channel='bot_chat',
+                        language_code=(cb_from.get('language_code') or sess_iv.get('language_code') or ''),
                     )
                     staff_msg, staff_kb = store.build_interview_staff_alert_payload(
                         iv_saved,
@@ -4110,6 +4112,7 @@ def _process_telegram_update(data):
                         presentation=d_iv.get('presentation', ''),
                         proof_note=d_iv.get('proof_note', ''),
                         source_channel='bot_chat',
+                        language_code=(user.get('language_code') or iv_sess.get('language_code') or ''),
                     )
                     staff_msg, staff_kb = store.build_interview_staff_alert_payload(
                         iv_saved,

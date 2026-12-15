@@ -1457,6 +1457,41 @@ def build_interview_verification_signals(iv, all_interviews=None, taken_idols_lo
     }
 
 
+
+_INTERVIEW_LANG_NAMES = {
+    'es': 'Español',
+    'en': 'Inglés',
+    'pt': 'Portugués',
+    'fr': 'Francés',
+    'de': 'Alemán',
+    'it': 'Italiano',
+    'ko': 'Coreano',
+    'ja': 'Japonés',
+    'zh': 'Chino',
+    'ru': 'Ruso',
+    'ar': 'Árabe',
+    'tr': 'Turco',
+    'id': 'Indonesio',
+    'uk': 'Ucraniano',
+    'pl': 'Polaco',
+    'nl': 'Neerlandés',
+    'hi': 'Hindi',
+    'vi': 'Vietnamita',
+    'th': 'Tailandés',
+}
+
+
+def format_interview_language(raw_code):
+    code = (raw_code or '').strip().replace('_', '-')[:24]
+    if not code:
+        return ''
+    base = code.split('-')[0].lower()
+    name = _INTERVIEW_LANG_NAMES.get(base)
+    if name:
+        return f"{name} ({code.lower()})"
+    return code
+
+
 def build_interview_staff_alert_payload(iv, already_member=False, is_resubmission=False):
     """Genera (mensaje_html, inline_keyboard) estandarizado para alertar al Staff (Web o Chat Bot)."""
     import html as py_html
@@ -1486,6 +1521,15 @@ def build_interview_staff_alert_payload(iv, already_member=False, is_resubmissio
     if proof_image_data:
         proof_line += " (Captura adjunta visible en Panel Staff)"
 
+    lang_lbl = (iv.get('language_label') or format_interview_language(iv.get('language_code'))).strip()
+    tz_lbl = (iv.get('timezone_name') or '').strip()
+    locale_parts = []
+    if lang_lbl:
+        locale_parts.append(f"🌐 <b>Idioma:</b> {py_html.escape(lang_lbl)}")
+    if tz_lbl:
+        locale_parts.append(f"🕒 <b>Zona horaria:</b> {py_html.escape(tz_lbl)}")
+    locale_line = (" · ".join(locale_parts) + "\n") if locale_parts else ""
+
     if already_member:
         iv_header = "🔄 <b>Registro desde 0 (Miembro en grupo) — Celestia</b>"
     elif is_resubmission:
@@ -1500,6 +1544,7 @@ def build_interview_staff_alert_payload(iv, already_member=False, is_resubmissio
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"👤 <b>Usuario:</b> {py_html.escape(full_name)} ({py_html.escape(tg_username)})\n"
         f"🆔 <b>ID:</b> <code>{uid}</code> · 🎂 <b>Edad:</b> {py_html.escape(str(age))}\n"
+        f"{locale_line}"
         f"{role_line}\n"
         f"🎭 <b>Experiencia:</b> {py_html.escape(experience)}\n"
         f"📍 <b>Dónde nos encontró:</b> {py_html.escape(source_where)}"
@@ -1532,6 +1577,8 @@ def submit_interview(
     proof_note='',
     proof_image_data='',
     source_channel='web',
+    language_code='',
+    timezone_name='',
 ):
     uid = int(tg_id)
     prev = get_interview(uid) or {}
@@ -1558,6 +1605,9 @@ def submit_interview(
         'proof_note': (proof_note or '').strip()[:240],
         'proof_image_data': keep_proof_img,
         'source_channel': 'bot_chat' if source_channel == 'bot_chat' else 'web',
+        'language_code': (language_code or '').strip()[:24],
+        'language_label': format_interview_language(language_code),
+        'timezone_name': (timezone_name or '').strip()[:80],
         'status': 'pending',
         'staff_note': '',
         'reviewer': '',

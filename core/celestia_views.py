@@ -2202,6 +2202,11 @@ def interview_view(request):
             proof_note=proof_note,
             proof_image_data=proof_image_data[:120000],
             source_channel='web',
+            language_code=(
+                request.POST.get('language_code', '').strip()
+                or (request.META.get('HTTP_ACCEPT_LANGUAGE', '').split(',')[0].split(';')[0].strip())
+            )[:24],
+            timezone_name=request.POST.get('timezone_name', '').strip()[:80],
         )
 
         staff_msg, kb = store.build_interview_staff_alert_payload(
