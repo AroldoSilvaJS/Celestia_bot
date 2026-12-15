@@ -2,315 +2,576 @@
 
 {% block content %}
 <style>
-    @keyframes reelBounce {
-        0% { transform: translateY(-14px); opacity: 0.35; }
-        65% { transform: translateY(4px); opacity: 1; }
-        100% { transform: translateY(0); opacity: 1; }
+    /* Luxury Casino Surfaces & 3D Depth */
+    .casino-shell {
+        background:
+            radial-gradient(ellipse at 50% 0%, rgba(212, 175, 55, 0.14) 0%, transparent 55%),
+            linear-gradient(180deg, #071226 0%, #040914 100%);
     }
-    @keyframes cardDeal {
-        0% { transform: translateY(-16px) scale(0.92); opacity: 0; }
+    .gold-bezel {
+        background: linear-gradient(145deg, #2b1d0e 0%, #150e08 45%, #2a1c0e 100%);
+        box-shadow:
+            inset 0 1px 0 rgba(250, 222, 145, 0.45),
+            inset 0 -2px 6px rgba(0, 0, 0, 0.75),
+            0 14px 36px rgba(0, 0, 0, 0.6);
+        border: 1.5px solid rgba(212, 175, 55, 0.55);
+    }
+    .felt-mahogany {
+        background:
+            radial-gradient(ellipse at 50% 25%, #166549 0%, #0d4431 58%, #07281d 100%);
+        box-shadow:
+            inset 0 0 0 4px #452414,
+            inset 0 0 0 5.5px rgba(212, 175, 55, 0.55),
+            inset 0 18px 40px rgba(0, 0, 0, 0.48),
+            0 16px 38px rgba(0, 0, 0, 0.55);
+    }
+    .slot-drum {
+        background: linear-gradient(180deg,
+            #0c1220 0%,
+            #1c2942 14%,
+            #f8fafc 32%,
+            #ffffff 50%,
+            #f1f5f9 68%,
+            #1e293b 88%,
+            #090e1a 100%);
+        box-shadow:
+            inset 0 14px 16px -8px rgba(0, 0, 0, 0.85),
+            inset 0 -14px 16px -8px rgba(0, 0, 0, 0.85),
+            inset 0 0 0 1px rgba(212, 175, 55, 0.45);
+    }
+    .gold-cta {
+        background: linear-gradient(180deg, #fce38a 0%, #eab308 48%, #b45309 100%);
+        box-shadow:
+            inset 0 1px 1px rgba(255, 255, 255, 0.75),
+            0 6px 20px rgba(234, 179, 8, 0.35),
+            0 2px 0 #78350f;
+        color: #1c1104;
+    }
+    .gold-cta:active:not(:disabled) {
+        transform: translateY(2px) scale(0.99);
+        box-shadow: 0 2px 10px rgba(234, 179, 8, 0.25);
+    }
+    .poker-chip {
+        position: relative;
+        border-radius: 9999px;
+        border: 3px dashed rgba(255, 255, 255, 0.72);
+        box-shadow:
+            inset 0 0 0 3px rgba(0, 0, 0, 0.28),
+            0 5px 12px rgba(0, 0, 0, 0.5);
+        transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease;
+    }
+    .poker-chip.chip-active {
+        transform: translateY(-4px) scale(1.08);
+        box-shadow:
+            inset 0 0 0 3px rgba(0, 0, 0, 0.2),
+            0 0 0 2.5px #facc15,
+            0 10px 22px rgba(250, 204, 21, 0.4);
+    }
+    .bulb {
+        width: 7px;
+        height: 7px;
+        border-radius: 9999px;
+        background: #fde68a;
+        box-shadow: 0 0 8px #f59e0b;
+        opacity: 0.45;
+        transition: opacity 160ms ease;
+    }
+    .bulb.lit {
+        opacity: 1;
+        background: #fffbeb;
+        box-shadow: 0 0 10px #fbbf24, 0 0 18px #f59e0b;
+    }
+
+    @keyframes reelSnap {
+        0% { transform: translateY(-24px) scale(0.88); opacity: 0.25; }
+        65% { transform: translateY(7px) scale(1.06); opacity: 1; }
         100% { transform: translateY(0) scale(1); opacity: 1; }
     }
-    @keyframes dieTumble {
-        0% { transform: rotate(0deg) scale(1); }
-        35% { transform: rotate(140deg) scale(0.9); }
-        70% { transform: rotate(280deg) scale(1.06); }
-        100% { transform: rotate(360deg) scale(1); }
+    @keyframes cardFlipIn {
+        0% { transform: translateY(-22px) rotateY(75deg) scale(0.86); opacity: 0; }
+        100% { transform: translateY(0) rotateY(0deg) scale(1); opacity: 1; }
     }
-    .reel-settle { animation: reelBounce 220ms cubic-bezier(0.16, 1, 0.3, 1); }
-    .card-deal { animation: cardDeal 200ms cubic-bezier(0.16, 1, 0.3, 1); }
-    .die-tumble { animation: dieTumble 420ms cubic-bezier(0.16, 1, 0.3, 1); }
-    .felt-table {
-        background: radial-gradient(ellipse at 50% 20%, #13543d 0%, #0b3728 65%, #07261c 100%);
+    @keyframes dieThrow {
+        0% { transform: translateY(0) rotate(0deg) scale(1); }
+        25% { transform: translateY(-18px) rotate(130deg) scale(0.92); }
+        55% { transform: translateY(6px) rotate(265deg) scale(1.08); }
+        80% { transform: translateY(-5px) rotate(340deg) scale(0.98); }
+        100% { transform: translateY(0) rotate(360deg) scale(1); }
     }
-    #rouletteWheelSvg {
-        transition: transform 1.65s cubic-bezier(0.12, 0.85, 0.18, 1);
+    @keyframes winPulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.04); }
+    }
+    .reel-snap { animation: reelSnap 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+    .card-flip-in { animation: cardFlipIn 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+    .die-throw { animation: dieThrow 480ms cubic-bezier(0.16, 1, 0.3, 1); }
+    .win-pulse { animation: winPulse 420ms ease-in-out 2; }
+
+    #rouletteWheelGroup {
+        transform-origin: 150px 150px;
+        transition: transform 2.2s cubic-bezier(0.1, 0.86, 0.16, 1);
+    }
+    #rouletteBallOrbit {
+        transform-origin: 150px 150px;
+        transition: transform 2.2s cubic-bezier(0.14, 0.82, 0.2, 1);
     }
     @media (prefers-reduced-motion: reduce) {
-        .reel-settle, .card-deal, .die-tumble { animation: none; }
-        #rouletteWheelSvg { transition: none; }
+        .reel-snap, .card-flip-in, .die-throw, .win-pulse { animation: none; }
+        #rouletteWheelGroup, #rouletteBallOrbit { transition: none; }
     }
 </style>
 
-<div class="flex flex-col gap-4 pb-8 max-w-2xl mx-auto">
+<!-- Canvas de celebración (monedas y chispas doradas) -->
+<canvas id="fxCanvas" class="fixed inset-0 pointer-events-none z-50 w-full h-full"></canvas>
 
-    <!-- Cabecera limpia y barra de saldo -->
-    <section class="rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-3">
-        <div class="flex items-center justify-between gap-3">
-            <div class="min-w-0">
-                <h1 class="font-serif text-lg font-bold text-white tracking-wide leading-tight">
-                    Casino Celestia
-                </h1>
-                <p class="text-xs text-slate-400 mt-0.5 truncate">
-                    {{ tg_username }} · Fichas de ocio gratis
-                </p>
+<div class="casino-shell flex flex-col gap-4 pb-10 max-w-2xl mx-auto">
+
+    <!-- GRAND CASINO VIP VAULT HEADER -->
+    <section class="gold-bezel rounded-3xl p-4 relative overflow-hidden">
+        <!-- Ornamento Art-Deco sutil en esquinas -->
+        <svg class="pointer-events-none absolute top-0 right-0 w-28 h-28 opacity-20" viewBox="0 0 120 120" fill="none">
+            <path d="M120 0 L120 120 M100 0 L120 20 M80 0 L120 40 M60 0 L120 60" stroke="#FDE68A" stroke-width="1"/>
+            <circle cx="102" cy="18" r="14" stroke="#F59E0B" stroke-width="1"/>
+        </svg>
+
+        <div class="flex items-center justify-between gap-3 relative z-10">
+            <div class="flex items-center gap-3 min-w-0">
+                <!-- Emblema Casino Celestia -->
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-500 to-amber-800 p-[1.5px] shrink-0 shadow-lg">
+                    <div class="w-full h-full rounded-[14px] bg-[#120b05] flex items-center justify-center">
+                        <span class="font-serif text-xl font-black text-amber-300">♛</span>
+                    </div>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="font-serif text-lg sm:text-xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-amber-200 leading-tight truncate">
+                        GRAND CASINO CELESTIA
+                    </h1>
+                    <p class="text-xs text-amber-100/70 truncate mt-0.5">
+                        {{ tg_username }} · Sala VIP de Ocio
+                    </p>
+                </div>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-1.5 shrink-0">
                 <button type="button" id="soundToggleBtn" onclick="toggleSound()"
                         aria-label="Activar o silenciar sonido"
-                        class="min-h-[40px] min-w-[40px] px-2.5 rounded-xl bg-slate-900/90 border border-white/10 text-xs font-semibold text-slate-200 whitespace-nowrap">
+                        class="min-h-[40px] min-w-[40px] px-2.5 rounded-xl bg-black/55 border border-amber-400/35 text-sm text-amber-200 active:scale-95 transition-transform">
                     🔊
                 </button>
                 <button type="button" onclick="universalNav('/')"
-                        class="min-h-[40px] px-3 rounded-xl bg-slate-900/90 border border-white/10 text-xs font-semibold text-slate-200 whitespace-nowrap">
-                    Inicio
+                        class="min-h-[40px] px-3 rounded-xl bg-black/55 border border-amber-400/35 text-xs font-bold text-amber-100 whitespace-nowrap active:scale-95 transition-transform">
+                    Salir
                 </button>
             </div>
         </div>
 
-        <div class="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+        <!-- Bóveda de Fichas + Bono Diario -->
+        <div class="mt-4 pt-3.5 border-t border-amber-400/20 flex flex-wrap items-center justify-between gap-3 relative z-10">
             <div>
-                <p class="text-[11px] text-slate-400">Saldo disponible</p>
-                <p class="text-2xl font-extrabold text-amber-300 font-mono tabular-nums leading-tight mt-0.5">
-                    <span id="chipsBalance">{{ wallet.chips }}</span> <span class="text-xs font-sans font-semibold text-amber-200/80">fichas</span>
-                </p>
-                <p class="text-[11px] text-slate-400 mt-1 tabular-nums">
-                    <span id="statPlayed">{{ wallet.games_played }}</span> partidas · Mayor premio <span id="statBiggest" class="text-slate-200 font-semibold">+{{ wallet.biggest_win }}</span>
+                <p class="text-[11px] font-semibold text-amber-200/75">Tus Fichas VIP</p>
+                <div class="flex items-baseline gap-2 mt-0.5">
+                    <span class="text-lg">🪙</span>
+                    <span id="chipsBalance" class="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-yellow-300 to-amber-500 font-mono tabular-nums tracking-tight">
+                        {{ wallet.chips }}
+                    </span>
+                </div>
+                <p class="text-[11px] text-amber-100/65 mt-1 tabular-nums">
+                    <span id="statPlayed">{{ wallet.games_played }}</span> partidas · Récord <span id="statBiggest" class="text-emerald-300 font-bold">+{{ wallet.biggest_win }}</span>
                 </p>
             </div>
 
-            <div class="flex items-center gap-2">
-                <button type="button" id="dailyBonusBtn" onclick="claimDaily()"
-                        class="min-h-[42px] px-3.5 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs whitespace-nowrap active:scale-95 transition-transform disabled:opacity-45 disabled:cursor-not-allowed">
-                    Bono +<span id="dailyRewardVal">{{ wallet.next_daily_amount }}</span>
-                </button>
-                <button type="button" id="rescueBtn" onclick="claimRescue()"
-                        class="hidden min-h-[42px] px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-bold text-xs whitespace-nowrap active:scale-95 transition-transform">
-                    Recarga +300
-                </button>
+            <div class="flex flex-col items-end gap-2">
+                <div class="flex items-center gap-2">
+                    <button type="button" id="dailyBonusBtn" onclick="claimDaily()"
+                            class="gold-cta min-h-[44px] px-4 rounded-xl font-extrabold text-xs whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed">
+                        🎁 Bono +<span id="dailyRewardVal">{{ wallet.next_daily_amount }}</span>
+                    </button>
+                    <button type="button" id="rescueBtn" onclick="claimRescue()"
+                            class="hidden min-h-[44px] px-3.5 rounded-xl bg-emerald-600 border border-emerald-300 text-white font-extrabold text-xs whitespace-nowrap shadow-lg active:scale-95 transition-transform">
+                        🆘 Recarga +300
+                    </button>
+                </div>
+                <div id="streakTrack" class="flex items-center gap-1 text-[10px] text-amber-200/70 font-mono tabular-nums"></div>
             </div>
         </div>
 
-        <div id="casinoToast" class="hidden rounded-xl px-3 py-2 text-xs font-semibold"></div>
+        <div id="casinoToast" class="hidden mt-3 rounded-xl px-3.5 py-2.5 text-xs font-bold"></div>
     </section>
 
-    <!-- Selector segmentado de juegos -->
-    <nav class="grid grid-cols-5 gap-1 p-1 rounded-xl bg-[#09172E] border border-white/10" role="tablist">
+    <!-- SALAS DEL CASINO (SELECTOR VISUAL CON ICONOS REALES) -->
+    <nav class="grid grid-cols-5 gap-1.5" role="tablist">
         <button type="button" id="tabBtn-slots" onclick="switchGameTab('slots')"
-                class="game-tab min-h-[42px] rounded-lg text-xs font-bold transition-colors whitespace-nowrap bg-amber-400 text-slate-950">
-            Slots
+                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold transition-all border">
+            <span class="text-lg leading-none">🎰</span>
+            <span>Slots</span>
         </button>
         <button type="button" id="tabBtn-blackjack" onclick="switchGameTab('blackjack')"
-                class="game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white">
-            21
+                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border">
+            <span class="text-lg leading-none">🃏</span>
+            <span>21</span>
         </button>
         <button type="button" id="tabBtn-roulette" onclick="switchGameTab('roulette')"
-                class="game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white">
-            Ruleta
+                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border">
+            <span class="text-lg leading-none">🎡</span>
+            <span>Ruleta</span>
         </button>
         <button type="button" id="tabBtn-dice" onclick="switchGameTab('dice')"
-                class="game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white">
-            Dado
+                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border">
+            <span class="text-lg leading-none">🎲</span>
+            <span>Dado</span>
         </button>
         <button type="button" id="tabBtn-ranking" onclick="switchGameTab('ranking')"
-                class="game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white">
-            Top
+                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border">
+            <span class="text-lg leading-none">🏆</span>
+            <span>Top</span>
         </button>
     </nav>
 
-    <!-- Selector de apuesta compartido (visible en los 4 juegos) -->
-    <div id="betBarWrap" class="rounded-2xl bg-[#09172E] border border-white/10 p-3.5 flex flex-col gap-2">
+    <!-- BANDEJA DE FICHAS DE PÓKER (APUESTA TÁCTIL) -->
+    <div id="betBarWrap" class="rounded-2xl bg-[#0b1528]/95 border border-amber-400/25 px-4 py-3 flex flex-col gap-2.5 shadow-lg">
         <div class="flex items-center justify-between text-xs">
-            <span class="text-slate-300 font-semibold">Apuesta actual</span>
-            <span class="font-mono font-bold text-amber-300 tabular-nums"><span id="selectedBetLabel">50</span> fichas</span>
+            <span class="font-bold text-amber-100/90">Elige tu ficha de apuesta</span>
+            <span class="font-mono font-extrabold text-amber-300 tabular-nums">Apuesta: <span id="selectedBetLabel">50</span> 🪙</span>
         </div>
-        <div class="grid grid-cols-5 gap-1.5">
-            <button type="button" onclick="setBet(25)" data-bet="25" class="bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums">25</button>
-            <button type="button" onclick="setBet(50)" data-bet="50" class="bet-chip min-h-[40px] rounded-lg bg-amber-400 text-slate-950 border border-amber-300 text-xs font-mono font-bold tabular-nums">50</button>
-            <button type="button" onclick="setBet(100)" data-bet="100" class="bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums">100</button>
-            <button type="button" onclick="setBet(250)" data-bet="250" class="bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums">250</button>
-            <button type="button" onclick="setBet(500)" data-bet="500" class="bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums">500</button>
+        <div class="flex items-center justify-around gap-2 py-1">
+            <button type="button" onclick="setBet(25)" data-bet="25"
+                    class="poker-chip w-12 h-12 flex items-center justify-center font-mono text-xs font-black text-white bg-gradient-to-b from-emerald-500 to-emerald-800 tabular-nums">
+                25
+            </button>
+            <button type="button" onclick="setBet(50)" data-bet="50"
+                    class="poker-chip chip-active w-12 h-12 flex items-center justify-center font-mono text-xs font-black text-white bg-gradient-to-b from-sky-500 to-blue-900 tabular-nums">
+                50
+            </button>
+            <button type="button" onclick="setBet(100)" data-bet="100"
+                    class="poker-chip w-12 h-12 flex items-center justify-center font-mono text-xs font-black text-amber-300 bg-gradient-to-b from-slate-700 to-slate-950 tabular-nums">
+                100
+            </button>
+            <button type="button" onclick="setBet(250)" data-bet="250"
+                    class="poker-chip w-12 h-12 flex items-center justify-center font-mono text-xs font-black text-white bg-gradient-to-b from-rose-500 to-red-900 tabular-nums">
+                250
+            </button>
+            <button type="button" onclick="setBet(500)" data-bet="500"
+                    class="poker-chip w-12 h-12 flex items-center justify-center font-mono text-xs font-black text-amber-200 bg-gradient-to-b from-purple-600 to-indigo-950 tabular-nums">
+                500
+            </button>
         </div>
     </div>
 
-    <!-- JUEGO 1: TRAGAMONEDAS CELESTIA -->
-    <section id="panel-slots" class="game-panel rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-4">
-        <div class="flex items-baseline justify-between gap-2">
-            <h2 class="font-serif text-base font-bold text-white">Tragamonedas Celestia</h2>
-            <span class="text-xs text-slate-400">Triple 7 paga ×25</span>
+    <!-- ================================================================== -->
+    <!-- JUEGO 1: GABINETE DE TRAGAMONEDAS ROYALE                           -->
+    <!-- ================================================================== -->
+    <section id="panel-slots" class="game-panel gold-bezel rounded-3xl p-4 flex flex-col gap-3.5 relative overflow-hidden">
+        <!-- Luces de marquesina superiores -->
+        <div id="slotMarqueeTop" class="flex items-center justify-between px-2">
+            <span class="bulb lit"></span><span class="bulb"></span><span class="bulb lit"></span><span class="bulb"></span>
+            <span class="bulb lit"></span><span class="bulb"></span><span class="bulb lit"></span><span class="bulb"></span>
+            <span class="bulb lit"></span><span class="bulb"></span><span class="bulb lit"></span>
         </div>
 
-        <div class="rounded-2xl bg-[#040B18] border border-amber-400/25 p-4">
-            <div class="grid grid-cols-3 gap-2.5">
-                <div id="reel0" class="h-24 rounded-xl bg-[#0E203D] border border-white/10 flex items-center justify-center text-4xl select-none">7️⃣</div>
-                <div id="reel1" class="h-24 rounded-xl bg-[#0E203D] border border-white/10 flex items-center justify-center text-4xl select-none">👑</div>
-                <div id="reel2" class="h-24 rounded-xl bg-[#0E203D] border border-white/10 flex items-center justify-center text-4xl select-none">💎</div>
+        <!-- Marquesina de Jackpots -->
+        <div class="rounded-2xl bg-gradient-to-b from-[#2b0915] via-[#1a060e] to-[#0d0308] border border-amber-400/50 px-3 py-2.5 text-center shadow-inner">
+            <p class="font-serif text-[11px] font-bold tracking-[0.22em] text-amber-300 uppercase">Celestia Royal Slots</p>
+            <div class="flex items-center justify-center gap-4 mt-1 text-xs font-mono font-extrabold tabular-nums">
+                <span class="text-amber-200">7️⃣ 7️⃣ 7️⃣ <span class="text-yellow-400">×25</span></span>
+                <span class="text-amber-500/50">|</span>
+                <span class="text-amber-200">👑 👑 👑 <span class="text-yellow-400">×15</span></span>
+                <span class="text-amber-500/50">|</span>
+                <span class="text-amber-200">💎 💎 💎 <span class="text-yellow-400">×10</span></span>
             </div>
-            <p id="slotsResultMsg" class="text-center text-xs font-semibold text-slate-300 mt-3 min-h-[20px]">
-                Elige tu apuesta y pulsa Girar.
+        </div>
+
+        <!-- Ventana de 3 Rodillos Cilíndricos + Línea de Pago -->
+        <div class="relative rounded-2xl bg-gradient-to-b from-amber-700/60 via-amber-400/40 to-amber-900/70 p-2 shadow-inner">
+            <!-- Línea dorada central de premio -->
+            <div class="pointer-events-none absolute left-0 right-0 top-1/2 -translate-y-1/2 z-20 flex items-center justify-between">
+                <span class="w-3 h-3 rotate-45 bg-amber-400 border border-amber-100 shadow-md -ml-1"></span>
+                <div class="flex-1 h-[2px] bg-gradient-to-r from-amber-400/90 via-yellow-200/60 to-amber-400/90"></div>
+                <span class="w-3 h-3 rotate-45 bg-amber-400 border border-amber-100 shadow-md -mr-1"></span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 relative z-10">
+                <div class="slot-drum h-28 rounded-xl flex flex-col items-center justify-between py-1.5 overflow-hidden select-none">
+                    <span id="reel0Top" class="text-xl opacity-30 blur-[0.4px]">🍒</span>
+                    <span id="reel0" class="text-5xl leading-none drop-shadow">7️⃣</span>
+                    <span id="reel0Bot" class="text-xl opacity-30 blur-[0.4px]">💎</span>
+                </div>
+                <div class="slot-drum h-28 rounded-xl flex flex-col items-center justify-between py-1.5 overflow-hidden select-none">
+                    <span id="reel1Top" class="text-xl opacity-30 blur-[0.4px]">💜</span>
+                    <span id="reel1" class="text-5xl leading-none drop-shadow">👑</span>
+                    <span id="reel1Bot" class="text-xl opacity-30 blur-[0.4px]">🎤</span>
+                </div>
+                <div class="slot-drum h-28 rounded-xl flex flex-col items-center justify-between py-1.5 overflow-hidden select-none">
+                    <span id="reel2Top" class="text-xl opacity-30 blur-[0.4px]">🍋</span>
+                    <span id="reel2" class="text-5xl leading-none drop-shadow">💎</span>
+                    <span id="reel2Bot" class="text-xl opacity-30 blur-[0.4px]">🍒</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Display LED de resultado -->
+        <div id="slotsBannerBox" class="rounded-xl bg-black/70 border border-amber-400/30 px-3 py-2.5 text-center">
+            <p id="slotsResultMsg" class="text-xs font-bold text-amber-100 min-h-[18px]">
+                ¡Tira de la palanca para girar los rodillos!
             </p>
         </div>
 
+        <!-- Botón Palanca Dorado -->
         <button type="button" id="spinSlotsBtn" onclick="playSlots()"
-                class="w-full min-h-[48px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition-transform disabled:opacity-50">
-            Girar Tragamonedas
+                class="gold-cta w-full min-h-[52px] rounded-2xl font-serif font-black text-base tracking-wider uppercase disabled:opacity-50">
+            🎰 GIRAR RODILLOS
         </button>
 
-        <div class="pt-2 border-t border-white/10 text-[11px] text-slate-400 flex flex-wrap justify-between gap-x-3 gap-y-1 tabular-nums">
-            <span>7️⃣×3: ×25</span>
-            <span>👑×3: ×15</span>
-            <span>💎×3: ×10</span>
-            <span>🎤×3: ×7</span>
-            <span>💜×3: ×5</span>
-            <span>Par: ×1.4–×2</span>
+        <!-- Tabla de pagos elegante -->
+        <div class="rounded-xl bg-black/45 border border-amber-400/15 p-2.5 grid grid-cols-3 gap-1.5 text-center text-[11px] font-mono tabular-nums text-amber-100/80">
+            <div>🎤×3 · <strong class="text-amber-300">×7</strong></div>
+            <div>💜×3 · <strong class="text-amber-300">×5</strong></div>
+            <div>🍒/🍋×3 · <strong class="text-amber-300">×4</strong></div>
+            <div class="col-span-3 pt-1 border-t border-white/10 text-[10.5px] text-amber-200/70">
+                Par 7️⃣/👑/💎 paga <strong class="text-amber-300">×2</strong> · Cualquier par paga <strong class="text-amber-300">×1.4</strong>
+            </div>
         </div>
     </section>
 
-    <!-- JUEGO 2: BLACKJACK 21 -->
-    <section id="panel-blackjack" class="game-panel hidden rounded-2xl felt-table border border-emerald-400/25 p-4 flex flex-col gap-4">
-        <div class="flex items-baseline justify-between gap-2">
-            <h2 class="font-serif text-base font-bold text-white">Blackjack 21</h2>
-            <span class="text-xs text-emerald-100/80">Natural paga ×2.5</span>
+    <!-- ================================================================== -->
+    <!-- JUEGO 2: MESA VIP DE BLACKJACK 21                                  -->
+    <!-- ================================================================== -->
+    <section id="panel-blackjack" class="game-panel hidden felt-mahogany rounded-3xl p-5 flex flex-col gap-4 relative overflow-hidden">
+        <!-- Arco dorado impreso en el tapete -->
+        <svg class="pointer-events-none absolute inset-x-0 top-14 w-full h-36 opacity-25" viewBox="0 0 400 120" fill="none">
+            <path id="bjArc" d="M 35 18 Q 200 105 365 18" stroke="#FDE68A" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <text fill="#FDE68A" font-size="9" font-weight="700" letter-spacing="2.5">
+                <textPath href="#bjArc" startOffset="50%" text-anchor="middle">BLACKJACK PAGA 3 A 2 · BANCA SE PLANTA EN 17</textPath>
+            </text>
+        </svg>
+
+        <div class="flex items-center justify-between relative z-10">
+            <h2 class="font-serif text-base font-black text-amber-200 tracking-wide">Mesa VIP Blackjack 21</h2>
+            <span id="bjPotBadge" class="text-xs font-mono font-bold text-amber-300 tabular-nums">Mesa abierta</span>
         </div>
 
-        <div class="flex flex-col gap-3">
-            <div>
-                <div class="flex items-center justify-between text-xs text-emerald-100/90 mb-2">
-                    <span class="font-semibold">Banca</span>
-                    <span id="bjDealerScore" class="font-mono font-bold tabular-nums">—</span>
-                </div>
-                <div id="bjDealerCards" class="flex flex-wrap gap-2 min-h-[78px] items-center">
-                    <span class="text-xs text-emerald-100/60">Pulsa Repartir para iniciar la mano.</span>
-                </div>
+        <!-- Zona Banca -->
+        <div class="relative z-10 flex flex-col items-center gap-2">
+            <div class="flex items-center gap-2 text-xs text-emerald-100/90">
+                <span class="font-bold tracking-wide uppercase text-[10.5px] text-amber-200/80">Banca</span>
+                <span id="bjDealerScore" class="px-2 py-0.5 rounded-md bg-black/55 border border-amber-400/35 font-mono text-xs font-extrabold text-white tabular-nums">—</span>
             </div>
-
-            <div class="border-t border-white/15 pt-3">
-                <div class="flex items-center justify-between text-xs text-emerald-100/90 mb-2">
-                    <span class="font-semibold">Tu mano</span>
-                    <span id="bjPlayerScore" class="font-mono font-bold tabular-nums">—</span>
-                </div>
-                <div id="bjPlayerCards" class="flex flex-wrap gap-2 min-h-[78px] items-center"></div>
+            <div id="bjDealerCards" class="flex flex-wrap justify-center gap-2.5 min-h-[96px] items-center">
+                <div class="w-16 h-[92px] rounded-xl border-2 border-dashed border-amber-300/30 bg-black/15 flex items-center justify-center text-amber-200/35 font-serif text-xl">✦</div>
+                <div class="w-16 h-[92px] rounded-xl border-2 border-dashed border-amber-300/30 bg-black/15 flex items-center justify-center text-amber-200/35 font-serif text-xl">✦</div>
             </div>
         </div>
 
-        <p id="bjStatusMsg" class="text-center text-xs font-semibold text-white bg-black/30 rounded-xl px-3 py-2 min-h-[36px] flex items-center justify-center">
-            Listo para repartir.
-        </p>
-
-        <div id="bjIdleControls">
-            <button type="button" id="bjDealBtn" onclick="bjDeal()"
-                    class="w-full min-h-[48px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition-transform disabled:opacity-50">
-                Repartir Cartas
-            </button>
-        </div>
-
-        <div id="bjPlayControls" class="hidden grid grid-cols-3 gap-2">
-            <button type="button" id="bjHitBtn" onclick="bjMove('hit')"
-                    class="min-h-[46px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs active:scale-95 transition-transform">
-                Pedir carta
-            </button>
-            <button type="button" id="bjStandBtn" onclick="bjMove('stand')"
-                    class="min-h-[46px] rounded-xl bg-white text-slate-950 font-extrabold text-xs active:scale-95 transition-transform">
-                Plantarse
-            </button>
-            <button type="button" id="bjDoubleBtn" onclick="bjMove('double')"
-                    class="min-h-[46px] rounded-xl bg-slate-950/80 border border-amber-300/60 text-amber-200 font-bold text-xs active:scale-95 transition-transform disabled:opacity-40">
-                Doblar ×2
-            </button>
-        </div>
-    </section>
-
-    <!-- JUEGO 3: RULETA EUROPEA -->
-    <section id="panel-roulette" class="game-panel hidden rounded-2xl felt-table border border-emerald-400/25 p-4 flex flex-col gap-4">
-        <div class="flex items-baseline justify-between gap-2">
-            <h2 class="font-serif text-base font-bold text-white">Ruleta Europea</h2>
-            <span class="text-xs text-emerald-100/80">Color ×2 · 0 ×18 · Exacto ×35</span>
-        </div>
-
-        <div class="flex flex-col items-center gap-2 py-1">
-            <div class="relative w-44 h-44 flex items-center justify-center">
-                <div class="absolute -top-1.5 z-10 w-0 h-0 border-l-[7px] border-r-[7px] border-t-[12px] border-l-transparent border-r-transparent border-t-amber-300"></div>
-                <svg id="rouletteWheelSvg" viewBox="0 0 200 200" class="w-44 h-44 drop-shadow-lg">
-                    <circle cx="100" cy="100" r="96" fill="#3E2723" stroke="#D4AF37" stroke-width="4" />
-                    <circle cx="100" cy="100" r="82" fill="#0F172A" stroke="#D4AF37" stroke-width="1.5" />
-                    <g id="wheelSectors"></g>
-                    <circle cx="100" cy="100" r="34" fill="#09172E" stroke="#D4AF37" stroke-width="3" />
-                </svg>
-                <div id="rouletteCenterNum" class="absolute inset-0 flex items-center justify-center pointer-events-none font-mono text-2xl font-black text-amber-300 tabular-nums">
-                    0
-                </div>
-            </div>
-            <p id="rouletteResultMsg" class="text-center text-xs font-semibold text-white min-h-[20px]">
-                Elige tu jugada y gira la ruleta.
+        <!-- Banner central de mesa -->
+        <div class="relative z-10 rounded-2xl bg-black/55 border border-amber-400/35 px-3.5 py-2.5 text-center shadow-inner">
+            <p id="bjStatusMsg" class="text-xs font-bold text-amber-100">
+                Selecciona tu ficha arriba y pulsa Repartir.
             </p>
         </div>
 
-        <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="selectRouletteBet('red')" data-rbet="red" class="rbet-btn min-h-[44px] rounded-xl bg-rose-700 text-white font-bold text-xs border-2 border-amber-300">Rojo (×2)</button>
-            <button type="button" onclick="selectRouletteBet('black')" data-rbet="black" class="rbet-btn min-h-[44px] rounded-xl bg-slate-950 text-white font-bold text-xs border border-white/20">Negro (×2)</button>
-            <button type="button" onclick="selectRouletteBet('even')" data-rbet="even" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-slate-100 font-semibold text-xs border border-white/15">Par (×2)</button>
-            <button type="button" onclick="selectRouletteBet('odd')" data-rbet="odd" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-slate-100 font-semibold text-xs border border-white/15">Impar (×2)</button>
-            <button type="button" onclick="selectRouletteBet('low')" data-rbet="low" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-slate-100 font-semibold text-xs border border-white/15">1 al 18 (×2)</button>
-            <button type="button" onclick="selectRouletteBet('high')" data-rbet="high" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-slate-100 font-semibold text-xs border border-white/15">19 al 36 (×2)</button>
-            <button type="button" onclick="selectRouletteBet('zero')" data-rbet="zero" class="rbet-btn min-h-[42px] rounded-xl bg-emerald-700 text-white font-bold text-xs border border-emerald-300/40">Verde 0 (×18)</button>
-            <button type="button" onclick="selectRouletteBet('number')" data-rbet="number" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-amber-200 font-bold text-xs border border-amber-400/35">Exacto (×35)</button>
+        <!-- Zona Jugador -->
+        <div class="relative z-10 flex flex-col items-center gap-2">
+            <div id="bjPlayerCards" class="flex flex-wrap justify-center gap-2.5 min-h-[96px] items-center">
+                <div class="w-16 h-[92px] rounded-xl border-2 border-dashed border-amber-300/30 bg-black/15 flex items-center justify-center text-amber-200/35 font-serif text-xl">♠</div>
+                <div class="w-16 h-[92px] rounded-xl border-2 border-dashed border-amber-300/30 bg-black/15 flex items-center justify-center text-amber-200/35 font-serif text-xl">♥</div>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-emerald-100/90">
+                <span class="font-bold tracking-wide uppercase text-[10.5px] text-amber-200/80">Tu Mano</span>
+                <span id="bjPlayerScore" class="px-2 py-0.5 rounded-md bg-black/55 border border-amber-400/35 font-mono text-xs font-extrabold text-amber-300 tabular-nums">—</span>
+            </div>
         </div>
 
-        <div id="rouletteExactWrap" class="hidden flex items-center justify-between gap-3 rounded-xl bg-black/30 px-3 py-2">
-            <label for="rouletteExactInput" class="text-xs text-slate-200 font-semibold">Número exacto (0–36):</label>
-            <input type="number" id="rouletteExactInput" min="0" max="36" value="7"
-                   class="w-20 min-h-[38px] rounded-lg bg-slate-950 border border-amber-400/50 px-2.5 text-center font-mono text-sm font-bold text-white tabular-nums">
+        <!-- Controles de mano -->
+        <div id="bjIdleControls" class="relative z-10">
+            <button type="button" id="bjDealBtn" onclick="bjDeal()"
+                    class="gold-cta w-full min-h-[52px] rounded-2xl font-serif font-black text-base tracking-wider uppercase disabled:opacity-50">
+                🃏 REPARTIR CARTAS
+            </button>
+        </div>
+
+        <div id="bjPlayControls" class="hidden relative z-10 grid grid-cols-3 gap-2">
+            <button type="button" id="bjHitBtn" onclick="bjMove('hit')"
+                    class="gold-cta min-h-[48px] rounded-xl font-extrabold text-xs">
+                + Pedir
+            </button>
+            <button type="button" id="bjStandBtn" onclick="bjMove('stand')"
+                    class="min-h-[48px] rounded-xl bg-white text-slate-950 font-extrabold text-xs shadow-lg active:scale-95 transition-transform">
+                ✋ Plantarse
+            </button>
+            <button type="button" id="bjDoubleBtn" onclick="bjMove('double')"
+                    class="min-h-[48px] rounded-xl bg-gradient-to-b from-rose-600 to-rose-900 border border-amber-300/50 text-white font-extrabold text-xs shadow-lg active:scale-95 transition-transform disabled:opacity-35">
+                ⚡ Doblar ×2
+            </button>
+        </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- JUEGO 3: RULETA EUROPEA CON BOLA GIRATORIA Y PAÑO REAL             -->
+    <!-- ================================================================== -->
+    <section id="panel-roulette" class="game-panel hidden felt-mahogany rounded-3xl p-4 sm:p-5 flex flex-col gap-4 relative overflow-hidden">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="font-serif text-base font-black text-amber-200 tracking-wide">Ruleta Europea VIP</h2>
+            <div id="rouletteHistoryStrip" class="flex items-center gap-1"></div>
+        </div>
+
+        <!-- Rueda de Caoba y Latón con 37 Números Reales + Bola Plateada -->
+        <div class="flex flex-col items-center gap-2.5">
+            <div class="relative w-64 h-64 flex items-center justify-center">
+                <!-- Puntero dorado superior -->
+                <div class="absolute -top-1 z-20 w-0 h-0 border-l-[8px] border-r-[8px] border-t-[15px] border-l-transparent border-r-transparent border-t-yellow-300 drop-shadow"></div>
+
+                <svg viewBox="0 0 300 300" class="w-64 h-64 drop-shadow-[0_14px_24px_rgba(0,0,0,0.65)]">
+                    <defs>
+                        <radialGradient id="woodRim" cx="50%" cy="50%" r="50%">
+                            <stop offset="76%" stop-color="#4e2412"/>
+                            <stop offset="88%" stop-color="#7c3a1d"/>
+                            <stop offset="100%" stop-color="#2c1208"/>
+                        </radialGradient>
+                        <radialGradient id="brassTurret" cx="35%" cy="35%" r="65%">
+                            <stop offset="0%" stop-color="#fef08a"/>
+                            <stop offset="45%" stop-color="#d97706"/>
+                            <stop offset="100%" stop-color="#78350f"/>
+                        </radialGradient>
+                    </defs>
+                    <!-- Cuenco exterior de caoba -->
+                    <circle cx="150" cy="150" r="146" fill="url(#woodRim)" stroke="#D4AF37" stroke-width="3.5"/>
+                    <circle cx="150" cy="150" r="129" fill="#180b05" stroke="#B45309" stroke-width="1.5"/>
+
+                    <!-- Rueda giratoria numerada -->
+                    <g id="rouletteWheelGroup">
+                        <g id="wheelSectors"></g>
+                        <circle cx="150" cy="150" r="82" fill="none" stroke="#FDE68A" stroke-width="1.8" opacity="0.8"/>
+                        <circle cx="150" cy="150" r="64" fill="#0d2a20" stroke="#D4AF37" stroke-width="2.5"/>
+                        <!-- Cruz giratoria de latón -->
+                        <line x1="150" y1="98" x2="150" y2="202" stroke="#FCD34D" stroke-width="3.5" stroke-linecap="round"/>
+                        <line x1="98" y1="150" x2="202" y2="150" stroke="#FCD34D" stroke-width="3.5" stroke-linecap="round"/>
+                        <circle cx="150" cy="150" r="18" fill="url(#brassTurret)" stroke="#FEF3C7" stroke-width="1.5"/>
+                    </g>
+
+                    <!-- Bola plateada orbitando -->
+                    <g id="rouletteBallOrbit">
+                        <circle id="rouletteBallDot" cx="150" cy="31" r="6.5" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+                    </g>
+                </svg>
+
+                <!-- Visor central del número ganador -->
+                <div id="rouletteCenterBadge" class="absolute w-14 h-14 rounded-full bg-[#071426]/95 border-2 border-amber-300 shadow-xl flex flex-col items-center justify-center pointer-events-none">
+                    <span id="rouletteCenterNum" class="font-mono text-xl font-black text-amber-300 leading-none tabular-nums">0</span>
+                    <span id="rouletteCenterCol" class="text-[8.5px] font-bold uppercase tracking-wider text-emerald-300 mt-0.5">VERDE</span>
+                </div>
+            </div>
+
+            <div class="w-full rounded-xl bg-black/55 border border-amber-400/35 px-3 py-2 text-center">
+                <p id="rouletteResultMsg" class="text-xs font-bold text-amber-100 min-h-[18px]">
+                    Coloca tu ficha en el paño y haz girar la ruleta.
+                </p>
+            </div>
+        </div>
+
+        <!-- Paño clásico de apuestas con líneas doradas -->
+        <div class="rounded-2xl border border-amber-300/45 bg-black/20 p-2 grid grid-cols-2 gap-1.5">
+            <button type="button" onclick="selectRouletteBet('red')" data-rbet="red"
+                    class="rbet-btn min-h-[44px] rounded-xl bg-gradient-to-b from-red-600 to-red-800 text-white font-extrabold text-xs shadow">
+                ♦ ROJO (×2)
+            </button>
+            <button type="button" onclick="selectRouletteBet('black')" data-rbet="black"
+                    class="rbet-btn min-h-[44px] rounded-xl bg-gradient-to-b from-slate-800 to-slate-950 text-white font-extrabold text-xs shadow border border-white/15">
+                ♠ NEGRO (×2)
+            </button>
+            <button type="button" onclick="selectRouletteBet('even')" data-rbet="even"
+                    class="rbet-btn min-h-[40px] rounded-xl bg-emerald-950/80 border border-amber-300/30 text-amber-100 font-bold text-xs">
+                PAR (×2)
+            </button>
+            <button type="button" onclick="selectRouletteBet('odd')" data-rbet="odd"
+                    class="rbet-btn min-h-[40px] rounded-xl bg-emerald-950/80 border border-amber-300/30 text-amber-100 font-bold text-xs">
+                IMPAR (×2)
+            </button>
+            <button type="button" onclick="selectRouletteBet('low')" data-rbet="low"
+                    class="rbet-btn min-h-[40px] rounded-xl bg-emerald-950/80 border border-amber-300/30 text-amber-100 font-bold text-xs">
+                1 – 18 (×2)
+            </button>
+            <button type="button" onclick="selectRouletteBet('high')" data-rbet="high"
+                    class="rbet-btn min-h-[40px] rounded-xl bg-emerald-950/80 border border-amber-300/30 text-amber-100 font-bold text-xs">
+                19 – 36 (×2)
+            </button>
+            <button type="button" onclick="selectRouletteBet('zero')" data-rbet="zero"
+                    class="rbet-btn min-h-[42px] rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-800 text-white font-extrabold text-xs shadow">
+                🍀 VERDE 0 (×18)
+            </button>
+            <button type="button" onclick="selectRouletteBet('number')" data-rbet="number"
+                    class="rbet-btn min-h-[42px] rounded-xl bg-gradient-to-b from-amber-600/80 to-amber-900/90 border border-amber-300/60 text-amber-100 font-extrabold text-xs">
+                🎯 PLENO #<span id="exactNumLabel">7</span> (×35)
+            </button>
+        </div>
+
+        <!-- Tablero interactivo de números 0-36 al elegir Pleno -->
+        <div id="rouletteExactWrap" class="hidden rounded-2xl bg-black/45 border border-amber-400/40 p-2.5 flex flex-col gap-2">
+            <p class="text-[11px] font-bold text-amber-200 text-center">Toca tu número de la suerte (paga ×35):</p>
+            <div id="rouletteNumberBoard" class="grid grid-cols-6 gap-1"></div>
         </div>
 
         <button type="button" id="spinRouletteBtn" onclick="playRoulette()"
-                class="w-full min-h-[48px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition-transform disabled:opacity-50">
-            Girar Ruleta
+                class="gold-cta w-full min-h-[52px] rounded-2xl font-serif font-black text-base tracking-wider uppercase disabled:opacity-50">
+            🎡 GIRAR RULETA
         </button>
     </section>
 
-    <!-- JUEGO 4: DADO DOBLE O NADA -->
-    <section id="panel-dice" class="game-panel hidden rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-4">
-        <div class="flex items-baseline justify-between gap-2">
-            <h2 class="font-serif text-base font-bold text-white">Dado Doble o Nada</h2>
-            <span class="text-xs text-slate-400">Rango ×1.95 · Exacto ×5.5</span>
+    <!-- ================================================================== -->
+    <!-- JUEGO 4: DADO DOBLE O NADA — BANDEJA DE MADERA Y DADO DE MARFIL    -->
+    <!-- ================================================================== -->
+    <section id="panel-dice" class="game-panel hidden felt-mahogany rounded-3xl p-5 flex flex-col gap-4 relative overflow-hidden">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="font-serif text-base font-black text-amber-200 tracking-wide">Dado Royale</h2>
+            <span class="text-xs font-mono text-amber-200/80">Rango ×1.95 · Exacto ×5.5</span>
         </div>
 
-        <div class="flex flex-col items-center gap-3 py-3 rounded-2xl bg-[#040B18] border border-white/10">
-            <div id="diceFaceBox" class="w-20 h-20 rounded-2xl bg-white text-slate-950 shadow-xl flex items-center justify-center font-mono text-4xl font-black select-none">
-                6
+        <!-- Bandeja de lanzamiento con Dado de Marfil con puntos reales -->
+        <div class="rounded-2xl bg-black/35 border border-amber-300/35 py-5 px-4 flex flex-col items-center gap-3 shadow-inner">
+            <div id="diceFaceBox" class="w-24 h-24 rounded-[22px] bg-gradient-to-br from-white via-stone-100 to-stone-300 border-2 border-amber-200/80 shadow-[0_14px_26px_rgba(0,0,0,0.6),inset_0_2px_4px_rgba(255,255,255,0.9)] flex items-center justify-center p-2.5 select-none">
+                <svg id="diceSvg" viewBox="0 0 100 100" class="w-full h-full"></svg>
             </div>
-            <p id="diceResultMsg" class="text-xs font-semibold text-slate-300 text-center min-h-[20px]">
-                Elige tu predicción y lanza el dado.
+            <p id="diceResultMsg" class="text-xs font-bold text-amber-100 text-center min-h-[18px]">
+                Elige tu pronóstico y lanza el dado al tapete.
             </p>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="selectDicePick('low')" data-dpick="low" class="dpick-btn min-h-[44px] rounded-xl bg-amber-400/20 border-2 border-amber-400 text-amber-100 font-bold text-xs">Bajo 1–3 (×1.95)</button>
-            <button type="button" onclick="selectDicePick('high')" data-dpick="high" class="dpick-btn min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs">Alto 4–6 (×1.95)</button>
-            <button type="button" onclick="selectDicePick('even')" data-dpick="even" class="dpick-btn min-h-[42px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs">Par (×1.95)</button>
-            <button type="button" onclick="selectDicePick('odd')" data-dpick="odd" class="dpick-btn min-h-[42px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs">Impar (×1.95)</button>
+            <button type="button" onclick="selectDicePick('low')" data-dpick="low" class="dpick-btn min-h-[44px] rounded-xl font-extrabold text-xs">Bajo 1–3 (×1.95)</button>
+            <button type="button" onclick="selectDicePick('high')" data-dpick="high" class="dpick-btn min-h-[44px] rounded-xl font-extrabold text-xs">Alto 4–6 (×1.95)</button>
+            <button type="button" onclick="selectDicePick('even')" data-dpick="even" class="dpick-btn min-h-[42px] rounded-xl font-bold text-xs">Par (×1.95)</button>
+            <button type="button" onclick="selectDicePick('odd')" data-dpick="odd" class="dpick-btn min-h-[42px] rounded-xl font-bold text-xs">Impar (×1.95)</button>
         </div>
 
-        <div class="flex flex-col gap-1.5">
-            <span class="text-[11px] text-slate-400">O elige cara exacta (×5.5):</span>
+        <div class="rounded-2xl bg-black/30 border border-amber-300/25 p-2.5 flex flex-col gap-2">
+            <span class="text-[11px] font-bold text-amber-200/85 text-center">Cara exacta (paga ×5.5)</span>
             <div class="grid grid-cols-6 gap-1.5">
-                <button type="button" onclick="selectDiceExact(1)" data-dexact="1" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">1</button>
-                <button type="button" onclick="selectDiceExact(2)" data-dexact="2" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">2</button>
-                <button type="button" onclick="selectDiceExact(3)" data-dexact="3" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">3</button>
-                <button type="button" onclick="selectDiceExact(4)" data-dexact="4" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">4</button>
-                <button type="button" onclick="selectDiceExact(5)" data-dexact="5" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">5</button>
-                <button type="button" onclick="selectDiceExact(6)" data-dexact="6" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">6</button>
+                <button type="button" onclick="selectDiceExact(1)" data-dexact="1" class="dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white">⚀</button>
+                <button type="button" onclick="selectDiceExact(2)" data-dexact="2" class="dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white">⚁</button>
+                <button type="button" onclick="selectDiceExact(3)" data-dexact="3" class="dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white">⚂</button>
+                <button type="button" onclick="selectDiceExact(4)" data-dexact="4" class="dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white">⚃</button>
+                <button type="button" onclick="selectDiceExact(5)" data-dexact="5" class="dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white">⚄</button>
+                <button type="button" onclick="selectDiceExact(6)" data-dexact="6" class="dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white">⚅</button>
             </div>
         </div>
 
         <button type="button" id="rollDiceBtn" onclick="playDice()"
-                class="w-full min-h-[48px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition-transform disabled:opacity-50">
-            Lanzar Dado
+                class="gold-cta w-full min-h-[52px] rounded-2xl font-serif font-black text-base tracking-wider uppercase disabled:opacity-50">
+            🎲 LANZAR DADO
         </button>
     </section>
 
-    <!-- PESTAÑA 5: RANKING E HISTORIAL -->
+    <!-- ================================================================== -->
+    <!-- PESTAÑA 5: SALÓN DE LA FAMA & HISTORIAL                            -->
+    <!-- ================================================================== -->
     <section id="panel-ranking" class="game-panel hidden flex flex-col gap-4">
-        <div class="rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-3">
+        <div class="gold-bezel rounded-3xl p-4 flex flex-col gap-3">
             <div class="flex items-center justify-between">
-                <h2 class="font-serif text-base font-bold text-white">Top Casino Celestia</h2>
-                <button type="button" onclick="refreshLeaderboard()" class="text-xs font-semibold text-amber-300 hover:underline">Actualizar</button>
+                <h2 class="font-serif text-base font-black text-amber-200">🏆 Salón de la Fama</h2>
+                <button type="button" onclick="refreshLeaderboard()" class="text-xs font-bold text-amber-300 hover:underline">Actualizar</button>
             </div>
-            <div id="leaderboardList" class="divide-y divide-white/10"></div>
+            <div id="leaderboardList" class="divide-y divide-amber-400/15"></div>
         </div>
 
-        <div class="rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-2.5">
-            <h3 class="text-sm font-bold text-white">Tus últimas jugadas</h3>
+        <div class="rounded-3xl bg-[#09172E] border border-amber-400/25 p-4 flex flex-col gap-2.5">
+            <h3 class="font-serif text-sm font-bold text-amber-200">Historial reciente</h3>
             <div id="recentHistoryList" class="divide-y divide-white/10 text-xs"></div>
         </div>
     </section>
@@ -326,17 +587,73 @@ let leaderboardData = {{ leaderboard_json|safe }};
 
 let currentBet = 50;
 let rouletteBetType = 'red';
+let rouletteExactNum = 7;
+let rouletteHistory = [];
 let dicePickType = 'low';
 let diceExactNum = 6;
 let soundEnabled = true;
 let wheelAngle = 0;
+let ballAngle = 0;
 let busy = false;
 let audioCtx = null;
+let marqueeStep = 0;
 
 const SLOT_SYMBOLS = ['🍒', '🍋', '💜', '🎤', '💎', '👑', '7️⃣'];
 const WHEEL_NUMBERS = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
 const RED_SET = new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
 
+// --- Marquesina animada del gabinete ---
+setInterval(() => {
+    const bulbs = document.querySelectorAll('#slotMarqueeTop .bulb');
+    marqueeStep = (marqueeStep + 1) % 2;
+    bulbs.forEach((b, i) => b.classList.toggle('lit', (i % 2) === marqueeStep));
+}, 520);
+
+// --- Confeti y monedas doradas en Canvas ---
+function burstGoldConfetti(intensity = 38) {
+    const canvas = document.getElementById('fxCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const colors = ['#FDE68A', '#F59E0B', '#FBBF24', '#34D399', '#FB7185', '#FFFFFF'];
+    const parts = Array.from({ length: intensity }, () => ({
+        x: canvas.width * (0.25 + Math.random() * 0.5),
+        y: canvas.height * 0.38,
+        vx: (Math.random() - 0.5) * 11,
+        vy: -5 - Math.random() * 9,
+        size: 5 + Math.random() * 6,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        rot: Math.random() * 360,
+        vrot: (Math.random() - 0.5) * 14,
+        life: 1,
+    }));
+    function frame() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        let alive = false;
+        for (const p of parts) {
+            if (p.life <= 0) continue;
+            alive = true;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.34;
+            p.rot += p.vrot;
+            p.life -= 0.018;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, p.life);
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot * Math.PI / 180);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.65);
+            ctx.restore();
+        }
+        if (alive) requestAnimationFrame(frame);
+        else ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    requestAnimationFrame(frame);
+}
+
+// --- Sonidos táctiles Web Audio API ---
 function playTone(freq, durMs, type = 'sine', gainVal = 0.06) {
     if (!soundEnabled) return;
     try {
@@ -357,9 +674,12 @@ function playTone(freq, durMs, type = 'sine', gainVal = 0.06) {
 
 function playWinChime(big) {
     playTone(523, 120, 'triangle', 0.08);
-    setTimeout(() => playTone(659, 140, 'triangle', 0.08), 90);
-    setTimeout(() => playTone(784, 220, 'triangle', 0.09), 180);
-    if (big) setTimeout(() => playTone(1046, 360, 'triangle', 0.1), 280);
+    setTimeout(() => playTone(659, 130, 'triangle', 0.08), 85);
+    setTimeout(() => playTone(784, 180, 'triangle', 0.09), 170);
+    if (big) {
+        setTimeout(() => playTone(1046, 320, 'triangle', 0.11), 260);
+        setTimeout(() => playTone(1318, 380, 'triangle', 0.1), 390);
+    }
 }
 
 function toggleSound() {
@@ -369,12 +689,16 @@ function toggleSound() {
 
 function showToast(msg, kind = 'info') {
     const el = document.getElementById('casinoToast');
-    el.className = 'rounded-xl px-3 py-2 text-xs font-semibold ';
-    if (kind === 'win') el.className += 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200';
-    else if (kind === 'err') el.className += 'bg-rose-500/20 border border-rose-400/40 text-rose-200';
-    else el.className += 'bg-amber-400/15 border border-amber-400/35 text-amber-200';
+    el.className = 'mt-3 rounded-xl px-3.5 py-2.5 text-xs font-bold ';
+    if (kind === 'win') el.className += 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200';
+    else if (kind === 'err') el.className += 'bg-rose-500/20 border border-rose-400/50 text-rose-200';
+    else el.className += 'bg-amber-400/15 border border-amber-400/45 text-amber-200';
     el.textContent = msg;
     el.classList.remove('hidden');
+}
+
+function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
 function renderWallet() {
@@ -382,24 +706,28 @@ function renderWallet() {
     document.getElementById('chipsBalance').textContent = Number(walletState.chips || 0).toLocaleString('es-ES');
     document.getElementById('statPlayed').textContent = Number(walletState.games_played || 0);
     document.getElementById('statBiggest').textContent = '+' + Number(walletState.biggest_win || 0).toLocaleString('es-ES');
-    document.getElementById('dailyRewardVal').textContent = Number(walletState.next_daily_amount || 500);
 
     const dailyBtn = document.getElementById('dailyBonusBtn');
     if (walletState.can_daily) {
         dailyBtn.disabled = false;
-        dailyBtn.innerHTML = 'Bono +<span id="dailyRewardVal">' + Number(walletState.next_daily_amount || 500) + '</span>';
+        dailyBtn.innerHTML = '🎁 Bono +' + Number(walletState.next_daily_amount || 500);
     } else {
         dailyBtn.disabled = true;
         const hrs = Math.max(1, Math.ceil((walletState.daily_wait_sec || 3600) / 3600));
-        dailyBtn.textContent = `Bono en ${hrs}h`;
+        dailyBtn.textContent = `⏳ Bono en ${hrs}h`;
     }
 
     const rescueBtn = document.getElementById('rescueBtn');
-    if (walletState.can_rescue) {
-        rescueBtn.classList.remove('hidden');
-    } else {
-        rescueBtn.classList.add('hidden');
+    rescueBtn.classList.toggle('hidden', !walletState.can_rescue);
+
+    const streak = Math.min(7, Number(walletState.daily_streak || 0));
+    const stBox = document.getElementById('streakTrack');
+    let dots = '<span>Racha:</span>';
+    for (let d = 1; d <= 7; d++) {
+        const on = d <= streak;
+        dots += `<span class="w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold ${on ? 'bg-amber-400 text-slate-950' : 'bg-black/50 border border-amber-400/25 text-amber-200/40'}">${d}</span>`;
     }
+    stBox.innerHTML = dots;
 
     renderHistory();
 }
@@ -417,10 +745,10 @@ function renderHistory() {
         const sign = net > 0 ? '+' : '';
         return `<div class="py-2 flex items-center justify-between gap-2">
             <div class="min-w-0">
-                <p class="text-slate-200 font-semibold truncate">${escapeHtml(item.game)} · ${escapeHtml(item.summary || '')}</p>
-                <p class="text-[11px] text-slate-500 tabular-nums">Apuesta ${Number(item.bet || 0)}</p>
+                <p class="text-slate-100 font-semibold truncate">${escapeHtml(item.game)} · ${escapeHtml(item.summary || '')}</p>
+                <p class="text-[11px] text-slate-400 tabular-nums">Apuesta ${Number(item.bet || 0)} 🪙</p>
             </div>
-            <span class="font-mono font-bold tabular-nums shrink-0 ${cls}">${sign}${net}</span>
+            <span class="font-mono font-extrabold tabular-nums shrink-0 ${cls}">${sign}${net}</span>
         </div>`;
     }).join('');
 }
@@ -428,27 +756,23 @@ function renderHistory() {
 function renderLeaderboard() {
     const box = document.getElementById('leaderboardList');
     if (!leaderboardData || !leaderboardData.length) {
-        box.innerHTML = '<p class="text-xs text-slate-400 py-2">Todavía no hay jugadores en el ranking.</p>';
+        box.innerHTML = '<p class="text-xs text-amber-100/65 py-2">Todavía no hay jugadores en el Salón de la Fama.</p>';
         return;
     }
     box.innerHTML = leaderboardData.map((row, idx) => {
         const isMe = String(row.tg_id) === String(TG_ID);
         const medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `${idx + 1}.`));
-        return `<div class="py-2.5 flex items-center justify-between gap-3 ${isMe ? 'text-amber-200' : 'text-slate-200'}">
+        return `<div class="py-2.5 flex items-center justify-between gap-3 ${isMe ? 'text-amber-200' : 'text-slate-100'}">
             <div class="flex items-center gap-2.5 min-w-0">
-                <span class="w-6 text-center font-mono text-xs font-bold shrink-0">${medal}</span>
+                <span class="w-7 text-center font-mono text-sm font-bold shrink-0">${medal}</span>
                 <div class="min-w-0">
-                    <p class="text-xs font-bold truncate">${escapeHtml(row.name)}${isMe ? ' (Tú)' : ''}</p>
-                    <p class="text-[11px] text-slate-400 tabular-nums">${row.games_played} partidas · Récord +${Number(row.biggest_win || 0).toLocaleString('es-ES')}</p>
+                    <p class="text-xs font-extrabold truncate">${escapeHtml(row.name)}${isMe ? ' (Tú)' : ''}</p>
+                    <p class="text-[11px] text-amber-100/55 tabular-nums">${row.games_played} jugadas · Récord +${Number(row.biggest_win || 0).toLocaleString('es-ES')}</p>
                 </div>
             </div>
-            <span class="font-mono text-sm font-extrabold text-amber-300 tabular-nums shrink-0">${Number(row.chips || 0).toLocaleString('es-ES')}</span>
+            <span class="font-mono text-sm font-black text-amber-300 tabular-nums shrink-0">${Number(row.chips || 0).toLocaleString('es-ES')} 🪙</span>
         </div>`;
     }).join('');
-}
-
-function escapeHtml(str) {
-    return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
 async function apiCall(payload) {
@@ -464,25 +788,22 @@ function switchGameTab(tab) {
     document.querySelectorAll('.game-panel').forEach(p => p.classList.add('hidden'));
     document.getElementById('panel-' + tab).classList.remove('hidden');
     document.querySelectorAll('.game-tab').forEach(b => {
-        b.className = 'game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white';
+        b.className = 'game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border bg-[#0b1528] border-white/10 text-slate-300 hover:border-amber-400/40';
     });
     const active = document.getElementById('tabBtn-' + tab);
-    active.className = 'game-tab min-h-[42px] rounded-lg text-xs font-bold transition-colors whitespace-nowrap bg-amber-400 text-slate-950';
+    active.className = 'game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold transition-all border bg-gradient-to-b from-amber-300 via-amber-400 to-amber-600 border-amber-200 text-slate-950 shadow-[0_6px_18px_rgba(245,158,11,0.35)]';
     document.getElementById('betBarWrap').classList.toggle('hidden', tab === 'ranking');
     if (tab === 'ranking') refreshLeaderboard();
-    playTone(420, 45, 'sine', 0.03);
+    playTone(430, 45, 'sine', 0.03);
 }
 
 function setBet(val) {
     currentBet = val;
     document.getElementById('selectedBetLabel').textContent = val;
-    document.querySelectorAll('.bet-chip').forEach(b => {
-        const active = Number(b.dataset.bet) === val;
-        b.className = active
-            ? 'bet-chip min-h-[40px] rounded-lg bg-amber-400 text-slate-950 border border-amber-300 text-xs font-mono font-bold tabular-nums'
-            : 'bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums';
+    document.querySelectorAll('.poker-chip').forEach(b => {
+        b.classList.toggle('chip-active', Number(b.dataset.bet) === val);
     });
-    playTone(360, 40, 'sine', 0.03);
+    playTone(540, 35, 'triangle', 0.04);
 }
 
 async function claimDaily() {
@@ -494,7 +815,8 @@ async function claimDaily() {
         walletState = data.wallet;
         renderWallet();
         playWinChime(false);
-        showToast(`¡Bono diario cobrado! +${data.reward} fichas (racha día ${data.streak}).`, 'win');
+        burstGoldConfetti(34);
+        showToast(`🎁 ¡Bono diario cobrado! +${data.reward} fichas (racha día ${data.streak}).`, 'win');
     } finally { busy = false; }
 }
 
@@ -507,56 +829,73 @@ async function claimRescue() {
         walletState = data.wallet;
         renderWallet();
         playWinChime(false);
-        showToast(`Recarga gratis recibida: +${data.reward} fichas para seguir jugando.`, 'win');
+        showToast(`🆘 Recarga gratis recibida: +${data.reward} fichas para seguir jugando.`, 'win');
     } finally { busy = false; }
 }
 
 // --- 1. SLOTS ---
+function randomSym() { return SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)]; }
+
 async function playSlots() {
     if (busy) return;
     busy = true;
     const btn = document.getElementById('spinSlotsBtn');
     const msg = document.getElementById('slotsResultMsg');
     btn.disabled = true;
-    msg.textContent = 'Girando rodillos...';
-    msg.className = 'text-center text-xs font-semibold text-amber-200 mt-3 min-h-[20px]';
+    msg.textContent = '✨ Girando rodillos... ¡Mucha suerte!';
+    msg.className = 'text-xs font-bold text-amber-300 min-h-[18px]';
 
     const reels = [0, 1, 2].map(i => document.getElementById('reel' + i));
+    const tops = [0, 1, 2].map(i => document.getElementById('reel' + i + 'Top'));
+    const bots = [0, 1, 2].map(i => document.getElementById('reel' + i + 'Bot'));
+    const locked = [false, false, false];
+
     const spinTimer = setInterval(() => {
-        reels.forEach(r => { r.textContent = SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)]; });
-        playTone(260 + Math.random() * 140, 35, 'square', 0.02);
-    }, 85);
+        for (let i = 0; i < 3; i++) {
+            if (!locked[i]) {
+                reels[i].textContent = randomSym();
+                tops[i].textContent = randomSym();
+                bots[i].textContent = randomSym();
+            }
+        }
+        playTone(230 + Math.random() * 140, 32, 'square', 0.02);
+    }, 75);
 
     try {
         const data = await apiCall({ action: 'slots', bet: currentBet });
         if (!data.ok) {
             clearInterval(spinTimer);
             msg.textContent = data.error || 'Error al girar.';
-            msg.className = 'text-center text-xs font-semibold text-rose-300 mt-3 min-h-[20px]';
+            msg.className = 'text-xs font-bold text-rose-300 min-h-[18px]';
             showToast(data.error || 'Error', 'err');
             return;
         }
         await new Promise(r => setTimeout(r, 420));
-        clearInterval(spinTimer);
 
         for (let i = 0; i < 3; i++) {
-            await new Promise(r => setTimeout(r, i === 0 ? 60 : 210));
+            await new Promise(r => setTimeout(r, i === 0 ? 50 : 280));
+            locked[i] = true;
             reels[i].textContent = data.reels[i];
-            reels[i].classList.remove('reel-settle');
+            tops[i].textContent = randomSym();
+            bots[i].textContent = randomSym();
+            reels[i].classList.remove('reel-snap');
             void reels[i].offsetWidth;
-            reels[i].classList.add('reel-settle');
-            playTone(340 + i * 110, 70, 'triangle', 0.05);
+            reels[i].classList.add('reel-snap');
+            playTone(320 + i * 120, 85, 'triangle', 0.06);
         }
+        clearInterval(spinTimer);
 
         walletState = data.wallet;
         renderWallet();
         if (data.payout > 0) {
-            playWinChime(data.is_jackpot || data.net >= 500);
-            msg.textContent = `${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
-            msg.className = 'text-center text-xs font-bold text-emerald-300 mt-3 min-h-[20px]';
+            const big = data.is_jackpot || data.net >= 400;
+            playWinChime(big);
+            burstGoldConfetti(big ? 75 : 32);
+            msg.textContent = `🏆 ${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
+            msg.className = 'text-xs font-extrabold text-emerald-300 min-h-[18px] win-pulse';
         } else {
-            msg.textContent = `Sin premio (-${data.bet} fichas). ¡Inténtalo de nuevo!`;
-            msg.className = 'text-center text-xs font-semibold text-slate-400 mt-3 min-h-[20px]';
+            msg.textContent = `Sin premio (-${data.bet} fichas). ¡Prueba otro giro!`;
+            msg.className = 'text-xs font-semibold text-amber-100/70 min-h-[18px]';
         }
     } finally {
         btn.disabled = false;
@@ -567,14 +906,26 @@ async function playSlots() {
 // --- 2. BLACKJACK ---
 function renderCardEl(card) {
     if (card.r === '?') {
-        return `<div class="card-deal w-12 h-[70px] rounded-lg bg-[#09172E] border-2 border-amber-400/70 flex items-center justify-center text-amber-300 font-serif font-bold text-lg shadow">✦</div>`;
+        return `<div class="card-flip-in w-16 h-[92px] rounded-xl bg-gradient-to-br from-[#1b1038] via-[#0b1836] to-[#1a0f2e] border-2 border-amber-300/80 p-1.5 shadow-[0_8px_16px_rgba(0,0,0,0.55)] flex items-center justify-center select-none">
+            <div class="w-full h-full rounded-lg border border-amber-400/50 flex items-center justify-center text-amber-300 font-serif font-black text-xl">♛</div>
+        </div>`;
     }
     const isRed = card.s === '♥' || card.s === '♦';
     const col = isRed ? 'text-red-600' : 'text-slate-900';
-    return `<div class="card-deal w-12 h-[70px] rounded-lg bg-white border border-slate-300 shadow flex flex-col items-center justify-between py-1 px-1.5 select-none">
-        <span class="self-start text-xs font-extrabold leading-none ${col}">${card.r}</span>
-        <span class="text-lg leading-none ${col}">${card.s}</span>
-        <span class="self-end text-xs font-extrabold leading-none ${col}">${card.r}</span>
+    const isCourt = ['K', 'Q', 'J'].includes(card.r);
+    const centerMark = isCourt
+        ? `<div class="flex flex-col items-center leading-none"><span class="text-xs text-amber-600">♛</span><span class="text-xl ${col}">${card.s}</span></div>`
+        : `<span class="text-2xl leading-none ${col}">${card.s}</span>`;
+    return `<div class="card-flip-in w-16 h-[92px] rounded-xl bg-gradient-to-b from-white via-stone-50 to-stone-200 border border-stone-300 shadow-[0_10px_18px_rgba(0,0,0,0.55)] flex flex-col items-center justify-between py-1.5 px-1.5 select-none">
+        <div class="self-start flex flex-col items-center leading-none ${col}">
+            <span class="text-xs font-black">${card.r}</span>
+            <span class="text-[10px]">${card.s}</span>
+        </div>
+        ${centerMark}
+        <div class="self-end flex flex-col items-center leading-none rotate-180 ${col}">
+            <span class="text-xs font-black">${card.r}</span>
+            <span class="text-[10px]">${card.s}</span>
+        </div>
     </div>`;
 }
 
@@ -584,16 +935,18 @@ function renderBlackjack() {
     const dScore = document.getElementById('bjDealerScore');
     const pScore = document.getElementById('bjPlayerScore');
     const msg = document.getElementById('bjStatusMsg');
+    const pot = document.getElementById('bjPotBadge');
     const idleCtl = document.getElementById('bjIdleControls');
     const playCtl = document.getElementById('bjPlayControls');
     const dblBtn = document.getElementById('bjDoubleBtn');
 
     if (!bjState || bjState.status === 'idle') {
-        dBox.innerHTML = '<span class="text-xs text-emerald-100/60">Pulsa Repartir para iniciar la mano.</span>';
-        pBox.innerHTML = '';
+        dBox.innerHTML = '<div class="w-16 h-[92px] rounded-xl border-2 border-dashed border-amber-300/30 bg-black/15 flex items-center justify-center text-amber-200/35 font-serif text-xl">✦</div><div class="w-16 h-[92px] rounded-xl border-2 border-dashed border-amber-300/30 bg-black/15 flex items-center justify-center text-amber-200/35 font-serif text-xl">✦</div>';
+        pBox.innerHTML = '<div class="w-16 h-[92px] rounded-xl border-2 border-dashed border-amber-300/30 bg-black/15 flex items-center justify-center text-amber-200/35 font-serif text-xl">♠</div><div class="w-16 h-[92px] rounded-xl border-2 border-dashed border-amber-300/30 bg-black/15 flex items-center justify-center text-amber-200/35 font-serif text-xl">♥</div>';
         dScore.textContent = '—';
         pScore.textContent = '—';
-        msg.textContent = 'Listo para repartir.';
+        pot.textContent = 'Mesa abierta';
+        msg.textContent = 'Selecciona tu ficha arriba y pulsa Repartir.';
         idleCtl.classList.remove('hidden');
         playCtl.classList.add('hidden');
         return;
@@ -603,6 +956,7 @@ function renderBlackjack() {
     pBox.innerHTML = (bjState.player || []).map(renderCardEl).join('');
     dScore.textContent = bjState.status === 'playing' ? `${bjState.dealer_value}+?` : String(bjState.dealer_value);
     pScore.textContent = String(bjState.player_value);
+    pot.textContent = `Pozo: ${bjState.bet} 🪙`;
     msg.textContent = bjState.message || '';
 
     const isPlaying = bjState.status === 'playing';
@@ -622,8 +976,8 @@ async function bjDeal() {
         walletState = data.wallet;
         renderWallet();
         renderBlackjack();
-        playTone(460, 70, 'triangle', 0.05);
-        if (bjState.status === 'blackjack') playWinChime(true);
+        playTone(460, 75, 'triangle', 0.05);
+        if (bjState.status === 'blackjack') { playWinChime(true); burstGoldConfetti(60); }
     } finally {
         document.getElementById('bjDealBtn').disabled = false;
         busy = false;
@@ -640,13 +994,19 @@ async function bjMove(move) {
         walletState = data.wallet;
         renderWallet();
         renderBlackjack();
-        if (bjState.status === 'win' || bjState.status === 'blackjack') playWinChime(bjState.net >= 500);
-        else if (bjState.status === 'lose') playTone(200, 160, 'sawtooth', 0.04);
-        else playTone(440, 60, 'triangle', 0.04);
+        if (bjState.status === 'win' || bjState.status === 'blackjack') {
+            const big = bjState.net >= 400 || bjState.status === 'blackjack';
+            playWinChime(big);
+            burstGoldConfetti(big ? 65 : 30);
+        } else if (bjState.status === 'lose') {
+            playTone(195, 170, 'sawtooth', 0.04);
+        } else {
+            playTone(460, 60, 'triangle', 0.05);
+        }
     } finally { busy = false; }
 }
 
-// --- 3. RULETA ---
+// --- 3. RULETA EUROPEA NUMERADA ---
 function buildRouletteWheel() {
     const g = document.getElementById('wheelSectors');
     const n = WHEEL_NUMBERS.length;
@@ -654,25 +1014,59 @@ function buildRouletteWheel() {
     let html = '';
     for (let i = 0; i < n; i++) {
         const num = WHEEL_NUMBERS[i];
-        const a1 = (i * step - 90 - step / 2) * Math.PI / 180;
-        const a2 = ((i + 1) * step - 90 - step / 2) * Math.PI / 180;
-        const x1 = 100 + 82 * Math.cos(a1), y1 = 100 + 82 * Math.sin(a1);
-        const x2 = 100 + 82 * Math.cos(a2), y2 = 100 + 82 * Math.sin(a2);
-        const fill = num === 0 ? '#059669' : (RED_SET.has(num) ? '#B91C1C' : '#111827');
-        html += `<path d="M100,100 L${x1.toFixed(1)},${y1.toFixed(1)} A82,82 0 0,1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${fill}" stroke="#D4AF37" stroke-width="0.5"/>`;
+        const midDeg = i * step;
+        const a1 = (midDeg - 90 - step / 2) * Math.PI / 180;
+        const a2 = (midDeg - 90 + step / 2) * Math.PI / 180;
+        const x1 = 150 + 126 * Math.cos(a1), y1 = 150 + 126 * Math.sin(a1);
+        const x2 = 150 + 126 * Math.cos(a2), y2 = 150 + 126 * Math.sin(a2);
+        const fill = num === 0 ? '#059669' : (RED_SET.has(num) ? '#B91C1C' : '#0F172A');
+        html += `<path d="M150,150 L${x1.toFixed(1)},${y1.toFixed(1)} A126,126 0 0,1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${fill}" stroke="#D4AF37" stroke-width="0.65"/>`;
+        const rad = (midDeg - 90) * Math.PI / 180;
+        const tx = 150 + 109 * Math.cos(rad);
+        const ty = 150 + 109 * Math.sin(rad);
+        html += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" fill="#FEF9C3" font-size="8.2" font-weight="800" text-anchor="middle" dominant-baseline="central" transform="rotate(${midDeg.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)})">${num}</text>`;
     }
     g.innerHTML = html;
+
+    // Tablero interactivo 0-36
+    const board = document.getElementById('rouletteNumberBoard');
+    let bHtml = `<button type="button" onclick="pickExactNumber(0)" data-rnum="0" class="rnum-btn col-span-6 min-h-[34px] rounded-lg bg-emerald-700 text-white font-mono text-xs font-black border border-amber-300/40">0 · VERDE</button>`;
+    for (let num = 1; num <= 36; num++) {
+        const bg = RED_SET.has(num) ? 'bg-red-700' : 'bg-slate-900';
+        bHtml += `<button type="button" onclick="pickExactNumber(${num})" data-rnum="${num}" class="rnum-btn min-h-[34px] rounded-lg ${bg} text-white font-mono text-xs font-extrabold border border-white/15 tabular-nums">${num}</button>`;
+    }
+    board.innerHTML = bHtml;
+    pickExactNumber(7, true);
+}
+
+function pickExactNumber(num, silent = false) {
+    rouletteExactNum = num;
+    document.getElementById('exactNumLabel').textContent = num;
+    document.querySelectorAll('.rnum-btn').forEach(b => {
+        const active = Number(b.dataset.rnum) === num;
+        b.style.outline = active ? '2px solid #FACC15' : 'none';
+        b.style.transform = active ? 'scale(1.06)' : 'scale(1)';
+    });
+    if (!silent) playTone(520, 35, 'sine', 0.03);
 }
 
 function selectRouletteBet(bt) {
     rouletteBetType = bt;
     document.querySelectorAll('.rbet-btn').forEach(b => {
         const active = b.dataset.rbet === bt;
-        b.style.outline = active ? '2px solid #FBBF24' : 'none';
+        b.style.outline = active ? '2.5px solid #FACC15' : 'none';
         b.style.outlineOffset = active ? '1px' : '0';
     });
     document.getElementById('rouletteExactWrap').classList.toggle('hidden', bt !== 'number');
-    playTone(380, 40, 'sine', 0.03);
+    playTone(390, 40, 'sine', 0.03);
+}
+
+function renderRouletteHistory() {
+    const box = document.getElementById('rouletteHistoryStrip');
+    box.innerHTML = rouletteHistory.slice(0, 7).map(item => {
+        const bg = item.color === 'green' ? 'bg-emerald-600' : (item.color === 'red' ? 'bg-red-600' : 'bg-slate-950 border border-white/30');
+        return `<span class="w-6 h-6 rounded-full ${bg} text-white font-mono text-[10px] font-black flex items-center justify-center tabular-nums shadow">${item.num}</span>`;
+    }).join('');
 }
 
 async function playRoulette() {
@@ -681,18 +1075,19 @@ async function playRoulette() {
     const btn = document.getElementById('spinRouletteBtn');
     const msg = document.getElementById('rouletteResultMsg');
     btn.disabled = true;
-    msg.textContent = 'Girando la ruleta...';
-    playTone(300, 140, 'sine', 0.04);
+    msg.textContent = '✨ ¡No va más! La bola está girando...';
+
+    const tickInt = setInterval(() => playTone(620 + Math.random() * 140, 22, 'triangle', 0.02), 140);
 
     try {
-        const exactVal = document.getElementById('rouletteExactInput').value;
         const data = await apiCall({
             action: 'roulette',
             bet: currentBet,
             bet_type: rouletteBetType,
-            bet_number: rouletteBetType === 'number' ? exactVal : null,
+            bet_number: rouletteBetType === 'number' ? rouletteExactNum : null,
         });
         if (!data.ok) {
+            clearInterval(tickInt);
             msg.textContent = data.error || 'Error en ruleta.';
             showToast(data.error || 'Error', 'err');
             return;
@@ -701,26 +1096,41 @@ async function playRoulette() {
         const sectorDeg = 360 / WHEEL_NUMBERS.length;
         const targetMod = (360 - idx * sectorDeg) % 360;
         const curMod = wheelAngle % 360;
-        wheelAngle += 1080 + ((targetMod - curMod + 360) % 360);
-        document.getElementById('rouletteWheelSvg').style.transform = `rotate(${wheelAngle}deg)`;
+        wheelAngle += 1440 + ((targetMod - curMod + 360) % 360);
+        ballAngle -= 1080;
 
-        await new Promise(r => setTimeout(r, 1700));
+        document.getElementById('rouletteWheelGroup').style.transform = `rotate(${wheelAngle}deg)`;
+        document.getElementById('rouletteBallOrbit').style.transform = `rotate(${ballAngle}deg)`;
+
+        await new Promise(r => setTimeout(r, 2250));
+        clearInterval(tickInt);
+
         const cNum = document.getElementById('rouletteCenterNum');
+        const cCol = document.getElementById('rouletteCenterCol');
         cNum.textContent = data.result_num;
-        cNum.className = 'absolute inset-0 flex items-center justify-center pointer-events-none font-mono text-2xl font-black tabular-nums ' + (
+        cCol.textContent = data.color_es.toUpperCase();
+        cNum.className = 'font-mono text-xl font-black leading-none tabular-nums ' + (
             data.color === 'red' ? 'text-rose-400' : (data.color === 'green' ? 'text-emerald-300' : 'text-white')
         );
+        cCol.className = 'text-[8.5px] font-bold uppercase tracking-wider mt-0.5 ' + (
+            data.color === 'red' ? 'text-rose-300' : (data.color === 'green' ? 'text-emerald-300' : 'text-slate-300')
+        );
+
+        rouletteHistory.unshift({ num: data.result_num, color: data.color });
+        renderRouletteHistory();
 
         walletState = data.wallet;
         renderWallet();
         if (data.won) {
-            playWinChime(data.is_jackpot || data.net >= 500);
-            msg.textContent = `${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
-            msg.className = 'text-center text-xs font-bold text-emerald-300 min-h-[20px]';
+            const big = data.is_jackpot || data.net >= 400;
+            playWinChime(big);
+            burstGoldConfetti(big ? 75 : 35);
+            msg.textContent = `🏆 ${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
+            msg.className = 'text-xs font-extrabold text-emerald-300 min-h-[18px]';
         } else {
-            playTone(210, 150, 'sawtooth', 0.03);
+            playTone(200, 160, 'sawtooth', 0.03);
             msg.textContent = `${data.label} (-${data.bet} fichas)`;
-            msg.className = 'text-center text-xs font-semibold text-emerald-100/80 min-h-[20px]';
+            msg.className = 'text-xs font-semibold text-amber-100/75 min-h-[18px]';
         }
     } finally {
         btn.disabled = false;
@@ -728,34 +1138,53 @@ async function playRoulette() {
     }
 }
 
-// --- 4. DADO ---
+// --- 4. DADO DE MARFIL CON PUNTOS REALES ---
+const DIE_PIPS = {
+    1: [[50, 50]],
+    2: [[27, 27], [73, 73]],
+    3: [[27, 27], [50, 50], [73, 73]],
+    4: [[27, 27], [73, 27], [27, 73], [73, 73]],
+    5: [[27, 27], [73, 27], [50, 50], [27, 73], [73, 73]],
+    6: [[27, 24], [73, 24], [27, 50], [73, 50], [27, 76], [73, 76]],
+};
+
+function renderDieFace(num) {
+    const svg = document.getElementById('diceSvg');
+    const pips = DIE_PIPS[num] || DIE_PIPS[6];
+    const fill = num === 1 ? '#DC2626' : '#0F172A';
+    const r = num === 1 ? 12 : 9.5;
+    svg.innerHTML = pips.map(([cx, cy]) =>
+        `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" />`
+    ).join('');
+}
+
 function selectDicePick(pt) {
     dicePickType = pt;
     document.querySelectorAll('.dpick-btn').forEach(b => {
         const active = b.dataset.dpick === pt;
         b.className = active
-            ? 'dpick-btn min-h-[44px] rounded-xl bg-amber-400/20 border-2 border-amber-400 text-amber-100 font-bold text-xs'
-            : 'dpick-btn min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs';
+            ? 'dpick-btn min-h-[44px] rounded-xl bg-amber-400 text-slate-950 border-2 border-amber-200 font-extrabold text-xs shadow'
+            : 'dpick-btn min-h-[44px] rounded-xl bg-black/45 border border-amber-300/25 text-amber-100 font-bold text-xs';
     });
     document.querySelectorAll('.dexact-btn').forEach(b => {
-        b.className = 'dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200';
+        b.className = 'dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white';
     });
-    playTone(380, 40, 'sine', 0.03);
+    playTone(400, 40, 'sine', 0.03);
 }
 
 function selectDiceExact(num) {
     dicePickType = 'exact';
     diceExactNum = num;
     document.querySelectorAll('.dpick-btn').forEach(b => {
-        b.className = 'dpick-btn min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs';
+        b.className = 'dpick-btn min-h-[44px] rounded-xl bg-black/45 border border-amber-300/25 text-amber-100 font-bold text-xs';
     });
     document.querySelectorAll('.dexact-btn').forEach(b => {
         const active = Number(b.dataset.dexact) === num;
         b.className = active
-            ? 'dexact-btn min-h-[40px] rounded-lg bg-amber-400 text-slate-950 border border-amber-300 font-mono text-sm font-black'
-            : 'dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200';
+            ? 'dexact-btn min-h-[44px] rounded-xl bg-amber-400 text-slate-950 border-2 border-amber-100 text-2xl shadow-lg scale-105'
+            : 'dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white';
     });
-    playTone(430, 40, 'sine', 0.03);
+    playTone(460, 40, 'sine', 0.03);
 }
 
 async function playDice() {
@@ -765,10 +1194,12 @@ async function playDice() {
     const die = document.getElementById('diceFaceBox');
     const msg = document.getElementById('diceResultMsg');
     btn.disabled = true;
-    die.classList.remove('die-tumble');
+    die.classList.remove('die-throw');
     void die.offsetWidth;
-    die.classList.add('die-tumble');
-    playTone(310, 90, 'square', 0.03);
+    die.classList.add('die-throw');
+    playTone(320, 95, 'square', 0.035);
+
+    const rollAnim = setInterval(() => renderDieFace(1 + Math.floor(Math.random() * 6)), 70);
 
     try {
         const data = await apiCall({
@@ -778,22 +1209,26 @@ async function playDice() {
             pick_number: dicePickType === 'exact' ? diceExactNum : null,
         });
         if (!data.ok) {
+            clearInterval(rollAnim);
             msg.textContent = data.error || 'Error';
             showToast(data.error || 'Error', 'err');
             return;
         }
-        await new Promise(r => setTimeout(r, 420));
-        die.textContent = data.roll;
+        await new Promise(r => setTimeout(r, 460));
+        clearInterval(rollAnim);
+        renderDieFace(data.roll);
         walletState = data.wallet;
         renderWallet();
         if (data.won) {
-            playWinChime(data.net >= 500);
-            msg.textContent = `${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
-            msg.className = 'text-xs font-bold text-emerald-300 text-center min-h-[20px]';
+            const big = data.net >= 400 || dicePickType === 'exact';
+            playWinChime(big);
+            burstGoldConfetti(big ? 55 : 28);
+            msg.textContent = `🏆 ${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
+            msg.className = 'text-xs font-extrabold text-emerald-300 text-center min-h-[18px]';
         } else {
-            playTone(210, 140, 'sawtooth', 0.03);
+            playTone(200, 150, 'sawtooth', 0.03);
             msg.textContent = `${data.label} (-${data.bet} fichas)`;
-            msg.className = 'text-xs font-semibold text-slate-400 text-center min-h-[20px]';
+            msg.className = 'text-xs font-semibold text-amber-100/75 text-center min-h-[18px]';
         }
     } finally {
         btn.disabled = false;
@@ -811,8 +1246,12 @@ async function refreshLeaderboard() {
     } catch (e) {}
 }
 
+// Init
 buildRouletteWheel();
 selectRouletteBet('red');
+selectDicePick('low');
+renderDieFace(6);
+switchGameTab('slots');
 renderWallet();
 renderBlackjack();
 renderLeaderboard();
