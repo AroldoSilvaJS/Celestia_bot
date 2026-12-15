@@ -640,6 +640,41 @@
         {% endif %}
     </div>
 
+    <!-- ⭐ IDOLS DESTACADAS (Canjeadas con Estrellas) -->
+    {% if featured_idols %}
+    <div class="p-3.5 rounded-2xl bg-gradient-to-br from-amber-500/20 via-[#151e36] to-[#0b1930] border border-amber-400/55 shadow-lg flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-amber-200 tracking-wide">⭐ IDOLS DESTACADAS DE CELESTIA</span>
+            <button type="button" onclick="universalNav('/celestia/estrellas/?tab=tienda')"
+                    class="text-[10.5px] font-bold text-amber-300 hover:underline">¿Cómo destacarte? →</button>
+        </div>
+        <div class="flex flex-col gap-2">
+            {% for f_it in featured_idols %}
+            <div class="p-2.5 rounded-xl bg-slate-950/85 border border-amber-400/45 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-11 h-11 rounded-xl bg-slate-900 overflow-hidden ring-2 ring-amber-400 shrink-0 flex items-center justify-center text-xs font-black text-amber-300">
+                        {% if f_it.photo_url %}
+                            <img src="{{ f_it.photo_url }}" alt="{{ f_it.stage_name }}" class="w-full h-full object-cover object-top">
+                        {% else %}
+                            {{ f_it.stage_name|slice:":2"|upper }}
+                        {% endif %}
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs font-extrabold text-white truncate">⭐ {{ f_it.stage_name }} <span class="text-amber-300/90 font-normal">· {{ f_it.group_label }}</span></p>
+                        <p class="text-[10.5px] text-slate-300 truncate">
+                            {{ f_it.owner }}{% if f_it.star_rank_label %} · <span class="text-amber-200 font-semibold">{{ f_it.star_rank_label }}</span>{% endif %}
+                        </p>
+                    </div>
+                </div>
+                {% if f_it.featured_until_str %}
+                <span class="px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-[9.5px] font-mono text-amber-200 shrink-0">Hasta {{ f_it.featured_until_str }}</span>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
     <!-- VISTA 1: DIRECTORIO VISUAL AGRUPADO POR GRUPO K-POP -->
     <div id="idolGroupsContainer" class="flex flex-col gap-4">
         {% for grp in grouped_list %}
@@ -665,7 +700,7 @@
             <!-- Tarjetas individuales de Idols -->
             <div class="p-3 flex flex-col gap-2.5">
                 {% for item in grp.items %}
-                <div class="idol-row p-3 rounded-xl bg-slate-950/75 border {% if item.activity_status == 'inactive' %}border-rose-500/35{% elif item.activity_status == 'warning' %}border-amber-400/35{% elif item.is_mine %}border-amber-400/50{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
+                <div class="idol-row p-3 rounded-xl bg-slate-950/75 border {% if item.is_featured %}border-amber-400/75 shadow-md{% elif item.activity_status == 'inactive' %}border-rose-500/35{% elif item.activity_status == 'warning' %}border-amber-400/35{% elif item.is_mine %}border-amber-400/50{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
                      data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
                      data-status="{{ item.activity_status }}"
                      data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }}">
@@ -686,7 +721,7 @@
                         <!-- Info principal -->
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center justify-between gap-2">
-                                <p class="text-[15px] font-bold text-white truncate leading-tight">
+                                <p class="text-[15px] font-bold text-white truncate leading-tight">{% if item.is_featured %}<span class="text-amber-300 mr-1">⭐</span>{% endif %}
                                     {{ item.stage_name }}
                                     {% if item.is_mine %}<span class="text-[10px] font-bold text-amber-300 ml-1">★ Tuya</span>{% endif %}
                                 </p>

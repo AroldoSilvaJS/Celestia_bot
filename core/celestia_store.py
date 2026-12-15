@@ -274,6 +274,11 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
 
     if is_group_msg:
         _increment_analytics(now)
+        try:
+            from core import stars_store
+            stars_store.record_idol_chat_msg_for_missions(tg_id)
+        except Exception:
+            pass
 
 
 def _increment_analytics(now_dt):
@@ -4996,16 +5001,19 @@ def get_idol_change_quota(tg_id):
         }
 
     used = int(rec.get('used', 0))
+    bonus_changes = max(0, int(rec.get('bonus_changes', 0)))
+    effective_limit = IDOL_MONTHLY_CHANGE_LIMIT + bonus_changes
     released_slots = _extract_released_slots(rec)
     pending_swaps = len(released_slots)
-    remaining = max(0, IDOL_MONTHLY_CHANGE_LIMIT - used)
+    remaining = max(0, effective_limit - used)
     now = timezone.localtime(timezone.now())
 
     return {
         'month_key': m_key,
         'month_name': _SPANISH_MONTHS.get(now.month, m_key),
         'used': used,
-        'limit': IDOL_MONTHLY_CHANGE_LIMIT,
+        'bonus_changes': bonus_changes,
+        'limit': effective_limit,
         'remaining': remaining,
         'can_change': remaining > 0,
         'pending_release_swaps': pending_swaps,
@@ -5229,6 +5237,31 @@ def mark_idol_self_release(tg_id, released_name='', slots_before=1):
     all_q[uid_str] = rec
     _set_json('celestia_idol_changes_v1', all_q)
     return rec
+
+
+def grant_bonus_idol_changes(tg_id, amount=1):
+    """Suma cambios de Idol extra al límite mensual actual (canje de Estrellas o regalo Staff)."""
+    uid_str = str(int(tg_id))
+    m_key = _current_month_key()
+    add_n = max(1, int(amount or 1))
+    with _locked_setting_tx('celestia_idol_changes_v1'):
+        all_q = _get_json('celestia_idol_changes_v1', {})
+        if not isinstance(all_q, dict):
+            all_q = {}
+        rec = all_q.get(uid_str)
+        if not isinstance(rec, dict) or rec.get('month_key') != m_key:
+            rec = {
+                'month_key': m_key,
+                'used': 0,
+                'bonus_changes': 0,
+                'pending_release_swaps': 0,
+                'released_slots': [],
+                'history': [],
+            }
+        rec['bonus_changes'] = int(rec.get('bonus_changes', 0)) + add_n
+        all_q[uid_str] = rec
+        _set_json('celestia_idol_changes_v1', all_q)
+    return get_idol_change_quota(tg_id)
 
 
 def refund_idol_change_quota(tg_id, amount=1):
@@ -6681,6 +6714,11 @@ def finish_rp_session(session_id, actor_tg_id, is_staff=False):
 
     _credit_rp_session_stats(s, duration_mins)
     invalidate_directory_cache()
+    try:
+        from core import stars_store
+        stars_store.award_rp_completion_stars(s)
+    except Exception:
+        pass
     return dict(s), ''
 
 
@@ -6735,6 +6773,11 @@ def rate_rp_session(session_id, actor_tg_id, score):
     invalidate_directory_cache()
 
     set_pending_rp_review(uid, s['id'])
+    try:
+        from core import stars_store
+        stars_store.award_rp_rating_stars(s, sc)
+    except Exception:
+        pass
     return dict(s), _enrich_rp_stat_row(ir), ''
 
 
@@ -7664,6 +7707,11 @@ def record_welcome_greet(welcome_token, greeter_uid, greeter_name='', bot_userna
         greet_enabled=True,
         is_preview=False,
     )
+    try:
+        from core import stars_store
+        stars_store.award_welcome_greet_stars(greeter_uid, token)
+    except Exception:
+        pass
     return True, f"¡Le diste la bienvenida a {target_name}! 👋 ({count_now})", new_kb
 
 
@@ -7878,8 +7926,35 @@ RP_AD_STYLES = {
         'sep': '☾ ──────── ☽',
         'cta': '🥂 <i>Toca <b>Solicitar Rol</b> abajo para proponer tu trama.</i>',
     },
+    'starlight': {
+        'label': '🌠 Starlight (VIP ⭐)',
+        'badge': '🌠',
+        'header': '🌠 <b>✦ STARLIGHT VIP · ROL ABIERTO ✦</b>',
+        'icon': '⭐',
+        'sep': '★ ──────── ★',
+        'cta': '✨ <i>Escenario VIP abierto · Toca <b>Solicitar Rol</b> abajo.</i>',
+        'vip': True,
+    },
+    'celestia_crown': {
+        'label': '👑 Celestia Crown (VIP ⭐)',
+        'badge': '👑',
+        'header': '👑 <b>✦ CELESTIA CROWN · IDOL VIP ✦</b>',
+        'icon': '👑',
+        'sep': '♛ ──────── ♛',
+        'cta': '🥂 <i>Invitación exclusiva · Pulsa <b>Solicitar Rol</b> abajo.</i>',
+        'vip': True,
+    },
+    'velvet_gold': {
+        'label': '⚜️ Velvet Gold (VIP ⭐)',
+        'badge': '⚜️',
+        'header': '⚜️ <b>✧ VELVET GOLD · ROL DISPONIBLE ✧</b>',
+        'icon': '💎',
+        'sep': '⚜ ──────── ⚜',
+        'cta': '💎 <i>Sesión especial disponible · Toca <b>Solicitar Rol</b> abajo.</i>',
+        'vip': True,
+    },
 }
-RP_AD_STYLE_ORDER = ['classic', 'glam', 'romantic', 'hot', 'mystery']
+RP_AD_STYLE_ORDER = ['classic', 'glam', 'romantic', 'hot', 'mystery', 'starlight', 'celestia_crown', 'velvet_gold']
 
 DEFAULT_RP_AD_CONFIG = {
     'style': 'classic',
@@ -7929,14 +8004,42 @@ def get_rp_ad_config(tg_id, stage_name=''):
     return base
 
 
-def save_rp_ad_config(tg_id, updates, stage_name=''):
+def get_rp_ad_style_choices_for_user(tg_id, is_staff=False):
+    unlocked = set()
+    try:
+        from core import stars_store
+        unlocked = stars_store.get_unlocked_rp_styles(tg_id)
+    except Exception:
+        unlocked = set()
+    out = []
+    for k in RP_AD_STYLE_ORDER:
+        meta = RP_AD_STYLES[k]
+        if meta.get('vip') and (not is_staff) and (k not in unlocked):
+            continue
+        out.append((k, meta['label']))
+    return out
+
+
+def save_rp_ad_config(tg_id, updates, stage_name='', is_staff=False):
     all_cfg = get_rp_ad_all(tg_id)
     sk = _norm_rp_stage_key(stage_name)
     current = get_rp_ad_config(tg_id, stage_name=stage_name)
     if isinstance(updates, dict):
         if 'style' in updates:
             st_v = str(updates['style'] or 'classic').strip().lower()
-            current['style'] = st_v if st_v in RP_AD_STYLES else 'classic'
+            meta_st = RP_AD_STYLES.get(st_v)
+            if meta_st:
+                if meta_st.get('vip') and not is_staff:
+                    try:
+                        from core import stars_store
+                        allowed = st_v in stars_store.get_unlocked_rp_styles(tg_id)
+                    except Exception:
+                        allowed = False
+                    current['style'] = st_v if allowed else current.get('style', 'classic')
+                else:
+                    current['style'] = st_v
+            else:
+                current['style'] = 'classic'
         if 'title' in updates:
             current['title'] = str(updates['title'] or '').strip()[:60]
         if 'phrase' in updates:
@@ -8201,6 +8304,33 @@ def _load_casino_wallets():
 
 def _save_casino_wallets(wallets):
     _set_json(CASINO_WALLETS_KEY, wallets)
+
+
+@_casino_atomic
+def credit_casino_chips(tg_id, amount, display_name='', reason='Canje de Estrellas'):
+    """Acredita fichas atómicamente en la billetera del Casino Celestia."""
+    uid = int(tg_id)
+    add_chips = max(1, int(amount or 0))
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    w['chips'] = int(w.get('chips', 0)) + add_chips
+    hist = list(w.get('history') or [])
+    hist.insert(0, {
+        'game': '⭐ Estrellas',
+        'bet': 0,
+        'payout': add_chips,
+        'net': add_chips,
+        'text': f"+{add_chips:,} fichas ({str(reason or '')[:45]})",
+        'at': timezone.localtime(timezone.now()).strftime('%d/%m %H:%M'),
+    })
+    w['history'] = hist[:15]
+    w['updated_at'] = _now_iso()
+    wallets[key] = w
+    _save_casino_wallets(wallets)
+    return int(w['chips'])
 
 
 def _default_casino_wallet(tg_id, display_name=''):

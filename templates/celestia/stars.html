@@ -1,0 +1,462 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="flex flex-col gap-4 mt-1 pb-28 max-w-md mx-auto">
+
+    <!-- Encabezado -->
+    <div class="flex items-center justify-between px-1">
+        <div>
+            <p class="text-[11px] text-amber-300/85 font-medium">Progreso &amp; Recompensas · Celestia</p>
+            <h1 class="font-serif text-xl font-bold text-white tracking-wide">⭐ Centro de Estrellas</h1>
+        </div>
+        <button type="button" onclick="universalNav('/celestia/idols/')"
+                class="min-h-[38px] px-3 rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-slate-200">
+            Catálogo →
+        </button>
+    </div>
+
+    {% if not stars_cfg.rules.enabled %}
+    <div class="p-3.5 rounded-2xl bg-amber-950/45 border border-amber-400/40 text-xs text-amber-200">
+        ⏸️ El sistema de Estrellas está pausado temporalmente por el Staff. Tus Estrellas acumuladas siguen a salvo.
+    </div>
+    {% endif %}
+
+    {% if is_idol_eligible and stars_profile %}
+    <!-- Tarjeta Principal de Saldo y Rango Mensual -->
+    <div class="p-4 rounded-2xl bg-gradient-to-br from-[#192038] via-[#0d1930] to-[#081222] border border-amber-400/40 shadow-lg flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-3">
+            <div>
+                <p class="text-[10.5px] uppercase tracking-wider text-amber-300/80 font-bold">Saldo Canjeable</p>
+                <p class="font-mono text-3xl font-black text-amber-300 tabular-nums leading-tight mt-0.5">
+                    {{ stars_profile.balance }} <span class="text-lg">⭐</span>
+                </p>
+            </div>
+            <div class="text-right">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/40 text-xs font-bold text-amber-200">
+                    {{ stars_profile.rank.label }}
+                </span>
+                <p class="text-[10.5px] text-slate-400 mt-1 font-mono tabular-nums">
+                    {{ stars_profile.month_stars }} ⭐ en {{ stars_profile.month_label }}
+                </p>
+            </div>
+        </div>
+
+        <!-- Barra de progreso hacia el siguiente rango -->
+        <div class="space-y-1">
+            <div class="flex items-center justify-between text-[11px]">
+                <span class="text-slate-300 font-medium">
+                    {% if stars_profile.rank.next_rank %}
+                        Siguiente: <strong class="text-white">{{ stars_profile.rank.next_label }}</strong>
+                    {% else %}
+                        🏆 ¡Alcanzaste el rango máximo del mes!
+                    {% endif %}
+                </span>
+                <span class="font-mono text-amber-300 font-bold tabular-nums">
+                    {% if stars_profile.rank.next_rank %}
+                        Faltan {{ stars_profile.rank.remaining_to_next }} ⭐
+                    {% else %}
+                        100%
+                    {% endif %}
+                </span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-950/90 border border-white/10 overflow-hidden">
+                <div class="h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all"
+                     style="width: {{ stars_profile.rank.progress_pct }}%"></div>
+            </div>
+        </div>
+
+        <!-- Resumen rápido de actividad de hoy -->
+        <div class="grid grid-cols-4 gap-1.5 pt-2.5 border-t border-white/10 text-center">
+            <div>
+                <p class="font-mono text-sm font-bold text-white tabular-nums">{{ stars_profile.day_counts.rp_valid }}</p>
+                <p class="text-[10px] text-slate-400">Roles hoy</p>
+            </div>
+            <div class="border-l border-white/10">
+                <p class="font-mono text-sm font-bold text-white tabular-nums">{{ stars_profile.day_counts.posts_valid }}</p>
+                <p class="text-[10px] text-slate-400">Posts hoy</p>
+            </div>
+            <div class="border-x border-white/10">
+                <p class="font-mono text-sm font-bold text-white tabular-nums">{{ stars_profile.day_counts.chat_msgs }}</p>
+                <p class="text-[10px] text-slate-400">Msgs hoy</p>
+            </div>
+            <div>
+                <p class="font-mono text-sm font-bold text-emerald-300 tabular-nums">+{{ stars_profile.day_counts.stars_earned }}</p>
+                <p class="text-[10px] text-slate-400">⭐ hoy</p>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <!-- Vista informativa para Clientes -->
+    <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/35 flex flex-col gap-3">
+        <div class="flex items-start justify-between gap-3">
+            <div>
+                <h2 class="text-sm font-bold text-amber-200">⭐ Sistema exclusivo para Idols</h2>
+                <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+                    Aquí puedes ver el <strong>Top Mensual de Estrellas</strong> de nuestras Idols. Si quieres ganar Estrellas, completar misiones y canjear premios, debuta como Idol en Celestia.
+                </p>
+            </div>
+        </div>
+        <button type="button" onclick="universalNav('/celestia/idols/?debut=1')"
+                class="w-full min-h-[42px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs shadow active:scale-[0.98] transition-transform">
+            🎤 Debutar como Idol en Celestia →
+        </button>
+    </div>
+    {% endif %}
+
+    <!-- Navegación de pestañas -->
+    <div class="grid {% if is_idol_eligible %}grid-cols-4{% else %}grid-cols-2{% endif %} gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
+        {% if is_idol_eligible %}
+        <button type="button" onclick="switchStarsTab('misiones')" id="st-btn-misiones"
+                class="min-h-[40px] rounded-xl text-[11px] font-bold transition-colors {% if active_tab == 'misiones' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            🎯 Misiones{% if stars_profile.claimable_count %} ({{ stars_profile.claimable_count }}){% endif %}
+        </button>
+        <button type="button" onclick="switchStarsTab('tienda')" id="st-btn-tienda"
+                class="min-h-[40px] rounded-xl text-[11px] font-bold transition-colors {% if active_tab == 'tienda' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            🛍️ Tienda
+        </button>
+        {% endif %}
+        <button type="button" onclick="switchStarsTab('top')" id="st-btn-top"
+                class="min-h-[40px] rounded-xl text-[11px] font-bold transition-colors {% if active_tab == 'top' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            🏆 Top Idols
+        </button>
+        {% if is_idol_eligible %}
+        <button type="button" onclick="switchStarsTab('historial')" id="st-btn-historial"
+                class="min-h-[40px] rounded-xl text-[11px] font-bold transition-colors {% if active_tab == 'historial' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            📜 Historial
+        </button>
+        {% else %}
+        <button type="button" onclick="switchStarsTab('info')" id="st-btn-info"
+                class="min-h-[40px] rounded-xl text-[11px] font-bold transition-colors {% if active_tab == 'info' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            ℹ️ Cómo Funciona
+        </button>
+        {% endif %}
+    </div>
+
+    {% if is_idol_eligible and stars_profile %}
+    <!-- ========================================================= -->
+    <!-- PESTAÑA 1: MISIONES DIARIAS Y SEMANALES                    -->
+    <!-- ========================================================= -->
+    <section id="st-tab-misiones" class="flex flex-col gap-4 {% if active_tab != 'misiones' %}hidden{% endif %}">
+
+        <!-- Cómo ganas Estrellas automáticamente -->
+        <div class="p-3.5 rounded-2xl bg-[#0b1930] border border-white/10 space-y-1.5 text-[11.5px] text-slate-300">
+            <p class="text-xs font-bold text-amber-200">⚡ Ganancia automática en el grupo</p>
+            <p>• Rol de {{ stars_cfg.rules.rp_min_minutes }}–{{ stars_cfg.rules.rp_long_minutes }} min: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_rp_short }} ⭐</strong> · Rol {{ stars_cfg.rules.rp_long_minutes }}+ min: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_rp_long }} ⭐</strong> <i>(máx. {{ stars_cfg.rules.rp_daily_cap }}/día)</i></p>
+            <p>• Reseña {{ stars_cfg.rules.rp_review_min_score }}–10/10: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_rp_review }} ⭐</strong></p>
+            <p>• Post válido (<code>#Ig #Of #Hot #Antojo</code>): <strong class="text-amber-300">+{{ stars_cfg.rules.stars_post }} ⭐</strong> <i>(máx. {{ stars_cfg.rules.post_daily_cap }}/día)</i></p>
+            <p>• Bienvenida con botón: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_welcome }} ⭐</strong> <i>(máx. {{ stars_cfg.rules.welcome_daily_cap }}/día)</i></p>
+        </div>
+
+        <!-- Misiones Diarias -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-bold text-white">📅 Misiones Diarias</h2>
+                <span class="text-[10.5px] text-slate-400">Se reinician cada día</span>
+            </div>
+            {% for m in stars_profile.daily_missions %}
+            <div class="p-3 rounded-xl bg-slate-950/80 border {% if m.can_claim %}border-emerald-400/55{% elif m.claimed %}border-white/5 opacity-75{% else %}border-white/10{% endif %} flex flex-col gap-2">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-white">{{ m.title }}</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">{{ m.description }}</p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/35 text-[11px] font-mono font-bold text-amber-300 shrink-0">
+                        +{{ m.reward_stars }} ⭐
+                    </span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="flex-1 h-2 rounded-full bg-slate-900 overflow-hidden">
+                        <div class="h-full rounded-full {% if m.completed %}bg-emerald-400{% else %}bg-sky-400{% endif %}" style="width: {{ m.pct }}%"></div>
+                    </div>
+                    <span class="text-[10.5px] font-mono text-slate-300 tabular-nums shrink-0">{{ m.current }}/{{ m.target }}</span>
+                </div>
+                {% if m.can_claim %}
+                <form method="POST" action="/celestia/estrellas/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=misiones">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="claim_mission">
+                    <input type="hidden" name="tab" value="misiones">
+                    <input type="hidden" name="mission_id" value="{{ m.id }}">
+                    <button type="submit" class="w-full min-h-[38px] rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs shadow active:scale-[0.98] transition-transform">
+                        🎁 Reclamar +{{ m.reward_stars }} ⭐
+                    </button>
+                </form>
+                {% elif m.claimed %}
+                <p class="text-[11px] font-semibold text-emerald-300">✅ Reclamada hoy</p>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="text-xs text-slate-400">No hay misiones diarias activas ahora mismo.</p>
+            {% endfor %}
+        </div>
+
+        <!-- Misiones Semanales -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-bold text-white">🗓️ Misiones Semanales</h2>
+                <span class="text-[10.5px] text-slate-400">Se reinician los lunes</span>
+            </div>
+            {% for m in stars_profile.weekly_missions %}
+            <div class="p-3 rounded-xl bg-slate-950/80 border {% if m.can_claim %}border-emerald-400/55{% elif m.claimed %}border-white/5 opacity-75{% else %}border-white/10{% endif %} flex flex-col gap-2">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-white">{{ m.title }}</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">{{ m.description }}</p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/35 text-[11px] font-mono font-bold text-amber-300 shrink-0">
+                        +{{ m.reward_stars }} ⭐
+                    </span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="flex-1 h-2 rounded-full bg-slate-900 overflow-hidden">
+                        <div class="h-full rounded-full {% if m.completed %}bg-emerald-400{% else %}bg-amber-400{% endif %}" style="width: {{ m.pct }}%"></div>
+                    </div>
+                    <span class="text-[10.5px] font-mono text-slate-300 tabular-nums shrink-0">{{ m.current }}/{{ m.target }}</span>
+                </div>
+                {% if m.can_claim %}
+                <form method="POST" action="/celestia/estrellas/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=misiones">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="claim_mission">
+                    <input type="hidden" name="tab" value="misiones">
+                    <input type="hidden" name="mission_id" value="{{ m.id }}">
+                    <button type="submit" class="w-full min-h-[38px] rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs shadow active:scale-[0.98] transition-transform">
+                        🎁 Reclamar +{{ m.reward_stars }} ⭐
+                    </button>
+                </form>
+                {% elif m.claimed %}
+                <p class="text-[11px] font-semibold text-emerald-300">✅ Reclamada esta semana</p>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="text-xs text-slate-400">No hay misiones semanales activas ahora mismo.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- PESTAÑA 2: TIENDA DE RECOMPENSAS                           -->
+    <!-- ========================================================= -->
+    <section id="st-tab-tienda" class="flex flex-col gap-3 {% if active_tab != 'tienda' %}hidden{% endif %}">
+        <div class="p-3 rounded-xl bg-slate-950/75 border border-white/10 text-[11.5px] text-slate-300">
+            💡 Gastar Estrellas aquí <strong>no baja tu Rango Mensual</strong> ni tu posición en el Top de Estrellas.
+        </div>
+
+        {% for item in shop_items %}
+        <div class="p-4 rounded-2xl bg-[#0b1930] border {% if item.already_owned %}border-emerald-400/35 opacity-80{% elif item.kind == 'auto' %}border-white/15{% else %}border-fuchsia-400/35{% endif %} flex flex-col gap-2.5">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-base">{{ item.icon }}</span>
+                        <h3 class="text-xs font-extrabold text-white">{{ item.title }}</h3>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1 leading-relaxed">{{ item.description }}</p>
+                </div>
+                <div class="text-right shrink-0">
+                    <span class="inline-block px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/40 font-mono text-xs font-black text-amber-300 tabular-nums">
+                        {{ item.cost }} ⭐
+                    </span>
+                    <p class="text-[9.5px] mt-1 font-semibold {% if item.kind == 'auto' %}text-emerald-300{% else %}text-fuchsia-300{% endif %}">
+                        {% if item.kind == 'auto' %}⚡ Automático{% else %}🛡️ Entrega Staff{% endif %}
+                    </p>
+                </div>
+            </div>
+
+            {% if item.already_owned %}
+            <div class="px-3 py-2 rounded-xl bg-emerald-950/40 border border-emerald-400/35 text-[11px] font-bold text-emerald-200 text-center">
+                ✅ Ya desbloqueado permanentemente
+            </div>
+            {% else %}
+            <form method="POST" action="/celestia/estrellas/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=tienda"
+                  onsubmit="return confirm('¿Canjear «{{ item.title|escapejs }}» por {{ item.cost }} ⭐?')"
+                  class="flex flex-col gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                <input type="hidden" name="action" value="redeem_item">
+                <input type="hidden" name="tab" value="tienda">
+                <input type="hidden" name="item_id" value="{{ item.id }}">
+
+                {% if item.action == 'feature_idol' and my_idols|length > 1 %}
+                <select name="idol_id" class="w-full min-h-[38px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white">
+                    {% for mi in my_idols %}
+                    <option value="{{ mi.id }}">Destacar a: {{ mi.stage_name }}</option>
+                    {% endfor %}
+                </select>
+                {% endif %}
+
+                {% if item.kind == 'staff' and item.requires_note %}
+                <input type="text" name="note" maxlength="240" required
+                       placeholder="{{ item.note_placeholder|default:'Escribe el detalle para el Staff...' }}"
+                       class="w-full min-h-[38px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white placeholder-slate-500">
+                {% endif %}
+
+                {% if item.can_afford and stars_cfg.rules.enabled %}
+                <button type="submit"
+                        class="w-full min-h-[40px] rounded-xl {% if item.kind == 'auto' %}bg-amber-400 text-slate-950{% else %}bg-fuchsia-400 text-slate-950{% endif %} font-extrabold text-xs shadow active:scale-[0.98] transition-transform">
+                    Canjear por {{ item.cost }} ⭐
+                </button>
+                {% else %}
+                <button type="button" disabled
+                        class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-white/10 text-[11px] font-semibold text-slate-500 cursor-not-allowed">
+                    {% if not stars_cfg.rules.enabled %}Sistema pausado{% else %}Te faltan {{ item.missing_stars }} ⭐{% endif %}
+                </button>
+                {% endif %}
+            </form>
+            {% endif %}
+        </div>
+        {% empty %}
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 text-xs text-slate-400 text-center">
+            No hay recompensas activas en la tienda en este momento.
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    <!-- ========================================================= -->
+    <!-- PESTAÑA 3: TOP DE ESTRELLAS DE IDOLS (VISIBLE PARA TODOS)  -->
+    <!-- ========================================================= -->
+    <section id="st-tab-top" class="flex flex-col gap-3 {% if active_tab != 'top' %}hidden{% endif %}">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/35 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-bold text-amber-200">🏆 Top Estrellas de Idols</h2>
+                    <p class="text-[11px] text-slate-400">{{ top_month.month_label }} · /topestrellas</p>
+                </div>
+                <div class="flex gap-1">
+                    <button type="button" id="topBtnMonth" onclick="switchStarTopMode('month')"
+                            class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-amber-400 text-slate-950">Mes</button>
+                    <button type="button" id="topBtnTotal" onclick="switchStarTopMode('total')"
+                            class="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300">Histórico</button>
+                </div>
+            </div>
+
+            <div id="starTopListMonth" class="flex flex-col divide-y divide-white/10">
+                {% for r in top_month.rows %}
+                <div class="py-2 flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                        <p class="font-bold text-white truncate">
+                            #{{ forloop.counter }} {{ r.idol_label }}
+                        </p>
+                        <p class="text-[10.5px] text-slate-400 truncate">{{ r.handle }} · <span class="text-amber-300">{{ r.rank_label }}</span></p>
+                    </div>
+                    <span class="font-mono font-black text-amber-300 tabular-nums shrink-0">{{ r.month_stars }} ⭐</span>
+                </div>
+                {% empty %}
+                <p class="text-xs text-slate-400 py-3 text-center">Aún no hay Estrellas acumuladas este mes.</p>
+                {% endfor %}
+            </div>
+
+            <div id="starTopListTotal" class="hidden flex flex-col divide-y divide-white/10">
+                {% for r in top_total.rows %}
+                <div class="py-2 flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                        <p class="font-bold text-white truncate">
+                            #{{ forloop.counter }} {{ r.idol_label }}
+                        </p>
+                        <p class="text-[10.5px] text-slate-400 truncate">{{ r.handle }} · <span class="text-amber-300">{{ r.rank_label }}</span></p>
+                    </div>
+                    <span class="font-mono font-black text-sky-300 tabular-nums shrink-0">{{ r.total_earned }} ⭐</span>
+                </div>
+                {% empty %}
+                <p class="text-xs text-slate-400 py-3 text-center">Aún no hay Estrellas históricas registradas.</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Escalera de Rangos -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 space-y-2">
+            <h3 class="text-xs font-bold text-slate-200 uppercase tracking-wider">Escalera de Rangos Mensuales</h3>
+            <div class="grid grid-cols-1 gap-1.5">
+                {% for rk in stars_cfg.ranks %}
+                <div class="px-3 py-2 rounded-xl bg-slate-950/75 border border-white/10 flex items-center justify-between text-xs">
+                    <span class="font-bold text-white">{{ rk.icon }} {{ rk.name }}</span>
+                    <span class="font-mono text-amber-300 font-semibold tabular-nums">{{ rk.min_stars }}+ ⭐ mes</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
+    {% if is_idol_eligible and stars_profile %}
+    <!-- ========================================================= -->
+    <!-- PESTAÑA 4: HISTORIAL Y MIS CANJES STAFF                    -->
+    <!-- ========================================================= -->
+    <section id="st-tab-historial" class="flex flex-col gap-3 {% if active_tab != 'historial' %}hidden{% endif %}">
+        {% if my_orders %}
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-fuchsia-400/30 flex flex-col gap-2">
+            <h2 class="text-xs font-bold text-fuchsia-200 uppercase tracking-wider">🎁 Mis Solicitudes al Staff</h2>
+            {% for o in my_orders %}
+            <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0">
+                    <p class="font-bold text-white truncate">{{ o.item_title }}</p>
+                    {% if o.note %}<p class="text-[10.5px] text-slate-400 truncate">{{ o.note }}</p>{% endif %}
+                </div>
+                <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 {% if o.status == 'delivered' %}bg-emerald-500/20 text-emerald-300{% elif o.status == 'refunded' %}bg-sky-500/20 text-sky-300{% else %}bg-amber-500/20 text-amber-300{% endif %}">
+                    {% if o.status == 'delivered' %}✅ Entregado{% elif o.status == 'refunded' %}↩️ Reembolsado{% else %}⏳ Pendiente{% endif %}
+                </span>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2">
+            <h2 class="text-xs font-bold text-slate-200 uppercase tracking-wider">📜 Últimos Movimientos</h2>
+            {% if stars_profile.history %}
+            <div class="flex flex-col divide-y divide-white/10">
+                {% for h in stars_profile.history %}
+                <div class="py-2 flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                        <p class="text-slate-200 font-medium truncate">{{ h.label }}</p>
+                        <p class="text-[10px] text-slate-500 font-mono">{{ h.date }}</p>
+                    </div>
+                    <span class="font-mono font-bold tabular-nums shrink-0 {% if h.delta >= 0 %}text-emerald-300{% else %}text-rose-300{% endif %}">
+                        {% if h.delta >= 0 %}+{% endif %}{{ h.delta }} ⭐
+                    </span>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs text-slate-400 py-3 text-center">Todavía no tienes movimientos de Estrellas.</p>
+            {% endif %}
+        </div>
+    </section>
+    {% else %}
+    <section id="st-tab-info" class="flex flex-col gap-3 {% if active_tab != 'info' %}hidden{% endif %}">
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 space-y-2 text-xs text-slate-300 leading-relaxed">
+            <h2 class="text-sm font-bold text-white">¿Cómo funciona el Sistema de Estrellas?</h2>
+            <p>• Las Idols registradas ganan Estrellas automáticamente al completar roles verificados, publicar con hashtags (<code>#Ig #Of #Hot #Antojo</code>) y dar la bienvenida en el grupo.</p>
+            <p>• Con sus Estrellas suben de rango mensual y pueden destacar su perfil en el Catálogo, desbloquear estilos VIP o canjear fichas de Casino y premios del Staff.</p>
+        </div>
+    </section>
+    {% endif %}
+
+</div>
+
+<script>
+function switchStarsTab(tab) {
+    ['misiones', 'tienda', 'top', 'historial', 'info'].forEach(t => {
+        const sec = document.getElementById('st-tab-' + t);
+        const btn = document.getElementById('st-btn-' + t);
+        if (sec) sec.classList.toggle('hidden', t !== tab);
+        if (btn) {
+            btn.className = (t === tab)
+                ? 'min-h-[40px] rounded-xl text-[11px] font-bold transition-colors bg-amber-400 text-slate-950'
+                : 'min-h-[40px] rounded-xl text-[11px] font-bold transition-colors text-slate-400 hover:text-white';
+        }
+    });
+}
+function switchStarTopMode(mode) {
+    const mEl = document.getElementById('starTopListMonth');
+    const tEl = document.getElementById('starTopListTotal');
+    const bM = document.getElementById('topBtnMonth');
+    const bT = document.getElementById('topBtnTotal');
+    if (mEl) mEl.classList.toggle('hidden', mode !== 'month');
+    if (tEl) tEl.classList.toggle('hidden', mode !== 'total');
+    if (bM) bM.className = mode === 'month' ? 'px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-amber-400 text-slate-950' : 'px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300';
+    if (bT) bT.className = mode === 'total' ? 'px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-amber-400 text-slate-950' : 'px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300';
+}
+</script>
+{% endblock %}

@@ -896,6 +896,11 @@ def idols_directory(request):
             return redirect(redir_idols)
 
     all_idols = list(IdolProfile.objects.all().order_by('group', 'stage_name'))
+    try:
+        from core import stars_store as _st_dir
+        idol_ranks_map = _st_dir.get_all_idol_ranks_map()
+    except Exception:
+        idol_ranks_map = {}
     idols_by_tg_pre = defaultdict(list)
     for _i in all_idols:
         idols_by_tg_pre[_i.telegram_user_id].append(_i.stage_name)
@@ -985,6 +990,15 @@ def idols_directory(request):
                 or (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('recent_reviews')
                 or []
             )[:4],
+            'is_featured': bool(idol.is_featured),
+            'featured_until_str': (
+                timezone.localtime(idol.is_featured_until).strftime('%d/%m %H:%M')
+                if idol.is_featured and idol.is_featured_until else ''
+            ),
+            'star_rank_label': (
+                (idol_ranks_map.get(idol.telegram_user_id) or {}).get('label', '')
+                if (idol_ranks_map.get(idol.telegram_user_id) or {}).get('min_stars', 0) > 0 else ''
+            ),
         }
         grouped_dict[grp_title].append(item_dict)
         flat_idols_list.append(item_dict)
@@ -1060,7 +1074,8 @@ def idols_directory(request):
             or ad_cfg_c.get('media_type') != 'none'
         )
         my_rp_ads_map[st_name_k.lower()] = ad_cfg_c
-    rp_ad_style_choices = [(k, store.RP_AD_STYLES[k]['label']) for k in store.RP_AD_STYLE_ORDER]
+    rp_ad_style_choices = store.get_rp_ad_style_choices_for_user(tg_id, is_staff=is_mod)
+    featured_idols = [it for it in flat_idols_list if it.get('is_featured')]
 
     return render(request, 'celestia/idols_directory.html', {
         'tg_id': tg_id,
@@ -1076,6 +1091,7 @@ def idols_directory(request):
         'my_idol_cards': my_idol_cards,
         'my_rp_ads_json': _safe_json_for_script(my_rp_ads_map),
         'rp_ad_style_choices': rp_ad_style_choices,
+        'featured_idols': featured_idols,
         'empty_slot_numbers': empty_slot_numbers,
         'can_register_more': can_register_more,
         'can_change_now': can_change_now,
@@ -1103,7 +1119,7 @@ def staff_panel(request):
         return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
 
     active_tab = request.GET.get('tab', 'actividad')
-    if active_tab not in ('actividad', 'tickets', 'moderacion', 'herramientas'):
+    if active_tab not in ('actividad', 'tickets', 'moderacion', 'herramientas', 'estrellas'):
         active_tab = 'actividad'
     inspect_tg_raw = request.GET.get('inspect', '').strip()
     gid = _group_id_or_none()
@@ -1948,6 +1964,163 @@ def staff_panel(request):
                 messages.error(request, f"❌ Error activando webhook: {res_wh.get('error')}")
             return redirect(base_redirect)
 
+        # --- L. SISTEMA DE ESTRELLAS, MISIONES Y TIENDA (100% PARAMETRIZABLE) ---
+        elif action == 'stars_save_rules':
+            from core import stars_store
+            stars_store.update_stars_rules({
+                'enabled': request.POST.get('enabled') == '1',
+                'rp_min_minutes': request.POST.get('rp_min_minutes', 10),
+                'rp_long_minutes': request.POST.get('rp_long_minutes', 30),
+                'stars_rp_short': request.POST.get('stars_rp_short', 25),
+                'stars_rp_long': request.POST.get('stars_rp_long', 50),
+                'rp_review_min_score': request.POST.get('rp_review_min_score', 8),
+                'stars_rp_review': request.POST.get('stars_rp_review', 15),
+                'rp_daily_cap': request.POST.get('rp_daily_cap', 3),
+                'rp_same_client_cooldown_min': request.POST.get('rp_same_client_cooldown_min', 120),
+                'stars_post': request.POST.get('stars_post', 15),
+                'post_min_text_len': request.POST.get('post_min_text_len', 15),
+                'post_daily_cap': request.POST.get('post_daily_cap', 2),
+                'stars_welcome': request.POST.get('stars_welcome', 5),
+                'welcome_daily_cap': request.POST.get('welcome_daily_cap', 3),
+            })
+            messages.success(request, "⭐ Reglas y valores de Estrellas guardados correctamente.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_save_ranks':
+            from core import stars_store
+            ranks_payload = []
+            for idx in range(1, 6):
+                r_name = (request.POST.get(f'rank_name_{idx}') or '').strip()
+                r_icon = (request.POST.get(f'rank_icon_{idx}') or '⭐').strip()
+                r_min = request.POST.get(f'rank_min_{idx}', 0)
+                if r_name:
+                    ranks_payload.append({
+                        'id': f'r{idx}',
+                        'name': r_name,
+                        'icon': r_icon,
+                        'min_stars': r_min,
+                    })
+            stars_store.update_stars_ranks(ranks_payload)
+            messages.success(request, "🏅 Rangos mensuales actualizados correctamente.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_upsert_mission':
+            from core import stars_store
+            m_obj, m_err = stars_store.upsert_stars_mission({
+                'id': (request.POST.get('mission_id') or '').strip(),
+                'period': (request.POST.get('period') or 'daily').strip(),
+                'title': (request.POST.get('title') or '').strip(),
+                'description': (request.POST.get('description') or '').strip(),
+                'metric': (request.POST.get('metric') or 'rp_valid').strip(),
+                'target': request.POST.get('target', 1),
+                'reward_stars': request.POST.get('reward_stars', 15),
+                'active': request.POST.get('active', '1') == '1',
+            })
+            if m_obj:
+                messages.success(request, f"🎯 Misión «{m_obj['title']}» guardada.")
+            else:
+                messages.error(request, m_err or "No se pudo guardar la misión.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_toggle_mission':
+            from core import stars_store
+            toggled = stars_store.toggle_stars_mission((request.POST.get('mission_id') or '').strip())
+            if toggled:
+                st_lbl = "activada" if toggled['active'] else "pausada"
+                messages.success(request, f"🎯 Misión «{toggled['title']}» {st_lbl}.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_delete_mission':
+            from core import stars_store
+            if stars_store.delete_stars_mission((request.POST.get('mission_id') or '').strip()):
+                messages.success(request, "🗑️ Misión eliminada.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_upsert_shop_item':
+            from core import stars_store
+            it_obj, it_err = stars_store.upsert_stars_shop_item({
+                'id': (request.POST.get('item_id') or '').strip(),
+                'kind': (request.POST.get('kind') or 'staff').strip(),
+                'title': (request.POST.get('title') or '').strip(),
+                'description': (request.POST.get('description') or '').strip(),
+                'icon': (request.POST.get('icon') or '🎁').strip(),
+                'cost': request.POST.get('cost', 100),
+                'param_value': request.POST.get('param_value', 1),
+                'daily_limit': request.POST.get('daily_limit', 0),
+                'requires_note': request.POST.get('requires_note') == '1',
+                'note_placeholder': (request.POST.get('note_placeholder') or '').strip(),
+                'active': request.POST.get('active', '1') == '1',
+            })
+            if it_obj:
+                messages.success(request, f"🛍️ Recompensa «{it_obj['title']}» guardada ({it_obj['cost']} ⭐).")
+            else:
+                messages.error(request, it_err or "No se pudo guardar la recompensa.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_toggle_shop_item':
+            from core import stars_store
+            toggled = stars_store.toggle_stars_shop_item((request.POST.get('item_id') or '').strip())
+            if toggled:
+                st_lbl = "activada" if toggled['active'] else "pausada"
+                messages.success(request, f"🛍️ Recompensa «{toggled['title']}» {st_lbl}.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_delete_shop_item':
+            from core import stars_store
+            ok_d, err_d = stars_store.delete_stars_shop_item((request.POST.get('item_id') or '').strip())
+            if ok_d:
+                messages.success(request, "🗑️ Premio del Staff eliminado.")
+            else:
+                messages.error(request, err_d or "No se pudo eliminar.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_reset_defaults':
+            from core import stars_store
+            sec_r = (request.POST.get('section') or 'all').strip().lower()
+            stars_store.reset_stars_config_section(sec_r)
+            messages.success(request, f"↺ Valores predeterminados restaurados ({sec_r}).")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_resolve_order':
+            from core import stars_store
+            ord_id = (request.POST.get('order_id') or '').strip()
+            ord_act = (request.POST.get('order_action') or 'deliver').strip().lower()
+            ok_o, msg_o, _ord = stars_store.resolve_staff_order(
+                ord_id, ord_act, actor_label=tg_username, actor_tg_id=tg_id
+            )
+            if ok_o:
+                messages.success(request, msg_o)
+                try:
+                    store.sync_resolve_staff_alerts(
+                        f"star_order:{ord_id}",
+                        status_line="✅ ENTREGADO" if ord_act == 'deliver' else "↩️ REEMBOLSADO",
+                        actor_label=py_html.escape(tg_username),
+                        fallback_text='',
+                    )
+                except Exception:
+                    pass
+            else:
+                messages.error(request, msg_o)
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_adjust_idol':
+            from core import stars_store
+            t_uid = (request.POST.get('target_tg_id') or '').strip()
+            delta_s = (request.POST.get('delta') or '0').strip()
+            reason_s = (request.POST.get('reason') or '').strip()
+            affect_m = request.POST.get('affect_month', '1') == '1'
+            if not t_uid.isdigit():
+                messages.error(request, "Selecciona una Idol válida.")
+            else:
+                ok_a, msg_a = stars_store.staff_adjust_idol_stars(
+                    int(t_uid), delta_s, reason=reason_s, actor_tg_id=tg_id, actor_label=tg_username, affect_month=affect_m
+                )
+                if ok_a:
+                    messages.success(request, msg_a)
+                else:
+                    messages.error(request, msg_a)
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
     # ---- GET: cargar datos del panel ----
     idols_by_tg = defaultdict(list)
     for idol in IdolProfile.objects.all().order_by('stage_name'):
@@ -2004,6 +2177,28 @@ def staff_panel(request):
         inspected_identity = store.build_member_identity_card(ins_id)
         inspected_idol_quota = store.get_idol_change_quota(ins_id)
 
+    from core import stars_store as _st_sp
+    stars_cfg = _st_sp.get_stars_config()
+    stars_orders = _st_sp.list_star_orders()[:30]
+    stars_pending_orders_count = sum(1 for o in stars_orders if o.get('status') == 'pending')
+    stars_wallets_all = _st_sp._load_wallets()
+    stars_mk = _st_sp._month_key()
+    stars_idol_members = []
+    for m in members:
+        if m.get('role_group') == 'idol' or m.get('idols'):
+            _w = stars_wallets_all.get(str(m['tg_id'])) or {}
+            _bal = int(_w.get('balance', 0)) if isinstance(_w, dict) else 0
+            _ms = int(_w.get('month_stars', 0)) if isinstance(_w, dict) and _w.get('month_key') == stars_mk else 0
+            stars_idol_members.append({
+                'tg_id': m['tg_id'],
+                'display_name': m['display_name'],
+                'username': m['username'],
+                'idol_names': m['idol_names'] or m['display_name'],
+                'balance': _bal,
+                'month_stars': _ms,
+            })
+    stars_idol_members.sort(key=lambda x: (-x['balance'], x['idol_names'].lower()))
+
     return render(request, 'celestia/staff_panel.html', {
         'tg_id': tg_id,
         'tg_username': tg_username,
@@ -2014,6 +2209,11 @@ def staff_panel(request):
         'analytics': analytics,
         'tickets': tickets,
         'open_tickets_count': open_tickets_count,
+        'stars_cfg': stars_cfg,
+        'stars_orders': stars_orders,
+        'stars_pending_orders_count': stars_pending_orders_count,
+        'stars_idol_members': stars_idol_members,
+        'stars_metric_choices': list(_st_sp.MISSION_METRIC_LABELS.items()),
         'join_requests': join_requests,
         'interviews': interviews,
         'pending_interviews_count': pending_interviews_count,
@@ -2460,3 +2660,96 @@ def _app_url(path=''):
     ).strip().rstrip('/')
     return f"{base}{path}"
 
+
+# ==============================================================================
+# 6. CENTRO DE ESTRELLAS, MISIONES Y TIENDA PARA IDOLS (/celestia/estrellas/)
+# ==============================================================================
+
+def stars_hub(request):
+    tg_id = _resolve_tg_id(request)
+    if not tg_id:
+        return render(request, 'core/access_denied.html', {
+            'reason': 'Abre Celestia desde Telegram para consultar tus Estrellas y Misiones.'
+        })
+    if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
+        return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
+    raw_u = (request.GET.get('tg_username') or '').strip()
+    if not UserRole.objects.filter(telegram_id=tg_id).exists():
+        store.ensure_group_member_registered(tg_id, username=raw_u)
+
+    from core import stars_store
+
+    tg_username = _resolve_username(request, tg_id)
+    is_admin, is_mod, role_obj = _get_staff_flags(tg_id)
+    active_tab = (request.GET.get('tab') or request.POST.get('tab') or 'misiones').strip().lower()
+    if active_tab not in ('misiones', 'tienda', 'top', 'historial'):
+        active_tab = 'misiones'
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip()
+        redir_tab = (request.POST.get('tab') or active_tab).strip().lower()
+        redir_url = f"/celestia/estrellas/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab={redir_tab}"
+
+        if action == 'claim_mission':
+            m_id = (request.POST.get('mission_id') or '').strip()
+            ok, msg_txt, _rw = stars_store.claim_mission(tg_id, m_id)
+            if ok:
+                messages.success(request, msg_txt)
+            else:
+                messages.error(request, msg_txt)
+            return redirect(redir_url)
+
+        if action == 'redeem_item':
+            item_id = (request.POST.get('item_id') or '').strip()
+            idol_id = (request.POST.get('idol_id') or '').strip()
+            note = (request.POST.get('note') or '').strip()
+            ok, msg_txt = stars_store.redeem_shop_item(
+                tg_id,
+                item_id,
+                idol_id=idol_id or None,
+                note=note,
+                username=tg_username,
+            )
+            if ok:
+                messages.success(request, msg_txt)
+            else:
+                messages.error(request, msg_txt)
+            return redirect(redir_url)
+
+    is_idol_eligible = stars_store.is_eligible_idol(tg_id)
+    if not is_idol_eligible and active_tab in ('misiones', 'tienda', 'historial') and not request.GET.get('tab'):
+        active_tab = 'top'
+
+    stars_cfg = stars_store.get_stars_config()
+    stars_profile = stars_store.get_idol_stars_profile(tg_id) if is_idol_eligible else None
+    my_idols = list(IdolProfile.objects.filter(telegram_user_id=tg_id).order_by('stage_name'))
+    my_orders = stars_store.list_star_orders(only_tg_id=tg_id)[:15] if is_idol_eligible else []
+    top_month = stars_store.get_stars_leaderboard(period='month', limit=15)
+    top_total = stars_store.get_stars_leaderboard(period='total', limit=15)
+
+    unlocked_set = set((stars_profile or {}).get('unlocked_styles') or [])
+    shop_items_view = []
+    for it in stars_cfg.get('shop_items') or []:
+        if not it.get('active', True):
+            continue
+        row = dict(it)
+        row['already_owned'] = bool(it.get('action') == 'unlock_rp_style' and it.get('style_key') in unlocked_set)
+        row['can_afford'] = bool(stars_profile and stars_profile['balance'] >= int(it.get('cost', 0)))
+        row['missing_stars'] = max(0, int(it.get('cost', 0)) - int((stars_profile or {}).get('balance', 0)))
+        shop_items_view.append(row)
+
+    return render(request, 'celestia/stars.html', {
+        'tg_id': tg_id,
+        'tg_username': tg_username,
+        'is_admin': is_admin,
+        'is_mod': is_mod,
+        'is_idol_eligible': is_idol_eligible,
+        'active_tab': active_tab,
+        'stars_cfg': stars_cfg,
+        'stars_profile': stars_profile,
+        'my_idols': my_idols,
+        'my_orders': my_orders,
+        'shop_items': shop_items_view,
+        'top_month': top_month,
+        'top_total': top_total,
+    })

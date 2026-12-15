@@ -769,6 +769,7 @@ def _process_telegram_update(data):
                     "• <code>/citas</code> · <code>/finrol</code> · <code>/resena</code> · <code>/toprol</code> — Citas, reseñas y Top 1-10\n"
                     "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot), notas y música\n"
                     "• <code>/top</code> · <code>/topsemana</code> · <code>/topmes</code> · <code>/topgeneral</code> — Tops de mensajes y posts\n"
+                    "• <code>/misiones</code> · <code>/estrellas</code> · <code>/topestrellas</code> — Estrellas, misiones y tienda de Idols\n"
                     "• <code>/quienes</code> — Ver historial de @usuario y nombres (responde a un msg)"
                 )
             elif cat == 'juegos':
@@ -1206,7 +1207,7 @@ def _process_telegram_update(data):
                     st_stage = cb_data.split(':', 1)[1].strip()
                     cur_c = store.get_rp_ad_config(cb_uid, stage_name=st_stage)
                     cur_st = cur_c.get('style', 'classic')
-                    order_st = store.RP_AD_STYLE_ORDER
+                    order_st = [k for k, _ in store.get_rp_ad_style_choices_for_user(cb_uid, is_staff=_is_staff_id(cb_uid))]
                     nxt_st = order_st[(order_st.index(cur_st) + 1) % len(order_st)] if cur_st in order_st else 'classic'
                     store.save_rp_ad_config(cb_uid, {'style': nxt_st}, stage_name=st_stage)
                     st_lbl = store.RP_AD_STYLES[nxt_st]['label']
@@ -1624,6 +1625,61 @@ def _process_telegram_update(data):
                     edit_message_text(cb_chat_id, cb_msg_id, txt_top, inline_keyboard=kb_top)
                 return
 
+            if cb_data.startswith('star_claim:'):
+                m_id_c = cb_data.split(':', 1)[1].strip()
+                from core import stars_store
+                ok_cl, msg_cl, _rw = stars_store.claim_mission(cb_uid, m_id_c)
+                answer_callback_query(cb_id, msg_cl[:180], show_alert=not ok_cl)
+                if ok_cl and cb_chat_id and cb_msg_id:
+                    is_grp_sc = str(cb_chat_id or '').startswith('-')
+                    app_u_sc = (
+                        _bot_url("estrellas")
+                        if is_grp_sc
+                        else f"{_app_url()}/celestia/estrellas/?tg_id={cb_uid}&tg_username={encode_param(cb_from.get('username') or cb_from.get('first_name') or '')}"
+                    )
+                    txt_m, kb_m = stars_store.build_missions_telegram_payload(cb_uid, app_url=app_u_sc)
+                    edit_message_text(cb_chat_id, cb_msg_id, txt_m, inline_keyboard=kb_m)
+                return
+
+            if cb_data.startswith('stars_top:'):
+                st_per = cb_data.split(':', 1)[1].strip().lower()
+                from core import stars_store
+                is_grp_st = str(cb_chat_id or '').startswith('-')
+                app_u_st = (
+                    _bot_url("estrellas")
+                    if is_grp_st
+                    else f"{_app_url()}/celestia/estrellas/?tg_id={cb_uid}&tg_username={encode_param(cb_from.get('username') or cb_from.get('first_name') or '')}&tab=top"
+                )
+                txt_st, kb_st = stars_store.build_stars_top_telegram_payload(period=st_per, app_url=app_u_st)
+                answer_callback_query(cb_id, "🏆 Top Histórico" if st_per == 'total' else "⭐ Top del Mes")
+                if cb_chat_id and cb_msg_id:
+                    edit_message_text(cb_chat_id, cb_msg_id, txt_st, inline_keyboard=kb_st)
+                return
+
+            if cb_data.startswith(('star_ord_ok:', 'star_ord_ref:')):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff puede gestionar canjes.", show_alert=True)
+                    return
+                from core import stars_store
+                act_o = 'deliver' if cb_data.startswith('star_ord_ok:') else 'refund'
+                ord_id = cb_data.split(':', 1)[1].strip()
+                actor_disp = f"@{cb_from.get('username')}" if cb_from.get('username') else (cb_from.get('first_name') or 'Staff')
+                ok_o, msg_o, _ord_obj = stars_store.resolve_staff_order(
+                    ord_id, act_o, actor_label=actor_disp, actor_tg_id=cb_uid
+                )
+                answer_callback_query(cb_id, msg_o[:180], show_alert=not ok_o)
+                if ok_o:
+                    status_lbl = "✅ ENTREGADO" if act_o == 'deliver' else "↩️ REEMBOLSADO"
+                    store.sync_resolve_staff_alerts(
+                        f"star_order:{ord_id}",
+                        status_line=status_lbl,
+                        actor_label=py_html.escape(actor_disp),
+                        fallback_text=cb_msg.get('text', ''),
+                        current_chat_id=cb_chat_id,
+                        current_message_id=cb_msg_id,
+                    )
+                return
+
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
 
         # 1a-bis. EVENTO message_reaction en el Grupo Oficial: auto-registrar como Cliente a quien reaccione a un mensaje
@@ -1894,7 +1950,7 @@ def _process_telegram_update(data):
                 if valid_tags_for_msg:
                     filtered_text = ' '.join(f'#{t}' for t in valid_tags_for_msg)
                     try:
-                        store.record_hashtag_posts(
+                        _counted_tags = store.record_hashtag_posts(
                             user_id,
                             filtered_text,
                             media_group_id=msg.get('media_group_id') or '',
@@ -1902,6 +1958,16 @@ def _process_telegram_update(data):
                             username=username or '',
                             first_name=first_name,
                         )
+                        if _counted_tags:
+                            from core import stars_store
+                            stars_store.award_hashtag_post_stars(
+                                user_id,
+                                raw_text=raw_text,
+                                counted_tags=_counted_tags,
+                                has_media=has_media_attachment,
+                                media_group_id=msg.get('media_group_id') or '',
+                                msg_id=message_id,
+                            )
                     except Exception as _he:
                         print(f"⚠️ Error contando hashtags: {_he}")
 
@@ -2976,6 +3042,40 @@ def _process_telegram_update(data):
             )
             return
 
+        if _cmd_tok in ('/misiones', '/estrellas', '/misestrellas', '!misiones', '!estrellas'):
+            from core import stars_store
+            stars_url = (
+                _bot_url("estrellas")
+                if is_group
+                else f"{_app_url()}/celestia/estrellas/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+            )
+            txt_m, kb_m = stars_store.build_missions_telegram_payload(user_id, app_url=stars_url)
+            send_telegram_msg_result(
+                chat_id=chat_id,
+                text=txt_m,
+                inline_keyboard=kb_m,
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if _cmd_tok in ('/topestrellas', '/topidols', '!topestrellas'):
+            from core import stars_store
+            _arg_st = (text.split()[1].strip().lower() if len(text.split()) > 1 else '')
+            _per_st = 'total' if _arg_st.startswith(('hist', 'tot', 'gen', 'all')) else 'month'
+            stars_top_url = (
+                _bot_url("estrellas")
+                if is_group
+                else f"{_app_url()}/celestia/estrellas/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=top"
+            )
+            txt_st, kb_st = stars_store.build_stars_top_telegram_payload(period=_per_st, app_url=stars_top_url)
+            send_telegram_msg_result(
+                chat_id=chat_id,
+                text=txt_st,
+                inline_keyboard=kb_st,
+                message_thread_id=message_thread_id,
+            )
+            return
+
         # ==============================================================
         # COMANDO: /confesar <mensaje> (Confesiones Anónimas al grupo)
         # ==============================================================
@@ -4042,6 +4142,15 @@ def _process_telegram_update(data):
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=tickets"
             elif start_arg == 'cumples':
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=cumples"
+            elif start_arg in ('estrellas', 'misiones', 'tienda'):
+                open_url = f"{_app_url()}/celestia/estrellas/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="⭐ <b>Centro de Estrellas y Misiones — Celestia</b>\n\nToca el botón inferior para ver tus misiones, reclamar Estrellas y abrir la Tienda de Recompensas:",
+                    button_text="⭐ Abrir Estrellas y Tienda",
+                    button_url=open_url,
+                )
+                return
             elif start_arg in ('perfil', 'ranking'):
                 app_link = f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=perfil"
             elif start_arg in ('confesiones', 'confesar'):

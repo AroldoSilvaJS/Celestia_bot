@@ -38,21 +38,25 @@
     </div>
 
     <!-- Navegación Staff -->
-    <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
+    <div class="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
         <button type="button" onclick="switchStaffTab('actividad')" id="stab-btn-actividad"
-                class="min-h-[42px] rounded-xl text-[10.5px] font-semibold {% if active_tab == 'actividad' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            📊 Actividad
+                class="min-h-[42px] rounded-xl text-[10px] font-semibold {% if active_tab == 'actividad' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            📊 Datos
+        </button>
+        <button type="button" onclick="switchStaffTab('estrellas')" id="stab-btn-estrellas"
+                class="min-h-[42px] rounded-xl text-[10px] font-semibold {% if active_tab == 'estrellas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            ⭐ Estrellas{% if stars_pending_orders_count > 0 %} ({{ stars_pending_orders_count }}){% endif %}
         </button>
         <button type="button" onclick="switchStaffTab('tickets')" id="stab-btn-tickets"
-                class="min-h-[42px] rounded-xl text-[10.5px] font-semibold {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+                class="min-h-[42px] rounded-xl text-[10px] font-semibold {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             📩 Tickets{% if open_tickets_count > 0 %} ({{ open_tickets_count }}){% endif %}
         </button>
         <button type="button" onclick="switchStaffTab('moderacion')" id="stab-btn-moderacion"
-                class="min-h-[42px] rounded-xl text-[10.5px] font-semibold {% if active_tab == 'moderacion' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+                class="min-h-[42px] rounded-xl text-[10px] font-semibold {% if active_tab == 'moderacion' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             🛡️ Moderar
         </button>
         <button type="button" onclick="switchStaffTab('herramientas')" id="stab-btn-herramientas"
-                class="min-h-[42px] rounded-xl text-[10.5px] font-semibold {% if active_tab == 'herramientas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+                class="min-h-[42px] rounded-xl text-[10px] font-semibold {% if active_tab == 'herramientas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             ⚙️ Grupo
         </button>
     </div>
@@ -1904,11 +1908,430 @@
         {% endif %}
     </section>
 
+    <!-- ========================================================= -->
+    <!-- TAB 5: ⭐ ESTRELLAS, MISIONES Y TIENDA (100% EDITABLE)     -->
+    <!-- ========================================================= -->
+    <section id="stab-estrellas" class="flex flex-col gap-3.5 {% if active_tab != 'estrellas' %}hidden{% endif %}">
+
+        <!-- Cabecera + acceso rápido a vista usuario -->
+        <div class="p-3.5 rounded-2xl bg-gradient-to-r from-[#1c1a0e] to-[#0b1930] border border-amber-400/40 flex items-center justify-between gap-2">
+            <div>
+                <h2 class="text-sm font-extrabold text-amber-200">⭐ Sistema de Estrellas (Parametrizable)</h2>
+                <p class="text-[11px] text-slate-300 mt-0.5">Edita puntos, reglas, misiones, rangos y premios en vivo.</p>
+            </div>
+            <button type="button" onclick="universalNav('/celestia/estrellas/')"
+                    class="px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/45 text-[11px] font-bold text-amber-200 shrink-0">
+                Ver Vista →
+            </button>
+        </div>
+
+        <!-- BLOQUE 1: BANDEJA DE CANJES STAFF + AJUSTE MANUAL -->
+        <details open class="rounded-2xl bg-[#0b1930] border border-fuchsia-400/35 overflow-hidden">
+            <summary class="px-4 py-3 text-xs font-extrabold text-fuchsia-200 cursor-pointer select-none flex items-center justify-between">
+                <span>🎁 Canjes del Staff ({% if stars_pending_orders_count %}{{ stars_pending_orders_count }} pendiente{{ stars_pending_orders_count|pluralize }}{% else %}al día{% endif %}) &amp; Ajuste Manual ⭐</span>
+                <span class="text-slate-400">▾</span>
+            </summary>
+            <div class="px-4 pb-4 flex flex-col gap-3 border-t border-white/10 pt-3">
+                {% if stars_orders %}
+                <div class="flex flex-col gap-2">
+                    {% for o in stars_orders %}
+                    <div class="p-2.5 rounded-xl bg-slate-950/85 border {% if o.status == 'pending' %}border-amber-400/45{% else %}border-white/10 opacity-75{% endif %} flex flex-col gap-2 text-xs">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <p class="font-bold text-white">{{ o.item_title }} <span class="font-mono text-amber-300">({{ o.cost_paid }} ⭐)</span></p>
+                                <p class="text-[11px] text-slate-300">{{ o.username }}{% if o.idol_names %} · {{ o.idol_names }}{% endif %}</p>
+                                {% if o.note %}<p class="text-[11px] text-sky-200 mt-0.5">📝 {{ o.note }}</p>{% endif %}
+                            </div>
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 {% if o.status == 'delivered' %}bg-emerald-500/20 text-emerald-300{% elif o.status == 'refunded' %}bg-sky-500/20 text-sky-300{% else %}bg-amber-500/20 text-amber-300{% endif %}">
+                                {% if o.status == 'delivered' %}✅ Entregado{% elif o.status == 'refunded' %}↩️ Reembolsado{% else %}⏳ Pendiente{% endif %}
+                            </span>
+                        </div>
+                        {% if o.status == 'pending' %}
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="stars_resolve_order">
+                                <input type="hidden" name="order_id" value="{{ o.id }}">
+                                <input type="hidden" name="order_action" value="deliver">
+                                <button type="submit" class="w-full min-h-[34px] rounded-lg bg-emerald-400 text-slate-950 font-bold text-[11px]">✅ Entregado</button>
+                            </form>
+                            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                                  onsubmit="return confirm('¿Reembolsar {{ o.cost_paid }} ⭐ a {{ o.username|escapejs }}?')">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="stars_resolve_order">
+                                <input type="hidden" name="order_id" value="{{ o.id }}">
+                                <input type="hidden" name="order_action" value="refund">
+                                <button type="submit" class="w-full min-h-[34px] rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 font-bold text-[11px]">↩️ Reembolsar {{ o.cost_paid }} ⭐</button>
+                            </form>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-xs text-slate-400">No hay canjes de premios del Staff registrados todavía.</p>
+                {% endif %}
+
+                <!-- Ajuste manual de Estrellas a cualquier Idol -->
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                      class="p-3 rounded-xl bg-slate-950/75 border border-white/10 flex flex-col gap-2">
+                    <p class="text-[11px] font-bold text-amber-200">✨ Sumar o Restar Estrellas manualmente a una Idol</p>
+                    <select name="target_tg_id" required class="w-full min-h-[38px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                        <option value="">Selecciona una Idol...</option>
+                        {% for im in stars_idol_members %}
+                        <option value="{{ im.tg_id }}">{{ im.idol_names }} ({{ im.username }}) — {{ im.balance }} ⭐</option>
+                        {% endfor %}
+                    </select>
+                    <div class="grid grid-cols-2 gap-2">
+                        <input type="number" name="delta" required placeholder="Ej. 50 o -30"
+                               class="w-full min-h-[36px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                        <input type="text" name="reason" maxlength="120" placeholder="Motivo (ej. Ganadora evento)"
+                               class="w-full min-h-[36px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                    </div>
+                    <label class="flex items-center gap-2 text-[11px] text-slate-300">
+                        <input type="checkbox" name="affect_month" value="1" checked class="accent-amber-400">
+                        Aplicar también al Rango Mensual y Top del mes
+                    </label>
+                    <button type="submit" name="action" value="stars_adjust_idol"
+                            class="w-full min-h-[38px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs">
+                        Aplicar Ajuste ⭐
+                    </button>
+                </form>
+            </div>
+        </details>
+
+        <!-- BLOQUE 2: REGLAS, ESTRELLAS POR ACCIÓN Y ANTI-TRAMPAS -->
+        <details class="rounded-2xl bg-[#0b1930] border border-white/15 overflow-hidden">
+            <summary class="px-4 py-3 text-xs font-extrabold text-amber-200 cursor-pointer select-none flex items-center justify-between">
+                <span>⚙️ Reglas, Estrellas por Acción y Anti-Trampas</span>
+                <span class="text-slate-400">▾</span>
+            </summary>
+            <div class="px-4 pb-4 border-t border-white/10 pt-3 flex flex-col gap-3">
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas" class="flex flex-col gap-2.5 text-xs">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="stars_save_rules">
+                    <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                        <span class="font-bold text-white">Sistema de Estrellas activo</span>
+                        <input type="checkbox" name="enabled" value="1" {% if stars_cfg.rules.enabled %}checked{% endif %} class="w-4 h-4 accent-emerald-400">
+                    </label>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">Min. rol corto (min)</label>
+                            <input type="number" name="rp_min_minutes" value="{{ stars_cfg.rules.rp_min_minutes }}" min="1" max="120" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">Umbral rol largo (min)</label>
+                            <input type="number" name="rp_long_minutes" value="{{ stars_cfg.rules.rp_long_minutes }}" min="2" max="360" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">⭐ Rol corto</label>
+                            <input type="number" name="stars_rp_short" value="{{ stars_cfg.rules.stars_rp_short }}" min="0" max="2000" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-amber-300 font-bold">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">⭐ Rol largo</label>
+                            <input type="number" name="stars_rp_long" value="{{ stars_cfg.rules.stars_rp_long }}" min="0" max="4000" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-amber-300 font-bold">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">Nota mín. reseña (1-10)</label>
+                            <input type="number" name="rp_review_min_score" value="{{ stars_cfg.rules.rp_review_min_score }}" min="1" max="10" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">⭐ Bonus reseña alta</label>
+                            <input type="number" name="stars_rp_review" value="{{ stars_cfg.rules.stars_rp_review }}" min="0" max="1000" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-amber-300 font-bold">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">Tope roles/día</label>
+                            <input type="number" name="rp_daily_cap" value="{{ stars_cfg.rules.rp_daily_cap }}" min="0" max="30" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">Cooldown mismo cliente (min)</label>
+                            <input type="number" name="rp_same_client_cooldown_min" value="{{ stars_cfg.rules.rp_same_client_cooldown_min }}" min="0" max="1440" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">⭐ Por post válido</label>
+                            <input type="number" name="stars_post" value="{{ stars_cfg.rules.stars_post }}" min="0" max="1000" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-amber-300 font-bold">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">Tope posts/día</label>
+                            <input type="number" name="post_daily_cap" value="{{ stars_cfg.rules.post_daily_cap }}" min="0" max="30" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">Texto mín. post sin foto</label>
+                            <input type="number" name="post_min_text_len" value="{{ stars_cfg.rules.post_min_text_len }}" min="0" max="250" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">⭐ Por bienvenida / Tope</label>
+                            <div class="grid grid-cols-2 gap-1">
+                                <input type="number" name="stars_welcome" value="{{ stars_cfg.rules.stars_welcome }}" min="0" max="500" title="Estrellas" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2 text-amber-300 font-bold">
+                                <input type="number" name="welcome_daily_cap" value="{{ stars_cfg.rules.welcome_daily_cap }}" min="0" max="30" title="Tope diario" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="w-full min-h-[40px] rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs">
+                        💾 Guardar Reglas y Puntos
+                    </button>
+                </form>
+
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                      onsubmit="return confirm('¿Restaurar las reglas y puntos a los valores predeterminados?')">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="stars_reset_defaults">
+                    <input type="hidden" name="section" value="rules">
+                    <button type="submit" class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 text-[11px] text-slate-300">
+                        ↺ Restaurar reglas predeterminadas
+                    </button>
+                </form>
+            </div>
+        </details>
+
+        <!-- BLOQUE 3: EDITOR DE MISIONES (EDITAR, PAUSAR, CREAR, ELIMINAR) -->
+        <details class="rounded-2xl bg-[#0b1930] border border-white/15 overflow-hidden">
+            <summary class="px-4 py-3 text-xs font-extrabold text-sky-200 cursor-pointer select-none flex items-center justify-between">
+                <span>🎯 Editor de Misiones ({{ stars_cfg.missions|length }})</span>
+                <span class="text-slate-400">▾</span>
+            </summary>
+            <div class="px-4 pb-4 border-t border-white/10 pt-3 flex flex-col gap-3">
+                {% for m in stars_cfg.missions %}
+                <div class="p-3 rounded-xl bg-slate-950/85 border {% if m.active %}border-white/15{% else %}border-rose-500/30 opacity-70{% endif %} flex flex-col gap-2">
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas" class="flex flex-col gap-2 text-xs">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="stars_upsert_mission">
+                        <input type="hidden" name="mission_id" value="{{ m.id }}">
+                        <input type="hidden" name="active" value="{% if m.active %}1{% else %}0{% endif %}">
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <input type="text" name="title" value="{{ m.title }}" required maxlength="60" placeholder="Título"
+                                   class="col-span-2 min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2 text-xs text-white font-bold">
+                            <select name="period" class="min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-1.5 text-[11px] text-white">
+                                <option value="daily" {% if m.period == 'daily' %}selected{% endif %}>Diaria</option>
+                                <option value="weekly" {% if m.period == 'weekly' %}selected{% endif %}>Semanal</option>
+                            </select>
+                        </div>
+                        <input type="text" name="description" value="{{ m.description }}" maxlength="160" placeholder="Descripción breve"
+                               class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-[11px] text-slate-200">
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <select name="metric" class="col-span-3 min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2 text-[11px] text-white">
+                                {% for mk, ml in stars_metric_choices %}
+                                <option value="{{ mk }}" {% if m.metric == mk %}selected{% endif %}>{{ ml }}</option>
+                                {% endfor %}
+                            </select>
+                            <div>
+                                <label class="block text-[9.5px] text-slate-400">Meta</label>
+                                <input type="number" name="target" value="{{ m.target }}" min="1" max="5000" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-xs text-white">
+                            </div>
+                            <div>
+                                <label class="block text-[9.5px] text-slate-400">Premio ⭐</label>
+                                <input type="number" name="reward_stars" value="{{ m.reward_stars }}" min="1" max="10000" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-xs text-amber-300 font-bold">
+                            </div>
+                            <div class="flex items-end">
+                                <button type="submit" class="w-full min-h-[32px] rounded-lg bg-sky-400 text-slate-950 font-bold text-[11px]">Guardar</button>
+                            </div>
+                        </div>
+                    </form>
+                    <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="stars_toggle_mission">
+                            <input type="hidden" name="mission_id" value="{{ m.id }}">
+                            <button type="submit" class="w-full min-h-[30px] rounded-lg bg-slate-900 border border-white/15 text-[10.5px] font-semibold text-slate-200">
+                                {% if m.active %}⏸️ Pausar{% else %}▶️ Activar{% endif %}
+                            </button>
+                        </form>
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                              onsubmit="return confirm('¿Eliminar la misión «{{ m.title|escapejs }}»?')">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="stars_delete_mission">
+                            <input type="hidden" name="mission_id" value="{{ m.id }}">
+                            <button type="submit" class="w-full min-h-[30px] rounded-lg bg-rose-950/60 border border-rose-500/35 text-[10.5px] font-semibold text-rose-200">
+                                🗑️ Eliminar
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                {% endfor %}
+
+                <!-- Crear nueva misión -->
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                      class="p-3 rounded-xl bg-sky-950/30 border border-sky-400/35 flex flex-col gap-2 text-xs">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="stars_upsert_mission">
+                    <input type="hidden" name="active" value="1">
+                    <p class="font-bold text-sky-200">+ Crear Nueva Misión</p>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <input type="text" name="title" required maxlength="60" placeholder="Nombre de la misión" class="col-span-2 min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
+                        <select name="period" class="min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-1.5 text-[11px] text-white">
+                            <option value="daily">Diaria</option>
+                            <option value="weekly">Semanal</option>
+                        </select>
+                    </div>
+                    <input type="text" name="description" maxlength="160" placeholder="Descripción para la Idol" class="w-full min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
+                    <select name="metric" class="w-full min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-[11px] text-white">
+                        {% for mk, ml in stars_metric_choices %}
+                        <option value="{{ mk }}">{{ ml }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <input type="number" name="target" value="1" min="1" max="5000" placeholder="Meta" class="min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
+                        <input type="number" name="reward_stars" value="30" min="1" max="10000" placeholder="Premio ⭐" class="min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-amber-300 font-bold">
+                    </div>
+                    <button type="submit" class="w-full min-h-[36px] rounded-xl bg-sky-400 text-slate-950 font-extrabold text-xs">
+                        + Añadir Misión
+                    </button>
+                </form>
+
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                      onsubmit="return confirm('¿Restaurar las 6 misiones predeterminadas?')">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="stars_reset_defaults">
+                    <input type="hidden" name="section" value="missions">
+                    <button type="submit" class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 text-[11px] text-slate-300">
+                        ↺ Restaurar misiones predeterminadas
+                    </button>
+                </form>
+            </div>
+        </details>
+
+        <!-- BLOQUE 4: EDITOR DE TIENDA (AUTOMÁTICAS + STAFF) Y RANGOS -->
+        <details class="rounded-2xl bg-[#0b1930] border border-white/15 overflow-hidden">
+            <summary class="px-4 py-3 text-xs font-extrabold text-emerald-200 cursor-pointer select-none flex items-center justify-between">
+                <span>🛍️ Editor de Recompensas ({{ stars_cfg.shop_items|length }}) &amp; Rangos</span>
+                <span class="text-slate-400">▾</span>
+            </summary>
+            <div class="px-4 pb-4 border-t border-white/10 pt-3 flex flex-col gap-3">
+                {% for it in stars_cfg.shop_items %}
+                <div class="p-3 rounded-xl bg-slate-950/85 border {% if it.active %}border-white/15{% else %}border-rose-500/30 opacity-70{% endif %} flex flex-col gap-2">
+                    <div class="flex items-center justify-between text-[10.5px]">
+                        <span class="font-bold {% if it.kind == 'auto' %}text-emerald-300{% else %}text-fuchsia-300{% endif %}">
+                            {% if it.kind == 'auto' %}⚡ Automático ({{ it.action }}){% else %}🛡️ Premio Staff{% endif %}
+                        </span>
+                        <span class="font-mono text-amber-300 font-bold">{{ it.cost }} ⭐</span>
+                    </div>
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas" class="flex flex-col gap-1.5 text-xs">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="stars_upsert_shop_item">
+                        <input type="hidden" name="item_id" value="{{ it.id }}">
+                        <input type="hidden" name="kind" value="{{ it.kind }}">
+                        <input type="hidden" name="active" value="{% if it.active %}1{% else %}0{% endif %}">
+                        <div class="grid grid-cols-5 gap-1.5">
+                            <input type="text" name="icon" value="{{ it.icon }}" maxlength="8" class="min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-1.5 text-center text-white">
+                            <input type="text" name="title" value="{{ it.title }}" required maxlength="64" class="col-span-4 min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2 text-white font-bold">
+                        </div>
+                        <input type="text" name="description" value="{{ it.description }}" maxlength="200" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-[11px] text-slate-200">
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <div>
+                                <label class="block text-[9.5px] text-slate-400">Precio ⭐</label>
+                                <input type="number" name="cost" value="{{ it.cost }}" min="1" max="500000" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-amber-300 font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[9.5px] text-slate-400">
+                                    {% if it.action == 'feature_idol' %}Horas{% elif it.action == 'casino_chips' %}Fichas{% elif it.action == 'extra_idol_change' %}Cambios{% else %}Valor{% endif %}
+                                </label>
+                                <input type="number" name="param_value" value="{{ it.param_value }}" min="1" max="1000000" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-white">
+                            </div>
+                            <div>
+                                <label class="block text-[9.5px] text-slate-400">Lím/día (0=∞)</label>
+                                <input type="number" name="daily_limit" value="{{ it.daily_limit }}" min="0" max="20" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-white">
+                            </div>
+                        </div>
+                        {% if it.kind == 'staff' %}
+                        <label class="flex items-center gap-1.5 text-[10.5px] text-slate-300">
+                            <input type="checkbox" name="requires_note" value="1" {% if it.requires_note %}checked{% endif %} class="accent-fuchsia-400">
+                            Pedir nota/enlace al canjear
+                        </label>
+                        <input type="text" name="note_placeholder" value="{{ it.note_placeholder }}" maxlength="120" placeholder="Texto guía del campo nota..."
+                               class="w-full min-h-[30px] rounded-lg bg-slate-900 border border-white/15 px-2 text-[10.5px] text-slate-300">
+                        {% endif %}
+                        <button type="submit" class="w-full min-h-[32px] rounded-lg bg-emerald-400 text-slate-950 font-bold text-[11px]">Guardar Recompensa</button>
+                    </form>
+                    <div class="grid {% if it.kind == 'staff' %}grid-cols-2{% else %}grid-cols-1{% endif %} gap-1.5 pt-1 border-t border-white/10">
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="stars_toggle_shop_item">
+                            <input type="hidden" name="item_id" value="{{ it.id }}">
+                            <button type="submit" class="w-full min-h-[30px] rounded-lg bg-slate-900 border border-white/15 text-[10.5px] font-semibold text-slate-200">
+                                {% if it.active %}⏸️ Pausar{% else %}▶️ Activar{% endif %}
+                            </button>
+                        </form>
+                        {% if it.kind == 'staff' %}
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                              onsubmit="return confirm('¿Eliminar «{{ it.title|escapejs }}»?')">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="stars_delete_shop_item">
+                            <input type="hidden" name="item_id" value="{{ it.id }}">
+                            <button type="submit" class="w-full min-h-[30px] rounded-lg bg-rose-950/60 border border-rose-500/35 text-[10.5px] font-semibold text-rose-200">
+                                🗑️ Eliminar
+                            </button>
+                        </form>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+
+                <!-- Nuevo Premio del Staff -->
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                      class="p-3 rounded-xl bg-fuchsia-950/25 border border-fuchsia-400/35 flex flex-col gap-2 text-xs">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="stars_upsert_shop_item">
+                    <input type="hidden" name="kind" value="staff">
+                    <input type="hidden" name="active" value="1">
+                    <p class="font-bold text-fuchsia-200">+ Crear Nuevo Premio Especial del Staff</p>
+                    <div class="grid grid-cols-5 gap-1.5">
+                        <input type="text" name="icon" value="🎁" maxlength="8" class="min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-1.5 text-center text-white">
+                        <input type="text" name="title" required maxlength="64" placeholder="Ej. Mención especial fijada" class="col-span-4 min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
+                    </div>
+                    <input type="text" name="description" maxlength="200" placeholder="Describe qué incluye este premio..." class="w-full min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <input type="number" name="cost" value="200" min="1" max="500000" placeholder="Precio ⭐" class="min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-amber-300 font-bold">
+                        <input type="number" name="daily_limit" value="0" min="0" max="20" placeholder="Lím/día (0=sin límite)" class="min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
+                    </div>
+                    <label class="flex items-center gap-1.5 text-[11px] text-slate-300">
+                        <input type="checkbox" name="requires_note" value="1" checked class="accent-fuchsia-400">
+                        Pedir detalle/enlace a la Idol al canjear
+                    </label>
+                    <input type="text" name="note_placeholder" maxlength="120" placeholder="Ej. Escribe el texto o pega el enlace..." class="w-full min-h-[32px] rounded-lg bg-slate-950 border border-white/15 px-2 text-slate-200">
+                    <button type="submit" class="w-full min-h-[36px] rounded-xl bg-fuchsia-400 text-slate-950 font-extrabold text-xs">
+                        + Añadir Premio Staff
+                    </button>
+                </form>
+
+                <!-- Editor de los 5 Rangos Mensuales -->
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                      class="p-3 rounded-xl bg-slate-950/80 border border-amber-400/30 flex flex-col gap-2 text-xs">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="stars_save_ranks">
+                    <p class="font-bold text-amber-200">🏅 Editar los 5 Rangos Mensuales</p>
+                    {% for rk in stars_cfg.ranks %}
+                    <div class="grid grid-cols-6 gap-1.5">
+                        <input type="text" name="rank_icon_{{ forloop.counter }}" value="{{ rk.icon }}" maxlength="8" class="min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-1 text-center text-white">
+                        <input type="text" name="rank_name_{{ forloop.counter }}" value="{{ rk.name }}" maxlength="36" class="col-span-3 min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-white">
+                        <input type="number" name="rank_min_{{ forloop.counter }}" value="{{ rk.min_stars }}" min="0" max="1000000" class="col-span-2 min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-amber-300 font-mono">
+                    </div>
+                    {% endfor %}
+                    <button type="submit" class="w-full min-h-[36px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs">
+                        💾 Guardar Rangos
+                    </button>
+                </form>
+
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
+                      onsubmit="return confirm('¿Restaurar tienda y rangos predeterminados?')">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="stars_reset_defaults">
+                    <input type="hidden" name="section" value="shop">
+                    <button type="submit" class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 text-[11px] text-slate-300">
+                        ↺ Restaurar tienda predeterminada
+                    </button>
+                </form>
+            </div>
+        </details>
+
+    </section>
+
 </div>
 
 <script>
 function switchStaffTab(tab) {
-    ['actividad', 'tickets', 'moderacion', 'herramientas'].forEach(t => {
+    ['actividad', 'estrellas', 'tickets', 'moderacion', 'herramientas'].forEach(t => {
         const panel = document.getElementById('stab-' + t);
         const btn = document.getElementById('stab-btn-' + t);
         if (!panel || !btn) return;
