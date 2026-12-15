@@ -2966,9 +2966,8 @@ def _process_telegram_update(data):
             target_group_id = getattr(settings, 'TELEGRAM_GROUP_ID', None) or (chat_id if is_group else None)
             card_msg = (
                 f"💌 <b>CONFESIÓN ANÓNIMA #{item['id']} — CELESTIA</b>\n"
-                f"━━━━━━━━━━━━━━━━━━━━\n"
-                f"<i>«{py_html.escape(item['text'])}»</i>\n"
-                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"────────────\n\n"
+                f"<blockquote><i>«{py_html.escape(item['text'])}»</i></blockquote>\n\n"
                 f"🕵️ <b>Firma:</b> <i>Secreto Anónimo</i>"
             )
             if target_group_id:
@@ -3132,11 +3131,10 @@ def _process_telegram_update(data):
             send_telegram_msg(
                 chat_id=target_uid,
                 text=(
-                    f"🔥 <b>¡Nueva Pregunta Anónima en tu Buzón Ask (#{q_item['id']})!</b> ✨\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"❓ <i>«{py_html.escape(q_item['question'])}»</i>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"Puedes responderla desde la pestaña <b>🔥 Ask</b> del Portal o escribiendo aquí mismo:\n"
+                    f"🔥 <b>Nueva Pregunta Anónima</b> <i>(#{q_item['id']})</i> ✨\n"
+                    f"────────────\n\n"
+                    f"<blockquote>❓ <i>«{py_html.escape(q_item['question'])}»</i></blockquote>\n\n"
+                    f"💬 Responde desde el Portal o escribe aquí:\n"
                     f"<code>/responder {q_item['id']} Tu respuesta aquí</code>"
                 ),
                 button_text="🔥 Responder en mi Buzón Ask",
@@ -3149,12 +3147,11 @@ def _process_telegram_update(data):
                 send_telegram_msg(
                     chat_id=target_group_id,
                     text=(
-                        f"🔥 <b>NUEVA PREGUNTA ANÓNIMA (#{q_item['id']}) — ASK CELESTIA</b>\n"
-                        f"━━━━━━━━━━━━━━━━━━━━\n"
-                        f"🎯 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n"
-                        f"🎭 <b>Pregunta:</b> <i>«{py_html.escape(q_item['question'])}»</i>\n"
-                        f"━━━━━━━━━━━━━━━━━━━━\n"
-                        f"💬 <i>Responde con <code>/responder {q_item['id']} tu respuesta</code> o desde tu Buzón Ask en el Portal.</i>"
+                        f"🔥 <b>ASK CELESTIA · NUEVA PREGUNTA</b> <i>(#{q_item['id']})</i>\n"
+                        f"────────────\n\n"
+                        f"🎯 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n\n"
+                        f"<blockquote>🎭 <i>«{py_html.escape(q_item['question'])}»</i></blockquote>\n\n"
+                        f"💬 <i>Responde con <code>/responder {q_item['id']} tu respuesta</code> o desde el Portal.</i>"
                     ),
                     button_text="🔥 Abrir Buzón Ask",
                     button_url=_bot_url("ask"),
@@ -3185,15 +3182,14 @@ def _process_telegram_update(data):
 
             from_who = "🎭 Pregunta Anónima" if answered_item.get('is_anonymous', True) else f"👤 Pregunta de {py_html.escape(answered_item.get('asker_label', 'Miembro'))}"
             qa_card = (
-                f"🔥 <b>ASK CELESTIA — PREGUNTA RESPONDIDA (#{answered_item['id']})</b> ✨\n"
-                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"🔥 <b>ASK CELESTIA · RESPONDIDA</b> <i>(#{answered_item['id']})</i> ✨\n"
+                f"────────────\n\n"
                 f"🎀 <b>Responde:</b> <b>{py_html.escape(answered_item['target_label'])}</b>\n"
                 f"{from_who}:\n"
-                f"<i>«{py_html.escape(answered_item['question'])}»</i>\n\n"
-                f"💬 <b>Respuesta:</b>\n"
-                f"<b>«{py_html.escape(answered_item['answer'])}»</b>\n"
-                f"━━━━━━━━━━━━━━━━━━━━\n"
-                f"💡 <i>Envía preguntas anónimas con <code>/preguntar @usuario</code> o desde el Portal.</i>"
+                f"<blockquote><i>«{py_html.escape(answered_item['question'])}»</i></blockquote>\n\n"
+                f"💬 <b>Respuesta</b>\n"
+                f"<blockquote><b>«{py_html.escape(answered_item['answer'])}»</b></blockquote>\n\n"
+                f"💡 <i>Pregunta en anónimo con <code>/preguntar @usuario</code> o desde el Portal.</i>"
             )
             target_group_id = getattr(settings, 'TELEGRAM_GROUP_ID', None) or (chat_id if is_group else None)
             if target_group_id:
@@ -3316,10 +3312,9 @@ def _process_telegram_update(data):
             rp_res = store.execute_rp_interaction(act_key, actor_disp, target_disp)
             caption_html = (
                 f"{rp_res['title']}\n"
-                f"━━━━━━━━━━━━━━━━━━━━\n"
-                f"{rp_res['narrative_html']}\n"
-                f"━━━━━━━━━━━━━━━━━━━━\n"
-                f"📊 <i>Contador entre ustedes: <b>{rp_res['action_count']} {rp_res['action_noun']}</b> ({rp_res['total_count']} interacciones en total)</i>"
+                f"────────────\n\n"
+                f"<blockquote>{rp_res['narrative_html']}</blockquote>\n\n"
+                f"📊 <i>Contador: <b>{rp_res['action_count']} {rp_res['action_noun']}</b> ({rp_res['total_count']} en total)</i>"
             )
             send_telegram_animation(
                 chat_id=chat_id,
@@ -3344,9 +3339,9 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 text=(
                     f"🎲 <b>RETO DE ROL — CELESTIA</b>\n"
-                    f"👤 Para: <b>{py_html.escape(target_label)}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"🔥 {py_html.escape(prompt_txt)}"
+                    f"────────────\n\n"
+                    f"👤 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n\n"
+                    f"<blockquote>🔥 {py_html.escape(prompt_txt)}</blockquote>"
                 ),
                 message_thread_id=message_thread_id,
             )
@@ -3366,9 +3361,9 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 text=(
                     f"🔮 <b>VERDAD DE ROL — CELESTIA</b>\n"
-                    f"👤 Para: <b>{py_html.escape(target_label)}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"💬 {py_html.escape(prompt_txt)}"
+                    f"────────────\n\n"
+                    f"👤 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n\n"
+                    f"<blockquote>💬 {py_html.escape(prompt_txt)}</blockquote>"
                 ),
                 message_thread_id=message_thread_id,
             )
@@ -3519,14 +3514,13 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 text=(
                     f"🥂 <b>MATCH SORPRESA — CELESTIA</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"────────────\n\n"
                     f"✨ <b>{py_html.escape(res_m['name_a'])}</b>\n"
-                    f"        💘  ×  💘\n"
-                    f"✨ <b>{py_html.escape(res_m['name_b'])}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"🔥 <b>Química del encuentro:</b> <b>{res_m['pct']}%</b>\n\n"
-                    f"🎬 <b>Cita asignada:</b>\n"
-                    f"<i>«{py_html.escape(res_m['scenario'])}»</i>"
+                    f"      💘  ×  💘\n"
+                    f"✨ <b>{py_html.escape(res_m['name_b'])}</b>\n\n"
+                    f"🔥 <b>Química:</b> <b>{res_m['pct']}%</b>\n\n"
+                    f"🎬 <b>Cita asignada</b>\n"
+                    f"<blockquote><i>«{py_html.escape(res_m['scenario'])}»</i></blockquote>"
                 ),
                 message_thread_id=message_thread_id,
             )
@@ -3537,14 +3531,13 @@ def _process_telegram_update(data):
             send_telegram_msg(
                 chat_id=chat_id,
                 text=(
-                    f"💋 <b>BESO · BODA · BLOQUEO — CELESTIA</b>\n"
-                    f"👤 Turno de: <b>{py_html.escape(handle_real)}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"1️⃣ <b>{py_html.escape(trio[0])}</b>\n"
+                    f"💋 <b>BESO · BODA · BLOQUEO</b>\n"
+                    f"────────────\n\n"
+                    f"👤 <b>Turno de:</b> <b>{py_html.escape(handle_real)}</b>\n\n"
+                    f"<blockquote>1️⃣ <b>{py_html.escape(trio[0])}</b>\n"
                     f"2️⃣ <b>{py_html.escape(trio[1])}</b>\n"
-                    f"3️⃣ <b>{py_html.escape(trio[2])}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"🔥 <i>Responde en el chat a quién le das 💋 <b>Beso</b>, con quién aceptas 💍 <b>Boda</b> y a quién le das 🚫 <b>Bloqueo</b>.</i>"
+                    f"3️⃣ <b>{py_html.escape(trio[2])}</b></blockquote>\n\n"
+                    f"🔥 <i>Responde en el chat a quién le das 💋 <b>Beso</b>, 💍 <b>Boda</b> y 🚫 <b>Bloqueo</b>.</i>"
                 ),
                 message_thread_id=message_thread_id,
             )
@@ -3556,12 +3549,11 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 text=(
                     f"🍾 <b>LA BOTELLA DE CELESTIA</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"🔄 <b>{py_html.escape(res_b['from'])}</b> giró la botella en el centro de la sala...\n\n"
-                    f"👉 Apunta directo hacia: <b>{py_html.escape(res_b['target'])}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"🔥 <b>Penitencia / Acción:</b>\n"
-                    f"<i>Debes {py_html.escape(res_b['action'])}</i>"
+                    f"────────────\n\n"
+                    f"🔄 <b>{py_html.escape(res_b['from'])}</b> giró la botella...\n"
+                    f"👉 Apunta hacia: <b>{py_html.escape(res_b['target'])}</b>\n\n"
+                    f"🔥 <b>Penitencia</b>\n"
+                    f"<blockquote><i>Debes {py_html.escape(res_b['action'])}</i></blockquote>"
                 ),
                 message_thread_id=message_thread_id,
             )
@@ -3587,12 +3579,12 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 text=(
                     f"💍 <b>ACTA DE BODA OFICIAL — CELESTIA</b> ✨\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"👰🤵 <b>Recién casados:</b>\n"
-                    f"  ❤️ <b>{py_html.escape(res_w['name_a'])}</b>\n"
-                    f"  ❤️ <b>{py_html.escape(res_w['name_b'])}</b>\n\n"
-                    f"🥂 <b>Padrino / Testigo de honor:</b> {py_html.escape(res_w['witness'])}\n"
-                    f"✈️ <b>Luna de miel en:</b> {py_html.escape(res_w['honeymoon'])}\n"
+                    f"────────────\n\n"
+                    f"👰🤵 <b>Recién casados</b>\n"
+                    f"<blockquote>❤️ <b>{py_html.escape(res_w['name_a'])}</b>\n"
+                    f"❤️ <b>{py_html.escape(res_w['name_b'])}</b></blockquote>\n\n"
+                    f"🥂 <b>Testigo:</b> {py_html.escape(res_w['witness'])}\n"
+                    f"✈️ <b>Luna de miel:</b> {py_html.escape(res_w['honeymoon'])}\n"
                     f"🔮 <b>Pronóstico:</b> <i>{py_html.escape(res_w['forecast'])}</i>"
                 ),
                 message_thread_id=message_thread_id,
@@ -3619,11 +3611,10 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 text=(
                     f"⚔️ <b>{py_html.escape(res_d['title'].upper())}</b>\n"
-                    f"<i>({py_html.escape(res_d['desc'])})</i>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"🔥 <b>{py_html.escape(res_d['name_a'])}</b> — <b>{res_d['score_a']} pts</b>\n"
-                    f"⚡ <b>{py_html.escape(res_d['name_b'])}</b> — <b>{res_d['score_b']} pts</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"<i>{py_html.escape(res_d['desc'])}</i>\n"
+                    f"────────────\n\n"
+                    f"<blockquote>🔥 <b>{py_html.escape(res_d['name_a'])}</b> — <b>{res_d['score_a']} pts</b>\n"
+                    f"⚡ <b>{py_html.escape(res_d['name_b'])}</b> — <b>{res_d['score_b']} pts</b></blockquote>\n\n"
                     f"👑 <b>Victoria para:</b> <b>{py_html.escape(res_d['winner'])}</b>"
                 ),
                 message_thread_id=message_thread_id,
@@ -3638,11 +3629,11 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 text=(
                     f"🔮 <b>ORÁCULO DE CELESTIA</b>\n"
-                    f"👤 Consulta de: <b>{py_html.escape(handle_real)}</b>\n"
-                    f"❓ <i>«{py_html.escape(res_o['question'])}»</i>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"✨ <b>Respuesta:</b> <b>{py_html.escape(res_o['verdict'])}</b> <i>({res_o['probability']}% prob.)</i>\n"
-                    f"💬 {py_html.escape(res_o['detail'])}"
+                    f"────────────\n\n"
+                    f"👤 <b>Consulta de:</b> <b>{py_html.escape(handle_real)}</b>\n"
+                    f"<blockquote>❓ <i>«{py_html.escape(res_o['question'])}»</i></blockquote>\n\n"
+                    f"✨ <b>Respuesta:</b> <b>{py_html.escape(res_o['verdict'])}</b> <i>({res_o['probability']}%)</i>\n"
+                    f"💬 <i>{py_html.escape(res_o['detail'])}</i>"
                 ),
                 message_thread_id=message_thread_id,
             )
@@ -3680,11 +3671,11 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 text=(
                     f"💘 <b>RADAR DE SHIPPEO — CELESTIA</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"────────────\n\n"
                     f"✨ <b>{py_html.escape(ship_res['name_a'])}</b>  ×  <b>{py_html.escape(ship_res['name_b'])}</b>\n\n"
                     f"📊 <b>Compatibilidad:</b> <b>{ship_res['pct']}%</b>\n"
                     f"{ship_res['bar']}\n\n"
-                    f"<i>{py_html.escape(ship_res['verdict'])}</i>"
+                    f"<blockquote><i>{py_html.escape(ship_res['verdict'])}</i></blockquote>"
                 ),
                 message_thread_id=message_thread_id,
             )

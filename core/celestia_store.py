@@ -1607,17 +1607,18 @@ def build_interview_staff_alert_payload(iv, already_member=False, is_resubmissio
 
     staff_msg = (
         f"{iv_header}\n"
+        f"────────────\n\n"
         f"🚦 <b>Semáforo:</b> <b>{signals['badge']}</b>\n"
-        f"{sig_lines}\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"{sig_lines}\n\n"
         f"👤 <b>Usuario:</b> {py_html.escape(full_name)} ({py_html.escape(tg_username)})\n"
         f"🆔 <b>ID:</b> <code>{uid}</code> · 🎂 <b>Edad:</b> {py_html.escape(str(age))}\n"
         f"{locale_line}"
-        f"{role_line}\n"
+        f"{role_line}\n\n"
         f"🎭 <b>Experiencia:</b> {py_html.escape(experience)}\n"
-        f"📍 <b>Dónde nos encontró:</b> {py_html.escape(source_where)}"
+        f"📍 <b>Origen:</b> {py_html.escape(source_where)}"
         f"{proof_line}\n\n"
-        f"💬 <b>Presentación:</b>\n<i>{py_html.escape(presentation)}</i>"
+        f"💬 <b>Presentación</b>\n"
+        f"<blockquote><i>{py_html.escape(presentation)}</i></blockquote>"
     )
     kb = [
         [
@@ -3447,16 +3448,15 @@ def format_daily_couple_message(couple, is_auto=False):
     header = "💘 <b>¡PAREJA OFICIAL DEL DÍA EN CELESTIA!</b> ✨" if is_auto else "💘 <b>PAREJA DEL DÍA — CELESTIA</b> ✨"
     return (
         f"{header}\n"
-        f"📅 <i>Fecha: {_html.escape(couple.get('date_pretty', couple.get('date', '')))}</i>\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"📅 <i>{_html.escape(couple.get('date_pretty', couple.get('date', '')))}</i>\n"
+        f"────────────\n\n"
         f"🌟 <b>{name_a}</b>\n"
-        f"        💞  ×  💞\n"
-        f"🌟 <b>{name_b}</b>\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"      💞  ×  💞\n"
+        f"🌟 <b>{name_b}</b>\n\n"
         f"🔥 <b>Química del día:</b> <b>{couple.get('pct', 90)}%</b>\n"
         f"{couple.get('bar', '💘💘💘💘💘💘💘💘💘🖤')}\n\n"
-        f"🎬 <b>Escenario de Rol:</b>\n"
-        f"<i>«{_html.escape(couple.get('scenario', ''))}»</i>\n\n"
+        f"🎬 <b>Escenario de Rol</b>\n"
+        f"<blockquote><i>«{_html.escape(couple.get('scenario', ''))}»</i></blockquote>\n\n"
         f"🎯 <b>{_html.escape(couple.get('mission', ''))}</b>"
     )
 
@@ -3817,12 +3817,11 @@ def generate_dispatch_exclusive(name_a=None, name_b=None, custom_text='', save_h
 def format_dispatch_message(item):
     import html as _html
     return (
-        f"📰 <b>[DISPATCH CELESTIA · EXCLUSIVA #{item.get('issue', 101)}]</b> 🚨\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"📰 <b>DISPATCH CELESTIA · EXCLUSIVA #{item.get('issue', 101)}</b> 🚨\n"
+        f"────────────\n\n"
         f"{item.get('headline_html', '')}\n\n"
-        f"🎙️ <b>Respuesta de las Agencias:</b>\n"
-        f"<i>«{_html.escape(item.get('agency_statement', ''))}»</i>\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🎙️ <b>Respuesta de las Agencias</b>\n"
+        f"<blockquote><i>«{_html.escape(item.get('agency_statement', ''))}»</i></blockquote>\n\n"
         f"🔥 <b>Nivel de Escándalo:</b> <b>{item.get('scandal_pct', 92)}%</b> · <i>#DispatchCelestia</i>"
     )
 
@@ -5357,15 +5356,14 @@ def render_rp_card_payload(session, idol_stats_override=None):
     idol_handle = py_html.escape(session.get('idol_handle') or '')
     client_handle = py_html.escape(session.get('client_handle') or '')
     note_raw = (session.get('note') or '').strip()
-    note_block = f"\n📝 <i>«{py_html.escape(note_raw)}»</i>" if note_raw else ""
+    note_block = f"\n\n<blockquote>📝 <i>«{py_html.escape(note_raw)}»</i></blockquote>" if note_raw else ""
 
     if st == 'seeking':
         txt = (
-            f"🔍 <b>CLIENTE BUSCA ROL (#{sid})</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"🔍 <b>CLIENTE BUSCA ROL</b> <i>(#{sid})</i>\n"
+            f"────────────\n\n"
             f"🥂 <b>Cliente:</b> <b>{client_handle}</b>"
-            f"{note_block}\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"{note_block}\n\n"
             f"🎀 <i>¿Eres Idol y te interesa esta trama? Toca <b>Me interesa</b> para aceptar la cita.</i>"
         )
         kb = [
@@ -5399,25 +5397,28 @@ def render_rp_card_payload(session, idol_stats_override=None):
         else:
             header_line = f"{st_meta['header']} <b>(#{sid})</b>"
 
-        extra_lines = []
+        meta_extra = []
         if custom_genres:
-            extra_lines.append(f"🎭 <b>Temáticas:</b> {py_html.escape(custom_genres)}")
+            meta_extra.append(f"🎭 <b>Temáticas:</b> {py_html.escape(custom_genres)}")
         if custom_sched:
-            extra_lines.append(f"⏰ <b>Horario:</b> {py_html.escape(custom_sched)}")
-        if custom_phrase:
-            extra_lines.append(f"💬 <i>«{py_html.escape(custom_phrase)}»</i>")
-        if note_raw and note_raw.lower() != custom_phrase.lower():
-            extra_lines.append(f"📝 <b>Nota de hoy:</b> <i>«{py_html.escape(note_raw)}»</i>")
+            meta_extra.append(f"⏰ <b>Horario:</b> {py_html.escape(custom_sched)}")
 
-        extra_block = ("\n" + "\n".join(extra_lines)) if extra_lines else ""
+        quote_lines = []
+        if custom_phrase:
+            quote_lines.append(f"💬 <i>«{py_html.escape(custom_phrase)}»</i>")
+        if note_raw and note_raw.lower() != custom_phrase.lower():
+            quote_lines.append(f"📝 <b>Nota de hoy:</b> <i>«{py_html.escape(note_raw)}»</i>")
+
+        meta_block = ("\n\n" + "\n".join(meta_extra)) if meta_extra else ""
+        quote_block = ("\n\n<blockquote>" + "\n".join(quote_lines) + "</blockquote>") if quote_lines else ""
         sep_line = st_meta['sep']
         txt = (
             f"{header_line}\n"
-            f"{sep_line}\n"
+            f"{sep_line}\n\n"
             f"{st_meta['icon']} <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"📊 {rating_line}"
-            f"{extra_block}\n"
-            f"{sep_line}\n"
+            f"{meta_block}"
+            f"{quote_block}\n\n"
             f"{st_meta['cta']}"
         )
         kb = [
@@ -5428,12 +5429,11 @@ def render_rp_card_payload(session, idol_stats_override=None):
 
     if st == 'requested':
         txt = (
-            f"📩 <b>SOLICITUD DE ROL PENDIENTE (#{sid})</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"📩 <b>SOLICITUD DE ROL PENDIENTE</b> <i>(#{sid})</i>\n"
+            f"────────────\n\n"
             f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"🥂 <b>Solicita:</b> <b>{client_handle}</b>"
-            f"{note_block}\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"{note_block}\n\n"
             f"⏳ <i>Esperando que <b>{idol_name}</b> acepte o rechace la cita...</i>"
         )
         kb = [
@@ -5446,15 +5446,14 @@ def render_rp_card_payload(session, idol_stats_override=None):
         return txt, kb
 
     if st == 'accepted':
-        origin_tag = " (vía /buscorol)" if session.get('origin') == 'seek' else ""
+        origin_tag = " · vía /buscorol" if session.get('origin') == 'seek' else ""
         txt = (
-            f"✅ <b>ROL CONFIRMADO — LISTO PARA INICIAR (#{sid})</b>{origin_tag}\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"✅ <b>ROL CONFIRMADO</b> <i>(#{sid}{origin_tag})</i>\n"
+            f"────────────\n\n"
             f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"🥂 <b>Cliente:</b> <b>{client_handle}</b>"
-            f"{note_block}\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"▶️ <i>El reloj aún NO ha iniciado. Cuando ambos estén listos, cualquiera de los dos puede tocar <b>Iniciar Rol</b>.</i>"
+            f"{note_block}\n\n"
+            f"▶️ <i>El reloj aún no ha iniciado. Cuando ambos estén listos, cualquiera puede tocar <b>Iniciar Rol</b>.</i>"
         )
         kb = [[{'text': '▶️ Iniciar Rol', 'callback_data': f'rp_start:{sid}'}]]
         alt_choices = session.get('idol_alt_choices') or []
@@ -5479,14 +5478,13 @@ def render_rp_card_payload(session, idol_stats_override=None):
             except Exception:
                 started_lbl = ''
         txt = (
-            f"🔴 <b>EN ROL ACTIVO (#{sid})</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"🔴 <b>EN ROL ACTIVO</b> <i>(#{sid})</i>\n"
+            f"────────────\n\n"
             f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
-            f"⏱️ <b>Iniciado:</b> {started_lbl or 'Ahora'} (contando tiempo...)"
-            f"{note_block}\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"⏹️ <i>Cuando terminen, cualquiera de los dos toca <b>Finalizar Rol</b> (o escribe <code>/finrol</code>).</i>"
+            f"⏱️ <b>Iniciado:</b> {started_lbl or 'Ahora'} <i>(contando tiempo...)</i>"
+            f"{note_block}\n\n"
+            f"⏹️ <i>Al terminar, cualquiera de los dos toca <b>Finalizar Rol</b> (o escribe <code>/finrol</code>).</i>"
         )
         kb = [[{'text': '⏹️ Finalizar Rol', 'callback_data': f'rp_end:{sid}'}]]
         return txt, kb
@@ -5504,13 +5502,12 @@ def render_rp_card_payload(session, idol_stats_override=None):
 
         if session.get('can_rate', False):
             txt = (
-                f"🏁 <b>ROL FINALIZADO (#{sid})</b>\n"
-                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"🏁 <b>ROL FINALIZADO</b> <i>(#{sid})</i>\n"
+                f"────────────\n\n"
                 f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
                 f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
-                f"⏱️ <b>Duración:</b> <b>{dur_str}</b>{reason_line}\n"
-                f"━━━━━━━━━━━━━━━━━━━━\n"
-                f"⭐ <b>{client_handle}</b>, califica tu rol del <b>1 al 10</b> (público):"
+                f"⏱️ <b>Duración:</b> <b>{dur_str}</b>{reason_line}\n\n"
+                f"⭐ <b>{client_handle}</b>, califica tu rol del <b>1 al 10</b>:"
             )
             kb = [
                 [{'text': str(n), 'callback_data': f'rp_rate:{sid}:{n}'} for n in range(1, 6)],
@@ -5518,12 +5515,12 @@ def render_rp_card_payload(session, idol_stats_override=None):
             ]
             return txt, kb
         txt = (
-            f"🏁 <b>ROL FINALIZADO (#{sid})</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"🏁 <b>ROL FINALIZADO</b> <i>(#{sid})</i>\n"
+            f"────────────\n\n"
             f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
-            f"⏱️ <b>Duración:</b> <b>{dur_str}</b>{reason_line}\n"
-            f"<i>(Se requieren al menos {min_m} min para habilitar calificación 1-10)</i>"
+            f"⏱️ <b>Duración:</b> <b>{dur_str}</b>{reason_line}\n\n"
+            f"<i>Se requieren al menos {min_m} min para habilitar calificación 1–10.</i>"
         )
         return txt, []
 
@@ -5536,15 +5533,16 @@ def render_rp_card_payload(session, idol_stats_override=None):
         avg_str = ist.get('avg_rating_str', f'{score}/10') if ist else f'{score}/10'
         tot_r = ist.get('ratings_count', 1) if ist else 1
         review_raw = (session.get('review_text') or '').strip()
-        review_block = f"\n💬 <i>«{py_html.escape(review_raw)}»</i>" if review_raw else ""
+        review_block = f"\n\n<blockquote>💬 <i>«{py_html.escape(review_raw)}»</i></blockquote>" if review_raw else ""
         txt = (
-            f"🌟 <b>ROL CALIFICADO (#{sid})</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"🌟 <b>ROL CALIFICADO</b> <i>(#{sid})</i>\n"
+            f"────────────\n\n"
             f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
-            f"⏱️ <b>Duración:</b> <b>{dur_str}</b>\n"
-            f"⭐ <b>Calificación:</b> <b>{score}/10</b>{review_block}\n"
-            f"📊 <b>Promedio de {idol_name}:</b> <b>{avg_str}</b> ({tot_r} notas)"
+            f"⏱️ <b>Duración:</b> <b>{dur_str}</b>\n\n"
+            f"⭐ <b>Calificación:</b> <b>{score}/10</b>\n"
+            f"📊 <b>Promedio de {idol_name}:</b> <b>{avg_str}</b> <i>({tot_r} notas)</i>"
+            f"{review_block}"
         )
         kb = []
         if not review_raw:
@@ -7058,7 +7056,12 @@ def build_group_welcome_payload(
         meta_lines.append(f"👥 <b>Comunidad:</b> Miembro #{ctx['member_count']}")
 
     preview_banner = "🧪 <i>VISTA PREVIA — Así se verá en el grupo</i>\n\n" if is_preview else ""
-    text = f"{preview_banner}{header}\n\n{body}\n\n" + "\n".join(meta_lines)
+    text = (
+        f"{preview_banner}{header}\n"
+        f"────────────\n\n"
+        f"<blockquote>{body}</blockquote>\n\n"
+        + "\n".join(meta_lines)
+    )
 
     if ctx['is_idol']:
         text += "\n\n💡 <i>Tip rápido: usa <code>/disponible</code> cuando quieras rolear y <code>/tarjeta</code> para personalizar tu presentación.</i>"
@@ -7372,7 +7375,7 @@ RP_AD_STYLES = {
         'badge': '🟢',
         'header': '🟢 <b>IDOL DISPONIBLE PARA ROL</b>',
         'icon': '🎀',
-        'sep': '━━━━━━━━━━━━━━━━━━━━',
+        'sep': '────────────',
         'cta': '🥂 <i>¿Quieres rolear? Toca <b>Solicitar Rol</b> abajo y espera su confirmación.</i>',
     },
     'glam': {
@@ -7380,7 +7383,7 @@ RP_AD_STYLES = {
         'badge': '✨',
         'header': '✨ <b>✦ ESCENARIO ABIERTO PARA ROL ✦</b>',
         'icon': '🌟',
-        'sep': '✦ ━━━━━━━━━━━━━━━ ✦',
+        'sep': '✦ ──────── ✦',
         'cta': '🥂 <i>¿Listo para brillar en rol? Toca <b>Solicitar Rol</b> abajo.</i>',
     },
     'romantic': {
@@ -7388,7 +7391,7 @@ RP_AD_STYLES = {
         'badge': '🩷',
         'header': '🩷 <b>✧ CITA DISPONIBLE PARA ROL ✧</b>',
         'icon': '🌷',
-        'sep': '✧ ━━━━━━━━━━━━━━━ ✧',
+        'sep': '✧ ──────── ✧',
         'cta': '💌 <i>¿Te animas a una cita? Toca <b>Solicitar Rol</b> y espera confirmación.</i>',
     },
     'hot': {
@@ -7396,7 +7399,7 @@ RP_AD_STYLES = {
         'badge': '🔥',
         'header': '🔥 <b>✦ NOCHE DE ROL ACTIVA ✦</b>',
         'icon': '💋',
-        'sep': '🔥 ━━━━━━━━━━━━━━━ 🔥',
+        'sep': '🔥 ──────── 🔥',
         'cta': '🥂 <i>¿Te atreves? Pulsa <b>Solicitar Rol</b> abajo y espera su visto bueno.</i>',
     },
     'mystery': {
@@ -7404,7 +7407,7 @@ RP_AD_STYLES = {
         'badge': '🌙',
         'header': '🌙 <b>✧ DISPONIBLE PARA ROL ✧</b>',
         'icon': '🦋',
-        'sep': '☾ ━━━━━━━━━━━━━━━ ☽',
+        'sep': '☾ ──────── ☽',
         'cta': '🥂 <i>Toca <b>Solicitar Rol</b> abajo para proponer tu trama.</i>',
     },
 }
@@ -7617,15 +7620,14 @@ def build_rp_ad_menu_payload(tg_id, idols_list=None, selected_stage=''):
     txt = (
         f"✨ <b>Personalizar anuncio /disponible</b>\n"
         f"🎀 <b>Editando:</b> {target_lbl}\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"────────────\n\n"
         f"🎨 <b>Estilo:</b> {st_meta['label']}\n"
         f"🏷️ <b>Título:</b> {_html.escape(cfg['title']) if cfg['title'] else '<i>Estándar del estilo</i>'}\n"
         f"💬 <b>Frase fija:</b> {_html.escape(cfg['phrase']) if cfg['phrase'] else '<i>Sin frase fija</i>'}\n"
         f"🎭 <b>Temáticas:</b> {_html.escape(cfg['genres']) if cfg['genres'] else '<i>Sin definir</i>'}\n"
         f"⏰ <b>Horario:</b> {_html.escape(cfg['schedule']) if cfg['schedule'] else '<i>Sin definir</i>'}\n"
-        f"🖼️ <b>Banner:</b> {media_lbl}\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"<i>Toca cualquier botón para personalizarlo. Lo que guardes aquí saldrá automáticamente cada vez que uses <code>/disponible</code>.</i>"
+        f"🖼️ <b>Banner:</b> {media_lbl}\n\n"
+        f"💡 <i>Toca cualquier botón para editar. Todo se aplicará automáticamente al usar <code>/disponible</code>.</i>"
     )
 
     kb = []
@@ -7944,10 +7946,10 @@ def _maybe_announce_casino_jackpot(tg_id, player_name, game_label, detail_str, n
 
     txt = (
         f"🎰 <b>¡GRAN PREMIO EN CASINO CELESTIA!</b> ✨\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"────────────\n\n"
         f"🏆 <b>Jugador:</b> {_html.escape(player_name)}\n"
-        f"🎲 <b>Juego:</b> {_html.escape(game_label)} — {_html.escape(detail_str)}\n"
-        f"🪙 <b>Premio:</b> <b>+{int(payout):,} fichas</b> (ganancia neta +{int(net_win):,})"
+        f"🎲 <b>Juego:</b> {_html.escape(game_label)} · {_html.escape(detail_str)}\n\n"
+        f"🪙 <b>Premio:</b> <b>+{int(payout):,} fichas</b> <i>(+{int(net_win):,} netas)</i>"
     )
     send_telegram_msg(
         chat_id=gid,

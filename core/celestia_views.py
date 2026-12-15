@@ -254,10 +254,9 @@ def member_portal(request):
                     chat_id=gid,
                     text=(
                         f"💌 <b>CONFESIÓN #{item['id']} — CELESTIA</b>\n"
-                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"────────────\n\n"
                         f"{to_line}"
-                        f"<i>«{py_html.escape(item['text'])}»</i>\n"
-                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"<blockquote><i>«{py_html.escape(item['text'])}»</i></blockquote>\n\n"
                         f"{from_line}"
                     ),
                     button_text="💌 Enviar Confesión Anónima",
@@ -294,12 +293,11 @@ def member_portal(request):
             send_telegram_msg(
                 chat_id=target_uid,
                 text=(
-                    f"🔥 <b>¡Nueva Pregunta en tu Buzón Ask (#{q_item['id']})!</b> ✨\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"👤 <b>De:</b> {from_lbl}\n"
-                    f"❓ <i>«{py_html.escape(q_item['question'])}»</i>\n"
-                    f"━━━━━━━━━━━━━━━━━━━━\n"
-                    f"Responde desde la pestaña <b>🔥 Ask</b> del Portal o con:\n"
+                    f"🔥 <b>Nueva Pregunta en tu Buzón Ask</b> <i>(#{q_item['id']})</i>\n"
+                    f"────────────\n\n"
+                    f"👤 <b>De:</b> {from_lbl}\n\n"
+                    f"<blockquote>❓ <i>«{py_html.escape(q_item['question'])}»</i></blockquote>\n\n"
+                    f"💬 Responde desde el Portal o escribe:\n"
                     f"<code>/responder {q_item['id']} Tu respuesta aquí</code>"
                 ),
                 button_text="🔥 Responder en mi Buzón Ask",
@@ -310,13 +308,12 @@ def member_portal(request):
                 send_telegram_msg(
                     chat_id=gid,
                     text=(
-                        f"🔥 <b>NUEVA PREGUNTA (#{q_item['id']}) — ASK CELESTIA</b>\n"
-                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"🔥 <b>ASK CELESTIA · NUEVA PREGUNTA</b> <i>(#{q_item['id']})</i>\n"
+                        f"────────────\n\n"
                         f"🎯 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n"
-                        f"👤 <b>De:</b> {from_lbl}\n"
-                        f"❓ <i>«{py_html.escape(q_item['question'])}»</i>\n"
-                        f"━━━━━━━━━━━━━━━━━━━━\n"
-                        f"💬 <i>Responde desde el Portal o con <code>/responder {q_item['id']} tu respuesta</code>.</i>"
+                        f"👤 <b>De:</b> {from_lbl}\n\n"
+                        f"<blockquote>❓ <i>«{py_html.escape(q_item['question'])}»</i></blockquote>\n\n"
+                        f"💬 <i>Responde en el Portal o con <code>/responder {q_item['id']} tu respuesta</code>.</i>"
                     ),
                     button_text="🔥 Abrir Buzón Ask",
                     button_url=_bot_url("ask"),
@@ -338,15 +335,14 @@ def member_portal(request):
                 send_telegram_msg(
                     chat_id=gid,
                     text=(
-                        f"🔥 <b>ASK CELESTIA — PREGUNTA RESPONDIDA (#{answered_item['id']})</b> ✨\n"
-                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"🔥 <b>ASK CELESTIA · RESPONDIDA</b> <i>(#{answered_item['id']})</i> ✨\n"
+                        f"────────────\n\n"
                         f"🎀 <b>Responde:</b> <b>{py_html.escape(answered_item['target_label'])}</b>\n"
                         f"{from_who}:\n"
-                        f"<i>«{py_html.escape(answered_item['question'])}»</i>\n\n"
-                        f"💬 <b>Respuesta:</b>\n"
-                        f"<b>«{py_html.escape(answered_item['answer'])}»</b>\n"
-                        f"━━━━━━━━━━━━━━━━━━━━\n"
-                        f"💡 <i>Envía preguntas anónimas con <code>/preguntar @usuario</code> o desde el Portal.</i>"
+                        f"<blockquote><i>«{py_html.escape(answered_item['question'])}»</i></blockquote>\n\n"
+                        f"💬 <b>Respuesta</b>\n"
+                        f"<blockquote><b>«{py_html.escape(answered_item['answer'])}»</b></blockquote>\n\n"
+                        f"💡 <i>Pregunta en anónimo con <code>/preguntar @usuario</code> o desde el Portal.</i>"
                     ),
                     button_text="🔥 Hacer una Pregunta Anónima",
                     button_url=_bot_url("ask"),

@@ -9,15 +9,77 @@ from concurrent.futures import ThreadPoolExecutor as _NotifyPoolExecutor
 _TELEGRAM_SEND_POOL = _NotifyPoolExecutor(max_workers=4, thread_name_prefix='celestia_send')
 
 
+_TG_DIV_LINE_RE = _re.compile(r'^\s*([✦✧🔥☾✨]?)\s*[━─═]{6,}\s*([✦✧🔥☽✨]?)\s*$')
+
+
+def _polish_tg_layout(text):
+    """Limpia y airea tarjetas/alertas HTML de Telegram para lectura cómoda en móvil sin líneas pegadas."""
+    s = str(text or '').replace('\r\n', '\n').replace('\r', '\n').strip()
+    if not s:
+        return s
+
+    raw_lines = [ln.rstrip() for ln in s.split('\n')]
+    out = []
+    non_empty_seen = 0
+
+    for idx, ln in enumerate(raw_lines):
+        m = _TG_DIV_LINE_RE.match(ln)
+        if m:
+            left_sym, right_sym = m.group(1), m.group(2)
+            if left_sym or right_sym:
+                slim = f"{left_sym} ──────── {right_sym}".strip()
+            else:
+                slim = "────────────"
+            # Evitar divisores consecutivos redundantes
+            if out and _TG_DIV_LINE_RE.match(out[-1]):
+                continue
+            # Si es el divisor superior (bajo el título), se mantiene pegado al título y añade aire abajo
+            if non_empty_seen <= 3:
+                while out and out[-1] == '':
+                    out.pop()
+                out.append(slim)
+                out.append('')
+            else:
+                # Divisor de sección o cierre: aire arriba, línea delgada, contenido limpio abajo
+                if out and out[-1] != '':
+                    out.append('')
+                out.append(slim)
+                # Si la siguiente línea no vacía empieza un bloque grande o es el penúltimo bloque, respira bien
+                next_non_empty = ''
+                for nxt in raw_lines[idx + 1:]:
+                    if nxt.strip():
+                        next_non_empty = nxt.strip()
+                        break
+                if next_non_empty and not next_non_empty.startswith(('<i>', '💡', '⏳', '▶️', '⏹️', '🥂', '💌', '🎀', '💬', '🕵️', '🔥 <b>Nivel', '📊 <i>', '🛡️ <b>')):
+                    out.append('')
+        else:
+            if ln == '':
+                # No duplicar líneas en blanco
+                if out and out[-1] != '':
+                    out.append('')
+            else:
+                out.append(ln)
+                non_empty_seen += 1
+
+    cleaned = '\n'.join(out).strip()
+    cleaned = _re.sub(r'\n{3,}', '\n\n', cleaned)
+    return cleaned
+
+
 def _safe_clip_tg_text(text, max_len=4096):
-    s = str(text or '')
+    s = _polish_tg_layout(text)
     if len(s) <= max_len:
         return s
     cut = s[:max_len - 18]
     nl = cut.rfind('\n')
     if nl > max_len // 2:
         cut = cut[:nl]
-    return cut + "\n… (truncado)"
+    # Evitar cortar una etiqueta HTML a medias
+    last_open = cut.rfind('<')
+    last_close = cut.rfind('>')
+    if last_open > last_close:
+        cut = cut[:last_open]
+    return cut.rstrip() + "\n… (truncado)"
 
 
 def _strip_tg_html(text):
@@ -309,7 +371,7 @@ def _do_send_telegram_animation(
         payload = {
             'chat_id': chat_id,
             'animation': anim_ref,
-            'caption': (caption or '')[:1024],
+            'caption': _safe_clip_tg_text(caption or '', 1020),
             'parse_mode': 'HTML',
         }
         if message_thread_id is not None:
@@ -377,7 +439,7 @@ def send_telegram_photo(
     payload = {
         'chat_id': chat_id,
         'photo': photo_url,
-        'caption': (caption or '')[:1020],
+        'caption': _safe_clip_tg_text(caption or '', 1020),
         'parse_mode': 'HTML',
     }
     if message_thread_id is not None:
@@ -412,7 +474,7 @@ def send_telegram_animation_result(
     payload = {
         'chat_id': chat_id,
         'animation': animation,
-        'caption': (caption or '')[:1020],
+        'caption': _safe_clip_tg_text(caption or '', 1020),
         'parse_mode': 'HTML',
     }
     if message_thread_id is not None:
@@ -472,7 +534,7 @@ def setup_bot_webhook_and_commands(base_url):
         {'command': 'volvi', 'description': 'Quitar mi Hiatus y volver a estado activo'},
         {'command': 'preguntar', 'description': 'Hacer pregunta anónima (Buzón Ask)'},
         {'command': 'confesar', 'description': 'Enviar confesión anónima al grupo'},
-        {'command': 'casino', 'description': 'Abrir Casino Celestia (Slots, 21, Ruleta, Dado)'},
+        {'command': 'casino', 'description': 'Abrir Casino Celestia (Slots, Buscaminas, 21, Ruleta)'},
         {'command': 'topcasino', 'description': 'Ver Top de fichas del Casino Celestia'},
         {'command': 'juegos', 'description': 'Ver juegos y dinámicas del chat'},
         {'command': 'parejadeldia', 'description': 'Ver la Pareja Oficial del Día'},
