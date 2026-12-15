@@ -806,6 +806,7 @@ def _process_telegram_update(data):
                     "• <code>/temacitas</code> — Fijar tema oficial de Citas/Rol (<code>/temacitas min 5</code>)\n"
                     "• <code>/forzarcierre #ID</code> — Forzar cierre de una cita colgada (o en reply)\n"
                     "• <code>/censo</code> — Publicar tarjeta de registro en 1 toque\n"
+                    "• <code>/miembros [sync|idols|clientes|sin@]</code> — Lista A→Z con nombre y @ en tu DM\n"
                     "• <code>/hiatus lista</code> — Ver ausencias activas con fechas\n"
                     "• <code>/warn</code> · <code>/mute</code> · <code>/unmute</code> · <code>/ban</code> — Moderación (en reply)\n"
                     "• <code>/expediente</code> — Ver historial de avisos (en reply)\n"
@@ -1564,20 +1565,24 @@ def _process_telegram_update(data):
                         current_chat_id=cb_chat_id,
                         current_message_id=cb_msg_id,
                     )
-                elif cb_data == 'wlc_preview_noop':
-                    answer_callback_query(cb_id, "🧪 Vista previa: en el grupo los miembros pulsan aquí para saludar.")
-                elif cb_data.startswith('wlc_greet:'):
-                    w_token = cb_data.split(':', 1)[1].strip()
-                    bot_uname = getattr(settings, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot')
-                    ok_g, toast_g, new_kb = store.record_welcome_greet(
-                        w_token,
-                        cb_uid,
-                        greeter_name=cb_user.get('first_name') or '',
-                        bot_username=bot_uname,
-                    )
-                    answer_callback_query(cb_id, toast_g[:180])
-                    if ok_g and new_kb and cb_chat_id and cb_msg_id:
-                        edit_message_reply_markup(cb_chat_id, cb_msg_id, new_kb)
+                return
+
+            if cb_data == 'wlc_preview_noop':
+                answer_callback_query(cb_id, "🧪 Vista previa: en el grupo los miembros pulsan aquí para saludar.")
+                return
+
+            if cb_data.startswith('wlc_greet:'):
+                w_token = cb_data.split(':', 1)[1].strip()
+                bot_uname = getattr(settings, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot')
+                ok_g, toast_g, new_kb = store.record_welcome_greet(
+                    w_token,
+                    cb_uid,
+                    greeter_name=(cb_from.get('first_name') or ''),
+                    bot_username=bot_uname,
+                )
+                answer_callback_query(cb_id, toast_g[:180])
+                if ok_g and new_kb and cb_chat_id and cb_msg_id:
+                    edit_message_reply_markup(cb_chat_id, cb_msg_id, new_kb)
                 return
 
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
@@ -1791,14 +1796,16 @@ def _process_telegram_update(data):
         # automáticamente como Cliente ('cliente'), excluyendo los bots.
         if user_id and not store.is_bot_account(user_id, username or '', first_name, user.get('is_bot', False)):
             if is_official_group:
+                full_user_name = f"{(first_name or '').strip()} {(user.get('last_name') or '').strip()}".strip()
                 store.ensure_group_member_registered(
                     user_id,
                     username=username or '',
                     first_name=first_name,
+                    last_name=user.get('last_name') or '',
                     is_bot=False,
                 )
                 if not is_edited_msg:
-                    store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
+                    store.record_group_activity(user_id, username=username or '', first_name=full_user_name or first_name, is_group_msg=True)
                 # Si responde al mensaje de otro miembro humano en el grupo oficial, asegurar también su registro como Cliente
                 rep_obj = msg.get('reply_to_message')
                 if rep_obj and rep_obj.get('from'):
@@ -1806,8 +1813,9 @@ def _process_telegram_update(data):
                     rf_id = rf_u.get('id')
                     rf_uname = rf_u.get('username') or ''
                     rf_fname = rf_u.get('first_name') or ''
+                    rf_lname = rf_u.get('last_name') or ''
                     if rf_id and not store.is_bot_account(rf_id, rf_uname, rf_fname, rf_u.get('is_bot', False)):
-                        store.ensure_group_member_registered(rf_id, username=rf_uname, first_name=rf_fname, is_bot=False)
+                        store.ensure_group_member_registered(rf_id, username=rf_uname, first_name=rf_fname, last_name=rf_lname, is_bot=False)
                 try:
                     store.sync_unregistered_group_members(force=False)
                     store.auto_check_and_celebrate_birthdays(chat_id)
@@ -1936,6 +1944,121 @@ def _process_telegram_update(data):
                 ]],
                 message_thread_id=message_thread_id,
             )
+            return
+
+        if text.startswith(('/miembros', '/listamiembros')):
+            if not _is_staff_id(user_id):
+                return
+            raw_arg = text.split(None, 1)[1].strip().lower() if ' ' in text else ''
+            tokens = [t.strip() for t in raw_arg.split() if t.strip()]
+            do_sync = any(t in ('sync', 'actualizar', 'refrescar') for t in tokens)
+            filt = 'all'
+            for t in tokens:
+                if t in ('idols', 'idol'):
+                    filt = 'idol'
+                elif t in ('clientes', 'cliente'):
+                    filt = 'cliente'
+                elif t in ('staff', 'admin', 'mods'):
+                    filt = 'staff'
+                elif t in ('sin@', 'sin_arroba', 'sinarroba', 'nohandle'):
+                    filt = 'nohandle'
+
+            if do_sync:
+                store.sync_unregistered_group_members(force=True)
+
+            from collections import defaultdict as _dd_m
+            idols_map_m = _dd_m(list)
+            for _id_obj in IdolProfile.objects.all().order_by('stage_name'):
+                idols_map_m[_id_obj.telegram_user_id].append({
+                    'id': _id_obj.id,
+                    'stage_name': _id_obj.stage_name,
+                    'group': _id_obj.group or '',
+                })
+
+            all_m = store.get_all_member_activities(idols_by_tg=idols_map_m)
+            tg_tot_m = store.get_cached_group_member_count(force=do_sync)
+            diff_m = max(0, tg_tot_m - len(all_m)) if tg_tot_m else 0
+
+            if filt == 'idol':
+                filtered_m = [m for m in all_m if m.get('role_group') == 'idol']
+                filt_title = "SOLO IDOLS"
+            elif filt == 'cliente':
+                filtered_m = [m for m in all_m if m.get('role_group') == 'cliente']
+                filt_title = "SOLO CLIENTES"
+            elif filt == 'staff':
+                filtered_m = [m for m in all_m if m.get('role_group') == 'staff']
+                filt_title = "SOLO STAFF"
+            elif filt == 'nohandle':
+                filtered_m = [m for m in all_m if not m.get('tg_handle')]
+                filt_title = "SIN @USERNAME"
+            else:
+                filtered_m = list(all_m)
+                filt_title = "TODOS LOS REGISTRADOS"
+
+            filtered_m.sort(key=lambda m: ((m.get('display_name') or '').lower(), int(m.get('tg_id') or 0)))
+
+            lines_m = []
+            for idx_m, m in enumerate(filtered_m, 1):
+                d_name = py_html.escape(m.get('display_name') or f"Miembro_{m['tg_id']}")
+                uid_m = m['tg_id']
+                handle_m = m.get('tg_handle') or ''
+                handle_str = f"@{py_html.escape(handle_m)}" if handle_m else "<i>sin @</i>"
+                r_grp = m.get('role_group', 'cliente')
+                if r_grp == 'staff':
+                    role_tag = f"🛡️ {py_html.escape(m.get('role_label') or 'Staff')}"
+                elif r_grp == 'idol':
+                    inames = py_html.escape(m.get('idol_names') or '')
+                    role_tag = f"🎤 Idol ({inames})" if inames else "🎤 Idol"
+                else:
+                    role_tag = "👤 Cliente"
+                lines_m.append(
+                    f"{idx_m}. <a href=\"tg://user?id={uid_m}\"><b>{d_name}</b></a> — {handle_str} · {role_tag}"
+                )
+
+            per_page = 40
+            total_pages = max(1, (len(lines_m) + per_page - 1) // per_page)
+            if not lines_m:
+                send_telegram_msg(
+                    chat_id=user_id,
+                    text=f"📋 <b>LISTA DE MIEMBROS ({filt_title})</b>\n\nNo hay miembros que coincidan con este filtro.",
+                )
+            else:
+                for p_idx in range(total_pages):
+                    chunk = lines_m[p_idx * per_page : (p_idx + 1) * per_page]
+                    hdr = (
+                        f"📋 <b>MIEMBROS REGISTRADOS — {filt_title} (A→Z)</b>"
+                        + (f" · Pág. {p_idx + 1}/{total_pages}" if total_pages > 1 else "")
+                        + "\n━━━━━━━━━━━━━━━━━━━━\n"
+                    )
+                    if p_idx == 0:
+                        hdr += f"✅ <b>Registrados:</b> {len(all_m)}"
+                        if tg_tot_m:
+                            hdr += f" · 👥 <b>En grupo:</b> {tg_tot_m}"
+                            if diff_m > 0:
+                                hdr += f" (≈{diff_m} sin registrar/bots)"
+                        hdr += "\n"
+                        if filt != 'all':
+                            hdr += f"🔎 <b>Mostrando:</b> {len(filtered_m)} ({filt_title})\n"
+                        hdr += "━━━━━━━━━━━━━━━━━━━━\n"
+                    footer = ""
+                    if p_idx == total_pages - 1:
+                        footer = (
+                            "\n━━━━━━━━━━━━━━━━━━━━\n"
+                            "💡 <i>Toca cualquier nombre para abrir su perfil en Telegram.</i>\n"
+                            "<i>Usa</i> <code>/miembros sync</code> <i>para actualizar nombres reales, o filtra con</i> "
+                            "<code>/miembros idols</code> · <code>/miembros clientes</code> · <code>/miembros sin@</code>"
+                        )
+                    send_telegram_msg(
+                        chat_id=user_id,
+                        text=hdr + "\n".join(chunk) + footer,
+                    )
+
+            if is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="📩 Te envié la lista detallada de miembros (A→Z) a tu chat privado.",
+                    message_thread_id=message_thread_id,
+                )
             return
 
         if is_group and text.startswith(('/warn', '/mute', '/unmute', '/ban', '/expediente')):

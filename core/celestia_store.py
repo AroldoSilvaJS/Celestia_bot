@@ -474,12 +474,13 @@ def invalidate_member_reg_cache(tg_id):
         pass
 
 
-def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=False):
+def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=False, last_name='', force_refresh=False):
     """
     Registra automáticamente como Cliente ('cliente') a cualquier miembro humano del grupo oficial
     que aún no tenga UserRole (excepto bots). Si ya tiene Idol registrada, su rol queda como 'idol'.
     """
-    if not tg_id or is_bot_account(tg_id, username, first_name, is_bot):
+    full_name = f"{(first_name or '').strip()} {(last_name or '').strip()}".strip()
+    if not tg_id or is_bot_account(tg_id, username, full_name, is_bot):
         return None
     try:
         uid = int(tg_id)
@@ -489,13 +490,13 @@ def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=Fal
         return None
 
     clean_u = (username or '').strip().lstrip('@')
-    clean_f = (first_name or '').strip()
+    clean_f = full_name
     display_handle = f"@{clean_u}" if clean_u else (clean_f or None)
 
     from django.core.cache import cache as _rcache
     _reg_sig = f"{clean_u}|{clean_f}"
     _reg_ckey = f"celestia_reg_seen_{uid}"
-    if _rcache.get(_reg_ckey) == _reg_sig:
+    if not force_refresh and _rcache.get(_reg_ckey) == _reg_sig:
         return None
 
     has_idol = IdolProfile.objects.filter(telegram_user_id=uid).exists()
@@ -550,11 +551,16 @@ def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=Fal
             'hiatus_reason': '',
         }
         _set_json(act_key, rec)
-    elif display_handle and (not rec.get('username') or str(rec.get('username')).startswith(('Miembro_', 'Noble_')) or display_handle.startswith('@')):
-        if rec.get('username') != display_handle:
-            rec['username'] = display_handle
-            if clean_f:
-                rec['first_name'] = clean_f
+    else:
+        changed_act = False
+        if display_handle and (not rec.get('username') or str(rec.get('username')).startswith(('Miembro_', 'Noble_')) or display_handle.startswith('@')):
+            if rec.get('username') != display_handle:
+                rec['username'] = display_handle
+                changed_act = True
+        if clean_f and rec.get('first_name') != clean_f:
+            rec['first_name'] = clean_f
+            changed_act = True
+        if changed_act:
             _set_json(act_key, rec)
 
     try:
@@ -626,7 +632,9 @@ def sync_unregistered_group_members(force=False):
                     uid,
                     username=u_info.get('username', ''),
                     first_name=u_info.get('first_name', ''),
+                    last_name=u_info.get('last_name', ''),
                     is_bot=False,
+                    force_refresh=bool(force),
                 )
                 if ur:
                     existing_roles[uid] = ur
@@ -775,7 +783,9 @@ def sync_unregistered_group_members(force=False):
                     uid,
                     username=u_info.get('username', ''),
                     first_name=u_info.get('first_name', ''),
+                    last_name=u_info.get('last_name', ''),
                     is_bot=False,
+                    force_refresh=bool(force),
                 )
                 if ur:
                     existing_roles[uid] = ur
@@ -917,14 +927,47 @@ def get_all_member_activities(idols_by_tg=None):
             status_label = f'{days_inactive}d inactivo' if days_inactive < 999 else 'Sin actividad'
 
         msg_week = int(rec.get('msg_week', 0)) if rec.get('week_key') == week_key else 0
-        username = rec.get('username') or (prof.username if prof and prof.username else f"Miembro_{uid}")
-        if not username.startswith('@') and not username.startswith('Miembro_') and not username.startswith('Noble_'):
-            username = f"@{username}"
+        raw_u = (rec.get('username') or (prof.username if prof and prof.username else '') or '').strip()
+        first_n = (rec.get('first_name') or '').strip()
+        if raw_u.startswith('@'):
+            username = raw_u
+            tg_handle = raw_u.lstrip('@')
+        elif raw_u and not raw_u.startswith(('Miembro_', 'Noble_', 'Usuario_')) and ' ' not in raw_u:
+            username = f"@{raw_u}"
+            tg_handle = raw_u
+        else:
+            username = raw_u or f"Miembro_{uid}"
+            tg_handle = ''
+
+        display_name = first_n or (raw_u if raw_u and not raw_u.startswith('@') else username)
+        member_idols = (idols_by_tg or {}).get(uid, [])
+        s_role = getattr(role, 'staff_role', 'none') if role else 'none'
+        g_role = getattr(role, 'role', 'cliente') if role else 'cliente'
+        if str(uid) == '7474444797' or s_role == 'admin' or g_role == 'admin':
+            role_group = 'staff'
+            role_label = 'Admin'
+        elif s_role == 'moderador' or g_role == 'moderador':
+            role_group = 'staff'
+            role_label = 'Mod'
+        elif member_idols or g_role == 'idol':
+            role_group = 'idol'
+            role_label = 'Idol'
+        else:
+            role_group = 'cliente'
+            role_label = 'Cliente'
+
+        idol_names_str = ', '.join(i.get('stage_name', '') for i in member_idols if i.get('stage_name'))
 
         members.append({
             'tg_id': uid,
             'username': username,
-            'first_name': rec.get('first_name', ''),
+            'tg_handle': tg_handle,
+            'first_name': first_n,
+            'display_name': display_name,
+            'has_real_name': bool(first_n),
+            'role_group': role_group,
+            'role_label': role_label,
+            'idol_names': idol_names_str,
             'msg_total': int(rec.get('msg_total', 0)),
             'msg_week': msg_week,
             'days_inactive': days_inactive,
@@ -935,13 +978,38 @@ def get_all_member_activities(idols_by_tg=None):
             'hiatus_days': hiatus_days,
             'hiatus_reason': hiatus_reason,
             'is_banned': bool(role and role.is_banned),
-            'staff_role': getattr(role, 'staff_role', 'none') if role else 'none',
-            'idols': (idols_by_tg or {}).get(uid, []),
+            'staff_role': s_role,
+            'idols': member_idols,
         })
 
     order_weight = {'inactive': 0, 'warning': 1, 'hiatus': 2, 'active': 3}
     members.sort(key=lambda m: (order_weight.get(m['status'], 4), -m['days_inactive'], -m['msg_week']))
     return members
+
+
+def get_cached_group_member_count(force=False):
+    """Devuelve el número total de cuentas en el grupo oficial (cacheado 5 min) para comparar contra el censo."""
+    from django.core.cache import cache as _gcache
+    from django.conf import settings as _settings
+    from core.telegram_notify import tg_api_call
+
+    ckey = 'celestia_tg_group_member_count_v1'
+    if not force:
+        cached = _gcache.get(ckey)
+        if cached is not None:
+            return cached
+    group_id = getattr(_settings, 'TELEGRAM_GROUP_ID', None)
+    if not group_id or str(group_id).strip() in ('', 'None', '0'):
+        return 0
+    try:
+        res = tg_api_call('getChatMemberCount', {'chat_id': group_id}, timeout=4)
+        if res.get('ok') and isinstance(res.get('result'), int):
+            val = int(res['result'])
+            _gcache.set(ckey, val, timeout=300)
+            return val
+    except Exception:
+        pass
+    return 0
 
 
 def get_group_analytics():
@@ -7076,14 +7144,15 @@ def build_welcome_dm_payload(
 
 
 def _save_welcome_greet_record(token, record):
-    data = _get_json(WELCOME_GREETS_KEY, {})
-    if not isinstance(data, dict):
-        data = {}
-    data[token] = record
-    if len(data) > 30:
-        ordered = sorted(data.items(), key=lambda kv: kv[1].get('created_at', ''), reverse=True)[:30]
-        data = dict(ordered)
-    _set_json(WELCOME_GREETS_KEY, data)
+    with _locked_setting_tx(WELCOME_GREETS_KEY):
+        data = _get_json(WELCOME_GREETS_KEY, {})
+        if not isinstance(data, dict):
+            data = {}
+        data[token] = record
+        if len(data) > 80:
+            ordered = sorted(data.items(), key=lambda kv: kv[1].get('created_at', ''), reverse=True)[:80]
+            data = dict(ordered)
+        _set_json(WELCOME_GREETS_KEY, data)
 
 
 def record_welcome_greet(welcome_token, greeter_uid, greeter_name='', bot_username='CelestiaKpop_bot'):
@@ -7091,35 +7160,40 @@ def record_welcome_greet(welcome_token, greeter_uid, greeter_name='', bot_userna
     token = (welcome_token or '').strip()
     if not token:
         return False, "Esta bienvenida ya expiró.", None
-    data = _get_json(WELCOME_GREETS_KEY, {})
-    rec = data.get(token) if isinstance(data, dict) else None
-    if not rec:
-        return False, "Esta bienvenida ya no acepta nuevos saludos.", None
 
-    gid_str = str(greeter_uid)
-    target_uid_str = str(rec.get('target_uid') or '')
-    target_name = rec.get('target_name') or 'el nuevo miembro'
-    if target_uid_str and gid_str == target_uid_str:
-        return False, "¡Esta es tu propia bienvenida! ✨", None
+    with _locked_setting_tx(WELCOME_GREETS_KEY):
+        data = _get_json(WELCOME_GREETS_KEY, {})
+        rec = data.get(token) if isinstance(data, dict) else None
+        if not rec:
+            return False, "Esta bienvenida ya no acepta nuevos saludos.", None
 
-    greeters = list(rec.get('greeters') or [])
-    if gid_str in greeters:
-        return False, f"Ya le diste la bienvenida a {target_name} 💫", None
+        gid_str = str(greeter_uid)
+        target_uid_str = str(rec.get('target_uid') or '')
+        target_name = rec.get('target_name') or 'el nuevo miembro'
+        if target_uid_str and gid_str == target_uid_str:
+            return False, "¡Esta es tu propia bienvenida! ✨", None
 
-    greeters.append(gid_str)
-    rec['greeters'] = greeters
-    data[token] = rec
-    _set_json(WELCOME_GREETS_KEY, data)
+        greeters = list(rec.get('greeters') or [])
+        if gid_str in greeters:
+            return False, f"Ya le diste la bienvenida a {target_name} 💫", None
+
+        greeters.append(gid_str)
+        rec['greeters'] = greeters
+        data[token] = rec
+        _set_json(WELCOME_GREETS_KEY, data)
+        is_idol = bool(rec.get('is_idol'))
+        saved_bot = rec.get('bot_username') or bot_username
+        count_now = len(greeters)
 
     new_kb = _build_welcome_keyboard(
         welcome_token=token,
-        is_idol=bool(rec.get('is_idol')),
-        bot_username=rec.get('bot_username') or bot_username,
-        greet_count=len(greeters),
+        is_idol=is_idol,
+        bot_username=saved_bot,
+        greet_count=count_now,
         greet_enabled=True,
         is_preview=False,
     )
-    return True, f"¡Le diste la bienvenida a {target_name}! 👋 ({len(greeters)})", new_kb
+    return True, f"¡Le diste la bienvenida a {target_name}! 👋 ({count_now})", new_kb
 
 
 def _deliver_welcome_card(target_chat_id, payload, thread_id=None):
@@ -7230,6 +7304,19 @@ def send_member_welcome(
             except Exception:
                 pass
 
+    # Pre-registrar token antes de enviar para que incluso un toque instantáneo funcione sin carrera
+    if cfg.get('welcome_greet_button', True) and token:
+        _save_welcome_greet_record(token, {
+            'target_uid': str(telegram_id),
+            'target_name': payload['ctx']['first_name'],
+            'is_idol': payload['ctx']['is_idol'],
+            'chat_id': str(chat_id),
+            'message_id': None,
+            'bot_username': bot_username,
+            'greeters': [],
+            'created_at': _now_iso(),
+        })
+
     res = _deliver_welcome_card(chat_id, payload, thread_id=target_tid)
     sent_mid = (res.get('result') or {}).get('message_id') if isinstance(res, dict) and res.get('ok') else None
 
@@ -7239,17 +7326,6 @@ def send_member_welcome(
             'message_id': sent_mid,
             'updated_at': _now_iso(),
         })
-        if cfg.get('welcome_greet_button', True) and token:
-            _save_welcome_greet_record(token, {
-                'target_uid': str(telegram_id),
-                'target_name': payload['ctx']['first_name'],
-                'is_idol': payload['ctx']['is_idol'],
-                'chat_id': str(chat_id),
-                'message_id': sent_mid,
-                'bot_username': bot_username,
-                'greeters': [],
-                'created_at': _now_iso(),
-            })
 
         try:
             auto_del_mins = int(cfg.get('welcome_auto_delete_minutes') or 0)

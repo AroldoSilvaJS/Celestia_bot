@@ -104,12 +104,25 @@
             </div>
         </div>
 
-        <!-- Semáforo de Inactividad -->
+        <!-- Semáforo y Comparador Visual de Miembros -->
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-                <h2 class="text-sm font-semibold text-white">Semáforo de Miembros</h2>
-                <input type="text" id="staffMemberFilter" oninput="filterStaffMembers()" placeholder="Filtrar..."
-                       class="w-32 min-h-[34px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-xs text-white">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-semibold text-white">Semáforo y Comparador de Miembros</h2>
+                    <p class="text-[11px] text-slate-400">
+                        Registrados: <strong class="text-white">{{ members|length }}</strong>
+                        {% if tg_group_total %}
+                        · En el grupo: <strong class="text-sky-300">{{ tg_group_total }}</strong>
+                        {% if missing_vs_group > 0 %}
+                        · <span class="text-amber-300 font-semibold">~{{ missing_vs_group }} sin registrar (o bots)</span>
+                        {% endif %}
+                        {% endif %}
+                    </p>
+                </div>
+                <button type="button" id="btnToggleExpandMembers" onclick="toggleExpandMemberList()"
+                        class="min-h-[34px] px-2.5 rounded-lg bg-sky-500/15 border border-sky-400/40 text-[11px] font-semibold text-sky-200">
+                    ⤢ Expandir lista
+                </button>
             </div>
 
             <!-- Botones 1-Clic: Sincronizar BD/Sesiones + Lanzar botón 1-Toque en el grupo para miembros silenciosos -->
@@ -169,21 +182,109 @@
                        class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-[11px] text-white placeholder-slate-500">
             </form>
 
-            <div class="flex flex-col divide-y divide-white/10 max-h-[420px] overflow-y-auto">
-                {% for m in members %}
-                <div class="staff-member-row py-2.5 flex items-center justify-between gap-2"
-                     data-search="{{ m.username|lower }} {{ m.tg_id }}">
-                    <div class="min-w-0">
-                        <p class="text-xs font-semibold text-white truncate">{{ m.username }}</p>
-                        <p class="text-[11px] text-slate-400">
-                            <span class="font-semibold {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
-                                {{ m.status_label }}
-                            </span>
-                            · {{ m.msg_week }} msgs/sem
-                            {% if m.idols %}· {{ m.idols|length }} Idol{% endif %}
-                        </p>
+            <!-- Controles de Comparación Visual (Búsqueda, Orden A-Z, Filtros y Checklist) -->
+            <div class="p-3 rounded-xl bg-slate-950/70 border border-white/10 flex flex-col gap-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input type="text" id="staffMemberFilter" oninput="applyStaffMemberView()"
+                           placeholder="🔍 Buscar por nombre Telegram, @, Idol o ID..."
+                           class="w-full min-h-[36px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white placeholder-slate-500">
+                    <select id="staffMemberSort" onchange="applyStaffMemberView()"
+                            class="w-full min-h-[36px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                        <option value="az">🔤 Orden: A → Z (Nombre Telegram)</option>
+                        <option value="status">🚦 Orden: Semáforo de Inactividad</option>
+                        <option value="active">💬 Orden: Más activos (msgs/sem)</option>
+                    </select>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" data-role-filter="all" onclick="setStaffRoleFilter('all')"
+                            class="staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-400 text-slate-950">Todos</button>
+                    <button type="button" data-role-filter="idol" onclick="setStaffRoleFilter('idol')"
+                            class="staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-slate-300">🎤 Idols</button>
+                    <button type="button" data-role-filter="cliente" onclick="setStaffRoleFilter('cliente')"
+                            class="staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-slate-300">👤 Clientes</button>
+                    <button type="button" data-role-filter="staff" onclick="setStaffRoleFilter('staff')"
+                            class="staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-slate-300">🛡️ Staff</button>
+                    <button type="button" data-role-filter="nohandle" onclick="setStaffRoleFilter('nohandle')"
+                            class="staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-slate-300">⚠️ Sin @</button>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px]">
+                    <span class="text-slate-300">
+                        ✓ Comparados: <strong id="cmpCheckedCount" class="text-emerald-300">0</strong> / <strong id="cmpVisibleCount" class="text-white">{{ members|length }}</strong>
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="btnHideChecked" onclick="toggleHideCheckedMembers()"
+                                class="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-[11px] text-slate-300">
+                            👁️ Ocultar ✓
+                        </button>
+                        <button type="button" onclick="clearCheckedMembers()"
+                                class="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-[11px] text-rose-300">
+                            ↺ Limpiar ✓
+                        </button>
                     </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
+                </div>
+                <p class="text-[10.5px] text-slate-400">
+                    💡 Tip: Pulsa <b>🔄 Sincronizar Censo</b> arriba para refrescar los nombres visibles reales de Telegram. Luego marca la casilla ✓ junto a cada persona que encuentres en el grupo en tu otra pantalla.
+                </p>
+            </div>
+
+            <div id="staffMemberListContainer" class="flex flex-col divide-y divide-white/10 max-h-[500px] overflow-y-auto pr-0.5">
+                {% for m in members %}
+                <div class="staff-member-row py-2.5 px-1.5 rounded-lg flex items-center justify-between gap-2 transition-colors"
+                     data-tg-id="{{ m.tg_id }}"
+                     data-name="{{ m.display_name|lower }}"
+                     data-role="{{ m.role_group }}"
+                     data-nohandle="{% if not m.tg_handle %}1{% else %}0{% endif %}"
+                     data-orig-idx="{{ forloop.counter0 }}"
+                     data-msg-week="{{ m.msg_week }}"
+                     data-search="{{ m.display_name|lower }} {{ m.first_name|lower }} {{ m.username|lower }} {{ m.idol_names|lower }} {{ m.role_label|lower }} {{ m.tg_id }}">
+                    <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                        <label class="flex items-center gap-1.5 pt-0.5 shrink-0 cursor-pointer select-none">
+                            <input type="checkbox" class="cmp-member-check w-4 h-4 accent-emerald-400 rounded cursor-pointer"
+                                   data-tg-id="{{ m.tg_id }}" onchange="toggleMemberChecked('{{ m.tg_id }}', this.checked)">
+                            <span class="member-row-num text-[10px] font-mono text-slate-500 w-6 text-right">#{{ forloop.counter }}</span>
+                        </label>
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <p class="text-[13px] font-bold text-white truncate max-w-[200px] sm:max-w-[280px]">{{ m.display_name }}</p>
+                                {% if m.role_group == 'staff' %}
+                                <span class="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-[9.5px] font-bold text-amber-200">🛡️ {{ m.role_label }}</span>
+                                {% elif m.role_group == 'idol' %}
+                                <span class="px-1.5 py-0.5 rounded bg-pink-500/20 border border-pink-400/40 text-[9.5px] font-bold text-pink-200">🎤 Idol</span>
+                                {% else %}
+                                <span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-semibold text-sky-200">👤 Cliente</span>
+                                {% endif %}
+                            </div>
+                            <p class="text-[11px] text-slate-300 mt-0.5 break-all">
+                                {% if m.tg_handle %}
+                                <span class="text-sky-300 font-medium">@{{ m.tg_handle }}</span>
+                                {% else %}
+                                <span class="text-amber-300/90 italic">Sin @username</span>
+                                {% endif %}
+                                {% if m.idol_names %}
+                                · <span class="text-pink-200">{{ m.idol_names }}</span>
+                                {% endif %}
+                                · <span class="text-slate-500 font-mono text-[10px]">ID {{ m.tg_id }}</span>
+                            </p>
+                            <p class="text-[10.5px] text-slate-400 mt-0.5">
+                                <span class="font-semibold {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
+                                    {{ m.status_label }}
+                                </span>
+                                · {{ m.msg_week }} msgs/sem · {{ m.msg_total }} total
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        {% if m.tg_handle %}
+                        <a href="https://t.me/{{ m.tg_handle }}" target="_blank" rel="noopener" title="Abrir perfil en Telegram"
+                           class="min-h-[34px] px-2 rounded-lg bg-sky-500/15 border border-sky-400/35 text-[11px] font-semibold text-sky-200 flex items-center">
+                            ✈️
+                        </a>
+                        {% else %}
+                        <a href="tg://user?id={{ m.tg_id }}" title="Abrir perfil por ID en Telegram"
+                           class="min-h-[34px] px-2 rounded-lg bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-300 flex items-center">
+                            ✈️
+                        </a>
+                        {% endif %}
                         {% if m.status == 'inactive' or m.status == 'warning' %}
                         <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
                             {% csrf_token %}
@@ -192,7 +293,7 @@
                             <input type="hidden" name="back_tab" value="actividad">
                             <input type="hidden" name="action" value="ping_inactive">
                             <input type="hidden" name="target_tg_id" value="{{ m.tg_id }}">
-                            <button type="submit" class="min-h-[34px] px-2.5 rounded-lg bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-200">
+                            <button type="submit" class="min-h-[34px] px-2 rounded-lg bg-amber-400/15 border border-amber-400/40 text-[11px] font-semibold text-amber-200">
                                 Avisar
                             </button>
                         </form>
@@ -1801,12 +1902,135 @@ function switchStaffTab(tab) {
     });
 }
 
-function filterStaffMembers() {
-    const q = (document.getElementById('staffMemberFilter')?.value || '').trim().toLowerCase();
-    document.querySelectorAll('.staff-member-row').forEach(row => {
-        const hay = row.getAttribute('data-search') || '';
-        row.classList.toggle('hidden', !!q && !hay.includes(q));
-    });
+const CMP_STORAGE_KEY = 'celestia_staff_cmp_checked_v1';
+let staffRoleFilter = 'all';
+let hideCheckedMembers = false;
+let membersExpanded = false;
+
+function _loadCheckedSet() {
+    try {
+        const raw = localStorage.getItem(CMP_STORAGE_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(arr) ? arr.map(String) : []);
+    } catch (e) {
+        return new Set();
+    }
 }
+
+function _saveCheckedSet(setObj) {
+    try {
+        localStorage.setItem(CMP_STORAGE_KEY, JSON.stringify(Array.from(setObj)));
+    } catch (e) {}
+}
+
+function toggleMemberChecked(tgId, isChecked) {
+    const s = _loadCheckedSet();
+    if (isChecked) s.add(String(tgId));
+    else s.delete(String(tgId));
+    _saveCheckedSet(s);
+    applyStaffMemberView();
+}
+
+function clearCheckedMembers() {
+    _saveCheckedSet(new Set());
+    applyStaffMemberView();
+}
+
+function toggleHideCheckedMembers() {
+    hideCheckedMembers = !hideCheckedMembers;
+    const btn = document.getElementById('btnHideChecked');
+    if (btn) {
+        btn.textContent = hideCheckedMembers ? '👁️ Mostrar todos' : '👁️ Ocultar ✓';
+        btn.classList.toggle('bg-emerald-500/20', hideCheckedMembers);
+        btn.classList.toggle('border-emerald-400/40', hideCheckedMembers);
+        btn.classList.toggle('text-emerald-200', hideCheckedMembers);
+    }
+    applyStaffMemberView();
+}
+
+function toggleExpandMemberList() {
+    membersExpanded = !membersExpanded;
+    const box = document.getElementById('staffMemberListContainer');
+    const btn = document.getElementById('btnToggleExpandMembers');
+    if (box) {
+        box.classList.toggle('max-h-[500px]', !membersExpanded);
+        box.classList.toggle('overflow-y-auto', !membersExpanded);
+    }
+    if (btn) {
+        btn.textContent = membersExpanded ? '⤡ Compactar lista' : '⤢ Expandir lista';
+    }
+}
+
+function setStaffRoleFilter(roleKey) {
+    staffRoleFilter = roleKey;
+    document.querySelectorAll('.staff-role-btn').forEach(btn => {
+        const active = btn.getAttribute('data-role-filter') === roleKey;
+        btn.className = active
+            ? 'staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-400 text-slate-950'
+            : 'staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-slate-300';
+    });
+    applyStaffMemberView();
+}
+
+function applyStaffMemberView() {
+    const container = document.getElementById('staffMemberListContainer');
+    if (!container) return;
+    const q = (document.getElementById('staffMemberFilter')?.value || '').trim().toLowerCase();
+    const sortMode = document.getElementById('staffMemberSort')?.value || 'az';
+    const checkedSet = _loadCheckedSet();
+    const rows = Array.from(container.querySelectorAll('.staff-member-row'));
+
+    rows.sort((a, b) => {
+        if (sortMode === 'az') {
+            const na = (a.getAttribute('data-name') || '').localeCompare(b.getAttribute('data-name') || '', 'es', { sensitivity: 'base' });
+            if (na !== 0) return na;
+            return Number(a.getAttribute('data-tg-id') || 0) - Number(b.getAttribute('data-tg-id') || 0);
+        }
+        if (sortMode === 'active') {
+            return Number(b.getAttribute('data-msg-week') || 0) - Number(a.getAttribute('data-msg-week') || 0);
+        }
+        return Number(a.getAttribute('data-orig-idx') || 0) - Number(b.getAttribute('data-orig-idx') || 0);
+    });
+
+    let visibleCount = 0;
+    let checkedInTotal = 0;
+    rows.forEach(row => {
+        container.appendChild(row);
+        const tid = String(row.getAttribute('data-tg-id') || '');
+        const isChecked = checkedSet.has(tid);
+        if (isChecked) checkedInTotal++;
+
+        const cb = row.querySelector('.cmp-member-check');
+        if (cb) cb.checked = isChecked;
+        row.classList.toggle('bg-emerald-950/35', isChecked);
+
+        const hay = row.getAttribute('data-search') || '';
+        const role = row.getAttribute('data-role') || 'cliente';
+        const noHandle = row.getAttribute('data-nohandle') === '1';
+
+        let matchRole = true;
+        if (staffRoleFilter === 'nohandle') matchRole = noHandle;
+        else if (staffRoleFilter !== 'all') matchRole = (role === staffRoleFilter);
+
+        const matchQuery = !q || hay.includes(q);
+        const matchHide = !(hideCheckedMembers && isChecked);
+        const show = matchRole && matchQuery && matchHide;
+
+        row.classList.toggle('hidden', !show);
+        if (show) {
+            visibleCount++;
+            const numEl = row.querySelector('.member-row-num');
+            if (numEl) numEl.textContent = '#' + visibleCount;
+        }
+    });
+
+    const chkEl = document.getElementById('cmpCheckedCount');
+    const visEl = document.getElementById('cmpVisibleCount');
+    if (chkEl) chkEl.textContent = String(checkedInTotal);
+    if (visEl) visEl.textContent = String(visibleCount);
+}
+
+function filterStaffMembers() { applyStaffMemberView(); }
+document.addEventListener('DOMContentLoaded', () => { applyStaffMemberView(); });
 </script>
 {% endblock %}

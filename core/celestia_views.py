@@ -1972,6 +1972,8 @@ def staff_panel(request):
     )
     hiatus_count = sum(1 for m in members if m['status'] == 'hiatus')
     total_idols = sum(len(v) for v in idols_by_tg.values())
+    tg_group_total = store.get_cached_group_member_count()
+    missing_vs_group = max(0, tg_group_total - len(members)) if tg_group_total else 0
 
     inspected_member = None
     inspected_dossier = None
@@ -2043,6 +2045,8 @@ def staff_panel(request):
         'inactivity_auto_cfg': store.get_inactivity_auto_config(),
         'hiatus_count': hiatus_count,
         'total_idols': total_idols,
+        'tg_group_total': tg_group_total,
+        'missing_vs_group': missing_vs_group,
         'inspected_member': inspected_member,
         'inspected_dossier': inspected_dossier,
         'inspected_role': inspected_role,
