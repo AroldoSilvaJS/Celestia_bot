@@ -2334,7 +2334,7 @@ def casino_api(request):
 
     if action == 'mines_start':
         res, err = store.play_casino_mines_start(
-            tg_id, body.get('bet'), body.get('mines', 3), display_name=display_name
+            tg_id, body.get('bet'), body.get('mines', 5), display_name=display_name
         )
         if err:
             return JsonResponse({'ok': False, 'error': err})

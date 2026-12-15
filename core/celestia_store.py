@@ -7483,8 +7483,8 @@ CASINO_ROULETTE_REDS = {
     19, 21, 23, 25, 27, 30, 32, 34, 36,
 }
 
-CASINO_DAILY_REWARDS = [400, 500, 600, 750, 850, 950, 1200]
-CASINO_MINES_ALLOWED = (1, 3, 5, 7, 10, 15)
+CASINO_DAILY_REWARDS = [300, 400, 500, 600, 700, 850, 1000]
+CASINO_MINES_ALLOWED = (3, 5, 7, 10, 15)
 
 
 def get_casino_config():
@@ -7663,7 +7663,7 @@ def claim_casino_rescue(tg_id, display_name=''):
             mins = int(((10800 - diff) % 3600) // 60)
             return None, f"Recarga gratis disponible de nuevo en {hrs}h {mins:02d}m."
 
-    grant = 250
+    grant = 200
     w['chips'] = chips + grant
     w['last_rescue_at'] = _now_iso()
     if display_name:
@@ -7779,23 +7779,23 @@ def play_casino_slots(tg_id, bet_raw, display_name=''):
 
     if a == b == c:
         triple_map = {
-            '7️⃣': (45.0, "MEGA JACKPOT TRIPLE 7", True),
-            '👑': (25.0, "JACKPOT REAL TRIPLE CORONA", True),
-            '💎': (15.0, "TRIPLE DIAMANTE", False),
-            '🎤': (10.0, "TRIPLE MICRÓFONO IDOL", False),
-            '💜': (7.0, "TRIPLE CORAZÓN CELESTIA", False),
-            '🍋': (5.5, "TRIPLE LIMÓN", False),
-            '🍒': (5.0, "TRIPLE CEREZA", False),
+            '7️⃣': (60.0, "MEGA JACKPOT TRIPLE 7", True),
+            '👑': (35.0, "JACKPOT REAL TRIPLE CORONA", True),
+            '💎': (22.0, "TRIPLE DIAMANTE", False),
+            '🎤': (15.0, "TRIPLE MICRÓFONO IDOL", False),
+            '💜': (10.0, "TRIPLE CORAZÓN CELESTIA", False),
+            '🍋': (8.0, "TRIPLE LIMÓN", False),
+            '🍒': (7.0, "TRIPLE CEREZA", False),
         }
-        mult, label, is_jackpot = triple_map.get(a, (5.0, "TRIPLE COMBINACIÓN", False))
-    elif a == b or b == c or a == c:
-        pair_sym = a if (a == b or a == c) else b
+        mult, label, is_jackpot = triple_map.get(a, (7.0, "TRIPLE COMBINACIÓN", False))
+    elif a == b or b == c:
+        pair_sym = b
         if pair_sym in ('7️⃣', '👑', '💎'):
-            mult = 2.5
-            label = f"Par dorado ({pair_sym} {pair_sym})"
+            mult = 3.2
+            label = f"Par seguido dorado ({pair_sym} {pair_sym})"
         else:
-            mult = 1.65
-            label = f"Par afortunado ({pair_sym} {pair_sym})"
+            mult = 2.05
+            label = f"Par seguido ({pair_sym} {pair_sym})"
 
     payout = int(round(bet * mult))
     w['chips'] = int(w.get('chips') or 0) - bet + payout
@@ -7851,25 +7851,25 @@ def play_casino_roulette(tg_id, bet_raw, bet_type, bet_number=None, display_name
     color = 'green' if result_num == 0 else ('red' if result_num in CASINO_ROULETTE_REDS else 'black')
 
     won = False
-    mult = 0
+    mult = 0.0
     if bt == 'red' and color == 'red':
-        won, mult = True, 2
+        won, mult = True, 1.95
     elif bt == 'black' and color == 'black':
-        won, mult = True, 2
+        won, mult = True, 1.95
     elif bt == 'even' and result_num > 0 and result_num % 2 == 0:
-        won, mult = True, 2
+        won, mult = True, 1.95
     elif bt == 'odd' and result_num % 2 == 1:
-        won, mult = True, 2
+        won, mult = True, 1.95
     elif bt == 'low' and 1 <= result_num <= 18:
-        won, mult = True, 2
+        won, mult = True, 1.95
     elif bt == 'high' and 19 <= result_num <= 36:
-        won, mult = True, 2
+        won, mult = True, 1.95
     elif bt == 'zero' and result_num == 0:
-        won, mult = True, 36
+        won, mult = True, 35.0
     elif bt == 'number' and result_num == chosen_num:
-        won, mult = True, 36
+        won, mult = True, 35.0
 
-    payout = int(bet * mult) if won else 0
+    payout = int(round(bet * mult)) if won else 0
     w['chips'] = int(w.get('chips') or 0) - bet + payout
     net = payout - bet
     color_es = {'red': 'Rojo', 'black': 'Negro', 'green': 'Verde'}[color]
@@ -7929,15 +7929,15 @@ def play_casino_dice(tg_id, bet_raw, pick_type, pick_number=None, display_name='
     won = False
     mult = 0.0
     if pt == 'low' and roll <= 3:
-        won, mult = True, 1.94
+        won, mult = True, 1.88
     elif pt == 'high' and roll >= 4:
-        won, mult = True, 1.94
+        won, mult = True, 1.88
     elif pt == 'even' and roll % 2 == 0:
-        won, mult = True, 1.94
+        won, mult = True, 1.88
     elif pt == 'odd' and roll % 2 == 1:
-        won, mult = True, 1.94
+        won, mult = True, 1.88
     elif pt == 'exact' and roll == exact_n:
-        won, mult = True, 5.8
+        won, mult = True, 5.6
 
     payout = int(round(bet * mult)) if won else 0
     w['chips'] = int(w.get('chips') or 0) - bet + payout
@@ -7967,9 +7967,27 @@ def _bj_new_deck():
     import random
     suits = ['♠', '♥', '♦', '♣']
     ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
-    deck = [{'r': r, 's': s} for s in suits for r in ranks]
+    deck = [{'r': r, 's': s} for _ in range(6) for s in suits for r in ranks]
     random.shuffle(deck)
     return deck
+
+
+def _bj_is_soft_17(cards):
+    total = 0
+    aces = 0
+    for c in cards:
+        r = c['r']
+        if r == 'A':
+            total += 11
+            aces += 1
+        elif r in ('K', 'Q', 'J'):
+            total += 10
+        else:
+            total += int(r)
+    while total > 21 and aces > 0:
+        total -= 10
+        aces -= 1
+    return total == 17 and aces > 0
 
 
 def _bj_hand_value(cards):
@@ -8078,8 +8096,8 @@ def play_casino_bj_deal(tg_id, bet_raw, display_name=''):
     if pv == 21:
         if dv == 21:
             return _bj_finish_hand(uid, state, wallets, w, bet, 'push', "Empate de Blackjack (apuesta devuelta)."), ''
-        payout = int(round(bet * 2.5))
-        return _bj_finish_hand(uid, state, wallets, w, payout, 'blackjack', "¡BLACKJACK NATURAL 21! Pagó 2.5×"), ''
+        payout = int(round(bet * 2.3))
+        return _bj_finish_hand(uid, state, wallets, w, payout, 'blackjack', "¡BLACKJACK NATURAL 21! Pagó 2.3×"), ''
 
     wallets[key] = w
     _save_casino_wallets(wallets)
@@ -8137,8 +8155,8 @@ def play_casino_bj_action(tg_id, move, display_name=''):
             _set_json(f"{CASINO_BJ_PREFIX}{uid}", state)
             return _bj_public_state(state, w), ''
 
-    # Stand: turno de la banca (pide hasta 17)
-    while _bj_hand_value(dealer) < 17 and deck:
+    # Stand: turno de la banca (pide en <17 y en 17 suave)
+    while (_bj_hand_value(dealer) < 17 or _bj_is_soft_17(dealer)) and deck:
         dealer.append(deck.pop())
     pv = _bj_hand_value(player)
     dv = _bj_hand_value(dealer)
@@ -8168,7 +8186,7 @@ def _mines_multiplier(mines_count, revealed_count):
         prob *= (numer / denom)
     if prob <= 0:
         return 100.0
-    return min(100.0, max(1.01, round(0.97 / prob, 2)))
+    return min(100.0, max(1.01, round(0.94 / prob, 2)))
 
 
 def _mines_public_state(state, wallet):
@@ -8208,14 +8226,14 @@ def get_casino_mines_state(tg_id, display_name=''):
     if not isinstance(st, dict) or st.get('status') != 'playing':
         return {
             'status': 'idle',
-            'mines_count': 3,
+            'mines_count': 5,
             'revealed': [],
             'mines': [],
             'exploded_cell': None,
             'current_multiplier': 1.0,
-            'next_multiplier': _mines_multiplier(3, 1),
+            'next_multiplier': _mines_multiplier(5, 1),
             'current_payout': 0,
-            'safe_remaining': 22,
+            'safe_remaining': 20,
             'can_cashout': False,
             'message': 'Elige cuántas minas esconder y abre las cajas para encontrar diamantes.',
             'wallet': w,
@@ -8240,7 +8258,7 @@ def _mines_finish_game(uid, state, wallets, w, payout, status_code, msg_text, fo
     return _mines_public_state(state, w)
 
 
-def play_casino_mines_start(tg_id, bet_raw, mines_raw=3, display_name=''):
+def play_casino_mines_start(tg_id, bet_raw, mines_raw=5, display_name=''):
     import random
     uid = int(tg_id)
     key = str(uid)
@@ -8258,7 +8276,7 @@ def play_casino_mines_start(tg_id, bet_raw, mines_raw=3, display_name=''):
     try:
         mines_count = int(mines_raw)
     except (ValueError, TypeError):
-        mines_count = 3
+        mines_count = 5
     if mines_count not in CASINO_MINES_ALLOWED:
         return None, f"Elige un número de minas válido ({', '.join(str(x) for x in CASINO_MINES_ALLOWED)})."
 
