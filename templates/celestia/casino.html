@@ -115,8 +115,59 @@
         transform-origin: 150px 150px;
         transition: transform 2.2s cubic-bezier(0.14, 0.82, 0.2, 1);
     }
+    .mine-tile {
+        background: linear-gradient(155deg, #162442 0%, #0b1326 60%, #070d1c 100%);
+        border: 1.5px solid rgba(212, 175, 55, 0.35);
+        box-shadow:
+            inset 0 1px 0 rgba(255, 255, 255, 0.12),
+            0 4px 10px rgba(0, 0, 0, 0.45);
+        transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .mine-tile:hover:not(:disabled) {
+        border-color: rgba(250, 204, 21, 0.78);
+        transform: translateY(-1px);
+    }
+    .mine-tile:active:not(:disabled) {
+        transform: scale(0.94);
+    }
+    .mine-tile-gem {
+        background: radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.42) 0%, #062c22 72%, #041d17 100%);
+        border: 1.5px solid rgba(52, 211, 153, 0.85);
+        box-shadow: inset 0 0 14px rgba(16, 185, 129, 0.35), 0 0 12px rgba(16, 185, 129, 0.25);
+        animation: tilePop 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .mine-tile-boom {
+        background: radial-gradient(circle at 50% 40%, rgba(244, 63, 94, 0.65) 0%, #4c0519 72%, #29030e 100%);
+        border: 1.5px solid rgba(251, 113, 133, 0.95);
+        box-shadow: 0 0 18px rgba(244, 63, 94, 0.55);
+        animation: mineShake 340ms ease-in-out;
+    }
+    .mine-tile-missed {
+        background: rgba(76, 5, 25, 0.58);
+        border: 1px solid rgba(251, 113, 133, 0.4);
+    }
+    .lobby-card {
+        transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, box-shadow 180ms ease;
+    }
+    .lobby-card:hover {
+        transform: translateY(-2px);
+    }
+    .lobby-card:active {
+        transform: scale(0.98);
+    }
+    @keyframes tilePop {
+        0% { transform: scale(0.76); opacity: 0.4; }
+        65% { transform: scale(1.07); opacity: 1; }
+        100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes mineShake {
+        0%, 100% { transform: translateX(0); }
+        20% { transform: translateX(-5px) rotate(-3deg); }
+        45% { transform: translateX(5px) rotate(3deg); }
+        70% { transform: translateX(-3px) rotate(-1deg); }
+    }
     @media (prefers-reduced-motion: reduce) {
-        .reel-snap, .card-flip-in, .die-throw, .win-pulse { animation: none; }
+        .reel-snap, .card-flip-in, .die-throw, .win-pulse, .mine-tile-gem, .mine-tile-boom { animation: none; }
         #rouletteWheelGroup, #rouletteBallOrbit { transition: none; }
     }
 </style>
@@ -197,34 +248,150 @@
         <div id="casinoToast" class="hidden mt-3 rounded-xl px-3.5 py-2.5 text-xs font-bold"></div>
     </section>
 
-    <!-- SALAS DEL CASINO (SELECTOR VISUAL CON ICONOS REALES) -->
-    <nav class="grid grid-cols-5 gap-1.5" role="tablist">
-        <button type="button" id="tabBtn-slots" onclick="switchGameTab('slots')"
-                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold transition-all border">
-            <span class="text-lg leading-none">🎰</span>
-            <span>Slots</span>
+    <!-- BARRA PRINCIPAL: SALÓN DE JUEGOS / TOP -->
+    <nav class="grid grid-cols-2 gap-2" role="tablist">
+        <button type="button" id="navMain-lobby" onclick="switchGameTab('lobby')"
+                class="min-h-[46px] rounded-2xl px-3 flex items-center justify-center gap-2 text-xs font-extrabold transition-all border whitespace-nowrap">
+            <span>🏛️</span>
+            <span>Juegos del Casino (5)</span>
         </button>
-        <button type="button" id="tabBtn-blackjack" onclick="switchGameTab('blackjack')"
-                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border">
-            <span class="text-lg leading-none">🃏</span>
-            <span>21</span>
-        </button>
-        <button type="button" id="tabBtn-roulette" onclick="switchGameTab('roulette')"
-                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border">
-            <span class="text-lg leading-none">🎡</span>
-            <span>Ruleta</span>
-        </button>
-        <button type="button" id="tabBtn-dice" onclick="switchGameTab('dice')"
-                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border">
-            <span class="text-lg leading-none">🎲</span>
-            <span>Dado</span>
-        </button>
-        <button type="button" id="tabBtn-ranking" onclick="switchGameTab('ranking')"
-                class="game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border">
-            <span class="text-lg leading-none">🏆</span>
-            <span>Top</span>
+        <button type="button" id="navMain-ranking" onclick="switchGameTab('ranking')"
+                class="min-h-[46px] rounded-2xl px-3 flex items-center justify-center gap-2 text-xs font-bold transition-all border whitespace-nowrap">
+            <span>🏆</span>
+            <span>Salón de la Fama</span>
         </button>
     </nav>
+
+    <!-- BARRA RÁPIDA DE MESA ACTIVA (visible al entrar a un juego) -->
+    <div id="activeGameHeader" class="hidden rounded-2xl bg-[#0b1528]/95 border border-amber-400/30 px-3 py-2 flex items-center justify-between gap-2 shadow">
+        <button type="button" onclick="switchGameTab('lobby')"
+                class="min-h-[38px] px-3 rounded-xl bg-black/50 border border-amber-300/30 text-amber-200 hover:border-amber-300/70 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0">
+            <span>←</span>
+            <span>Todos los juegos</span>
+        </button>
+        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            <button type="button" onclick="switchGameTab('slots')" data-quick="slots" title="Tragamonedas"
+                    class="quick-room-btn w-9 h-9 rounded-xl border text-base flex items-center justify-center shrink-0 transition-all">🎰</button>
+            <button type="button" onclick="switchGameTab('blackjack')" data-quick="blackjack" title="Blackjack 21"
+                    class="quick-room-btn w-9 h-9 rounded-xl border text-base flex items-center justify-center shrink-0 transition-all">🃏</button>
+            <button type="button" onclick="switchGameTab('roulette')" data-quick="roulette" title="Ruleta Europea"
+                    class="quick-room-btn w-9 h-9 rounded-xl border text-base flex items-center justify-center shrink-0 transition-all">🎡</button>
+            <button type="button" onclick="switchGameTab('dice')" data-quick="dice" title="Dado Royale"
+                    class="quick-room-btn w-9 h-9 rounded-xl border text-base flex items-center justify-center shrink-0 transition-all">🎲</button>
+            <button type="button" onclick="switchGameTab('mines')" data-quick="mines" title="Buscaminas VIP"
+                    class="quick-room-btn w-9 h-9 rounded-xl border text-base flex items-center justify-center shrink-0 transition-all">💣</button>
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- MENÚ VISUAL: SALÓN DE JUEGOS DEL CASINO                            -->
+    <!-- ================================================================== -->
+    <section id="panel-lobby" class="game-panel flex flex-col gap-3">
+        <div class="flex items-baseline justify-between px-1">
+            <h2 class="font-serif text-base font-black text-amber-200 tracking-wide">Elige tu mesa</h2>
+            <span class="text-[11px] text-amber-100/60">5 juegos · Premios balanceados</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+            <!-- Card 1: Tragamonedas Royale -->
+            <button type="button" onclick="switchGameTab('slots')"
+                    class="lobby-card text-left rounded-3xl p-4 bg-gradient-to-br from-[#35131f] via-[#1c0c14] to-[#0c0710] border border-amber-400/45 shadow-xl flex flex-col justify-between gap-3 min-h-[146px] relative overflow-hidden">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-300 via-yellow-500 to-amber-700 text-slate-950 flex items-center justify-center text-2xl shadow-lg">
+                        🎰
+                    </div>
+                    <span class="font-mono text-[11px] font-black text-amber-300 tabular-nums">Hasta ×45</span>
+                </div>
+                <div>
+                    <h3 class="font-serif text-sm font-black text-amber-100 leading-tight">Tragamonedas</h3>
+                    <p class="text-[11px] text-amber-100/65 mt-1 leading-snug">3 rodillos reales, pares y Mega Jackpot 7️⃣7️⃣7️⃣.</p>
+                </div>
+                <div class="text-[11px] font-extrabold text-amber-300 flex items-center justify-between pt-1 border-t border-amber-400/15">
+                    <span>Entrar al gabinete</span>
+                    <span>→</span>
+                </div>
+            </button>
+
+            <!-- Card 2: Buscaminas VIP (NUEVO) -->
+            <button type="button" onclick="switchGameTab('mines')"
+                    class="lobby-card text-left rounded-3xl p-4 bg-gradient-to-br from-[#0f2f2b] via-[#0a1d24] to-[#071019] border border-emerald-400/50 shadow-xl flex flex-col justify-between gap-3 min-h-[146px] relative overflow-hidden">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-300 via-teal-500 to-emerald-800 text-slate-950 flex items-center justify-center text-2xl shadow-lg">
+                        💣
+                    </div>
+                    <span id="lobbyMinesBadge" class="font-mono text-[11px] font-black text-emerald-300 tabular-nums">Hasta ×100</span>
+                </div>
+                <div>
+                    <h3 class="font-serif text-sm font-black text-emerald-100 leading-tight">Buscaminas VIP</h3>
+                    <p class="text-[11px] text-emerald-100/65 mt-1 leading-snug">Destapa diamantes 5×5 y retira antes de explotar.</p>
+                </div>
+                <div class="text-[11px] font-extrabold text-emerald-300 flex items-center justify-between pt-1 border-t border-emerald-400/15">
+                    <span>Abrir tablero</span>
+                    <span>→</span>
+                </div>
+            </button>
+
+            <!-- Card 3: Blackjack 21 -->
+            <button type="button" onclick="switchGameTab('blackjack')"
+                    class="lobby-card text-left rounded-3xl p-4 bg-gradient-to-br from-[#123c2c] via-[#0c261c] to-[#071612] border border-amber-400/35 shadow-xl flex flex-col justify-between gap-3 min-h-[146px] relative overflow-hidden">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-stone-100 via-amber-100 to-stone-300 text-rose-700 flex items-center justify-center text-2xl shadow-lg font-serif font-black">
+                        ♠
+                    </div>
+                    <span id="lobbyBjBadge" class="font-mono text-[11px] font-black text-amber-300 tabular-nums">Paga 3:2</span>
+                </div>
+                <div>
+                    <h3 class="font-serif text-sm font-black text-amber-100 leading-tight">Blackjack 21</h3>
+                    <p class="text-[11px] text-emerald-100/65 mt-1 leading-snug">Mesa clásica contra la banca. Pide, plántate o dobla.</p>
+                </div>
+                <div class="text-[11px] font-extrabold text-amber-300 flex items-center justify-between pt-1 border-t border-amber-400/15">
+                    <span>Sentarse a la mesa</span>
+                    <span>→</span>
+                </div>
+            </button>
+
+            <!-- Card 4: Ruleta Europea -->
+            <button type="button" onclick="switchGameTab('roulette')"
+                    class="lobby-card text-left rounded-3xl p-4 bg-gradient-to-br from-[#341812] via-[#1c0f0e] to-[#0d080a] border border-amber-400/35 shadow-xl flex flex-col justify-between gap-3 min-h-[146px] relative overflow-hidden">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-500 via-red-700 to-amber-800 text-white flex items-center justify-center text-2xl shadow-lg">
+                        🎡
+                    </div>
+                    <span class="font-mono text-[11px] font-black text-amber-300 tabular-nums">Hasta ×36</span>
+                </div>
+                <div>
+                    <h3 class="font-serif text-sm font-black text-amber-100 leading-tight">Ruleta Europea</h3>
+                    <p class="text-[11px] text-amber-100/65 mt-1 leading-snug">37 números reales (0–36), color, par/impar o pleno.</p>
+                </div>
+                <div class="text-[11px] font-extrabold text-amber-300 flex items-center justify-between pt-1 border-t border-amber-400/15">
+                    <span>Girar la rueda</span>
+                    <span>→</span>
+                </div>
+            </button>
+
+            <!-- Card 5: Dado Royale (ancho completo elegante) -->
+            <button type="button" onclick="switchGameTab('dice')"
+                    class="lobby-card col-span-2 text-left rounded-3xl p-4 bg-gradient-to-r from-[#122a3a] via-[#0e202d] to-[#0a1420] border border-amber-400/35 shadow-xl flex items-center justify-between gap-4 relative overflow-hidden">
+                <div class="flex items-center gap-3.5 min-w-0">
+                    <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-white via-stone-100 to-stone-300 text-slate-900 flex items-center justify-center text-2xl shadow-lg shrink-0">
+                        🎲
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <h3 class="font-serif text-sm font-black text-amber-100 leading-tight">Dado Royale</h3>
+                            <span class="text-[11px] font-mono font-bold text-amber-300 tabular-nums">· ×1.94 / ×5.8</span>
+                        </div>
+                        <p class="text-[11px] text-slate-300/75 mt-0.5 leading-snug">Rápido y directo: elige rango, par/impar o acierta la cara exacta.</p>
+                    </div>
+                </div>
+                <span class="text-xs font-extrabold text-amber-300 whitespace-nowrap shrink-0">Jugar →</span>
+            </button>
+        </div>
+
+        <p class="text-center text-[11px] text-amber-100/50 pt-1">
+            Fichas 100% gratis de ocio · Todos los juegos calibrados (~97% retorno)
+        </p>
+    </section>
 
     <!-- BANDEJA DE FICHAS DE PÓKER (APUESTA TÁCTIL) -->
     <div id="betBarWrap" class="rounded-2xl bg-[#0b1528]/95 border border-amber-400/25 px-4 py-3 flex flex-col gap-2.5 shadow-lg">
@@ -271,11 +438,11 @@
         <div class="rounded-2xl bg-gradient-to-b from-[#2b0915] via-[#1a060e] to-[#0d0308] border border-amber-400/50 px-3 py-2.5 text-center shadow-inner">
             <p class="font-serif text-[11px] font-bold tracking-[0.22em] text-amber-300 uppercase">Celestia Royal Slots</p>
             <div class="flex items-center justify-center gap-4 mt-1 text-xs font-mono font-extrabold tabular-nums">
-                <span class="text-amber-200">7️⃣ 7️⃣ 7️⃣ <span class="text-yellow-400">×25</span></span>
+                <span class="text-amber-200">7️⃣ 7️⃣ 7️⃣ <span class="text-yellow-400">×45</span></span>
                 <span class="text-amber-500/50">|</span>
-                <span class="text-amber-200">👑 👑 👑 <span class="text-yellow-400">×15</span></span>
+                <span class="text-amber-200">👑 👑 👑 <span class="text-yellow-400">×25</span></span>
                 <span class="text-amber-500/50">|</span>
-                <span class="text-amber-200">💎 💎 💎 <span class="text-yellow-400">×10</span></span>
+                <span class="text-amber-200">💎 💎 💎 <span class="text-yellow-400">×15</span></span>
             </div>
         </div>
 
@@ -322,11 +489,11 @@
 
         <!-- Tabla de pagos elegante -->
         <div class="rounded-xl bg-black/45 border border-amber-400/15 p-2.5 grid grid-cols-3 gap-1.5 text-center text-[11px] font-mono tabular-nums text-amber-100/80">
-            <div>🎤×3 · <strong class="text-amber-300">×7</strong></div>
-            <div>💜×3 · <strong class="text-amber-300">×5</strong></div>
-            <div>🍒/🍋×3 · <strong class="text-amber-300">×4</strong></div>
+            <div>🎤×3 · <strong class="text-amber-300">×10</strong></div>
+            <div>💜×3 · <strong class="text-amber-300">×7</strong></div>
+            <div>🍋×3 <strong class="text-amber-300">×5.5</strong> · 🍒×3 <strong class="text-amber-300">×5</strong></div>
             <div class="col-span-3 pt-1 border-t border-white/10 text-[10.5px] text-amber-200/70">
-                Par 7️⃣/👑/💎 paga <strong class="text-amber-300">×2</strong> · Cualquier par paga <strong class="text-amber-300">×1.4</strong>
+                Par 7️⃣/👑/💎 paga <strong class="text-amber-300">×2.5</strong> · Cualquier par paga <strong class="text-amber-300">×1.65</strong>
             </div>
         </div>
     </section>
@@ -494,17 +661,17 @@
             </button>
             <button type="button" onclick="selectRouletteBet('zero')" data-rbet="zero"
                     class="rbet-btn min-h-[42px] rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-800 text-white font-extrabold text-xs shadow">
-                🍀 VERDE 0 (×18)
+                🍀 VERDE 0 (×36)
             </button>
             <button type="button" onclick="selectRouletteBet('number')" data-rbet="number"
                     class="rbet-btn min-h-[42px] rounded-xl bg-gradient-to-b from-amber-600/80 to-amber-900/90 border border-amber-300/60 text-amber-100 font-extrabold text-xs">
-                🎯 PLENO #<span id="exactNumLabel">7</span> (×35)
+                🎯 PLENO #<span id="exactNumLabel">7</span> (×36)
             </button>
         </div>
 
         <!-- Tablero interactivo de números 0-36 al elegir Pleno -->
         <div id="rouletteExactWrap" class="hidden rounded-2xl bg-black/45 border border-amber-400/40 p-2.5 flex flex-col gap-2">
-            <p class="text-[11px] font-bold text-amber-200 text-center">Toca tu número de la suerte (paga ×35):</p>
+            <p class="text-[11px] font-bold text-amber-200 text-center">Toca tu número de la suerte (paga ×36):</p>
             <div id="rouletteNumberBoard" class="grid grid-cols-6 gap-1"></div>
         </div>
 
@@ -520,7 +687,7 @@
     <section id="panel-dice" class="game-panel hidden felt-mahogany rounded-3xl p-5 flex flex-col gap-4 relative overflow-hidden">
         <div class="flex items-center justify-between gap-2">
             <h2 class="font-serif text-base font-black text-amber-200 tracking-wide">Dado Royale</h2>
-            <span class="text-xs font-mono text-amber-200/80">Rango ×1.95 · Exacto ×5.5</span>
+            <span class="text-xs font-mono text-amber-200/80">Rango ×1.94 · Exacto ×5.8</span>
         </div>
 
         <!-- Bandeja de lanzamiento con Dado de Marfil con puntos reales -->
@@ -534,14 +701,14 @@
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="selectDicePick('low')" data-dpick="low" class="dpick-btn min-h-[44px] rounded-xl font-extrabold text-xs">Bajo 1–3 (×1.95)</button>
-            <button type="button" onclick="selectDicePick('high')" data-dpick="high" class="dpick-btn min-h-[44px] rounded-xl font-extrabold text-xs">Alto 4–6 (×1.95)</button>
-            <button type="button" onclick="selectDicePick('even')" data-dpick="even" class="dpick-btn min-h-[42px] rounded-xl font-bold text-xs">Par (×1.95)</button>
-            <button type="button" onclick="selectDicePick('odd')" data-dpick="odd" class="dpick-btn min-h-[42px] rounded-xl font-bold text-xs">Impar (×1.95)</button>
+            <button type="button" onclick="selectDicePick('low')" data-dpick="low" class="dpick-btn min-h-[44px] rounded-xl font-extrabold text-xs">Bajo 1–3 (×1.94)</button>
+            <button type="button" onclick="selectDicePick('high')" data-dpick="high" class="dpick-btn min-h-[44px] rounded-xl font-extrabold text-xs">Alto 4–6 (×1.94)</button>
+            <button type="button" onclick="selectDicePick('even')" data-dpick="even" class="dpick-btn min-h-[42px] rounded-xl font-bold text-xs">Par (×1.94)</button>
+            <button type="button" onclick="selectDicePick('odd')" data-dpick="odd" class="dpick-btn min-h-[42px] rounded-xl font-bold text-xs">Impar (×1.94)</button>
         </div>
 
         <div class="rounded-2xl bg-black/30 border border-amber-300/25 p-2.5 flex flex-col gap-2">
-            <span class="text-[11px] font-bold text-amber-200/85 text-center">Cara exacta (paga ×5.5)</span>
+            <span class="text-[11px] font-bold text-amber-200/85 text-center">Cara exacta (paga ×5.8)</span>
             <div class="grid grid-cols-6 gap-1.5">
                 <button type="button" onclick="selectDiceExact(1)" data-dexact="1" class="dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white">⚀</button>
                 <button type="button" onclick="selectDiceExact(2)" data-dexact="2" class="dexact-btn min-h-[44px] rounded-xl bg-black/50 border border-white/15 text-2xl text-white">⚁</button>
@@ -556,6 +723,64 @@
                 class="gold-cta w-full min-h-[52px] rounded-2xl font-serif font-black text-base tracking-wider uppercase disabled:opacity-50">
             🎲 LANZAR DADO
         </button>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- JUEGO 5: BUSCAMINAS VIP — BÓVEDA DE DIAMANTES 5×5                  -->
+    <!-- ================================================================== -->
+    <section id="panel-mines" class="game-panel hidden felt-mahogany rounded-3xl p-4 sm:p-5 flex flex-col gap-3.5 relative overflow-hidden">
+        <div class="flex items-center justify-between gap-2">
+            <div>
+                <h2 class="font-serif text-base font-black text-amber-200 tracking-wide">Buscaminas VIP</h2>
+                <p class="text-[11px] text-emerald-100/70">Tablero 5×5 · Retira cuando quieras</p>
+            </div>
+            <div class="text-right font-mono tabular-nums">
+                <div class="text-xs font-black text-emerald-300">Actual: <span id="minesCurMult">×1.00</span></div>
+                <div class="text-[11px] text-amber-200/80">Siguiente: <span id="minesNextMult">×1.10</span></div>
+            </div>
+        </div>
+
+        <!-- Selector de minas (dificultad) -->
+        <div class="rounded-2xl bg-black/35 border border-amber-300/25 p-2.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between text-[11px]">
+                <span class="font-bold text-amber-100/85">Cantidad de minas escondidas</span>
+                <span class="font-mono text-emerald-300 font-bold tabular-nums" id="minesSafeCounter">22 diamantes seguros</span>
+            </div>
+            <div id="minesCountWrap" class="grid grid-cols-6 gap-1.5">
+                <button type="button" onclick="selectMinesCount(1)" data-mcount="1" class="mcount-btn min-h-[38px] rounded-xl font-mono text-xs font-extrabold border transition-all">1💣</button>
+                <button type="button" onclick="selectMinesCount(3)" data-mcount="3" class="mcount-btn min-h-[38px] rounded-xl font-mono text-xs font-extrabold border transition-all">3💣</button>
+                <button type="button" onclick="selectMinesCount(5)" data-mcount="5" class="mcount-btn min-h-[38px] rounded-xl font-mono text-xs font-extrabold border transition-all">5💣</button>
+                <button type="button" onclick="selectMinesCount(7)" data-mcount="7" class="mcount-btn min-h-[38px] rounded-xl font-mono text-xs font-extrabold border transition-all">7💣</button>
+                <button type="button" onclick="selectMinesCount(10)" data-mcount="10" class="mcount-btn min-h-[38px] rounded-xl font-mono text-xs font-extrabold border transition-all">10💣</button>
+                <button type="button" onclick="selectMinesCount(15)" data-mcount="15" class="mcount-btn min-h-[38px] rounded-xl font-mono text-xs font-extrabold border transition-all">15💣</button>
+            </div>
+        </div>
+
+        <!-- Tablero 5×5 de Bóvedas -->
+        <div class="rounded-2xl bg-black/45 border border-amber-400/35 p-2.5 shadow-inner">
+            <div id="minesGrid" class="grid grid-cols-5 gap-2"></div>
+        </div>
+
+        <!-- Banner de estado -->
+        <div class="rounded-xl bg-black/50 border border-amber-400/25 px-3 py-2 text-center">
+            <p id="minesMsg" class="text-xs font-bold text-amber-100 min-h-[18px]">
+                Elige cuántas minas esconder y pulsa Empezar partida.
+            </p>
+        </div>
+
+        <!-- Controles principales -->
+        <div id="minesIdleBtns">
+            <button type="button" id="minesStartBtn" onclick="minesStart()"
+                    class="gold-cta w-full min-h-[52px] rounded-2xl font-serif font-black text-base tracking-wider uppercase disabled:opacity-50">
+                💣 EMPEZAR BUSCAMINAS
+            </button>
+        </div>
+        <div id="minesPlayBtns" class="hidden">
+            <button type="button" id="minesCashoutBtn" onclick="minesCashout()" disabled
+                    class="w-full min-h-[52px] rounded-2xl bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-700 text-slate-950 font-serif font-black text-base tracking-wide shadow-[0_6px_20px_rgba(16,185,129,0.4)] disabled:opacity-45 disabled:cursor-not-allowed transition-all active:scale-[0.98]">
+                💰 RETIRAR GANANCIA
+            </button>
+        </div>
     </section>
 
     <!-- ================================================================== -->
@@ -583,7 +808,10 @@ const TG_ID = "{{ tg_id }}";
 const TG_USERNAME = "{{ tg_username|escapejs }}";
 let walletState = {{ wallet_json|safe }};
 let bjState = {{ bj_state_json|safe }};
+let minesState = {{ mines_state_json|safe }};
 let leaderboardData = {{ leaderboard_json|safe }};
+let selectedMinesCount = (minesState && minesState.mines_count) ? Number(minesState.mines_count) : 3;
+let activeView = 'lobby';
 
 let currentBet = 50;
 let rouletteBetType = 'red';
@@ -785,16 +1013,62 @@ async function apiCall(payload) {
 }
 
 function switchGameTab(tab) {
+    activeView = tab;
     document.querySelectorAll('.game-panel').forEach(p => p.classList.add('hidden'));
-    document.getElementById('panel-' + tab).classList.remove('hidden');
-    document.querySelectorAll('.game-tab').forEach(b => {
-        b.className = 'game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-all border bg-[#0b1528] border-white/10 text-slate-300 hover:border-amber-400/40';
+    const panel = document.getElementById('panel-' + tab);
+    if (panel) panel.classList.remove('hidden');
+
+    const isGame = ['slots', 'blackjack', 'roulette', 'dice', 'mines'].includes(tab);
+    const navLobby = document.getElementById('navMain-lobby');
+    const navRank = document.getElementById('navMain-ranking');
+    const activeCls = 'min-h-[46px] rounded-2xl px-3 flex items-center justify-center gap-2 text-xs font-extrabold transition-all border whitespace-nowrap bg-gradient-to-b from-amber-300 via-amber-400 to-amber-600 border-amber-200 text-slate-950 shadow-[0_6px_18px_rgba(245,158,11,0.3)]';
+    const idleCls = 'min-h-[46px] rounded-2xl px-3 flex items-center justify-center gap-2 text-xs font-bold transition-all border whitespace-nowrap bg-[#0b1528] border-white/10 text-slate-200 hover:border-amber-400/45';
+
+    if (navLobby && navRank) {
+        navLobby.className = (tab === 'lobby' || isGame) ? activeCls : idleCls;
+        navRank.className = (tab === 'ranking') ? activeCls : idleCls;
+    }
+
+    const activeBar = document.getElementById('activeGameHeader');
+    if (activeBar) activeBar.classList.toggle('hidden', !isGame);
+
+    document.querySelectorAll('.quick-room-btn').forEach(b => {
+        const on = b.dataset.quick === tab;
+        b.className = 'quick-room-btn w-9 h-9 rounded-xl border text-base flex items-center justify-center shrink-0 transition-all ' + (
+            on
+                ? 'bg-gradient-to-b from-amber-300 to-amber-500 border-amber-100 shadow-md scale-105'
+                : 'bg-black/45 border-white/15 opacity-75 hover:opacity-100 hover:border-amber-400/50'
+        );
     });
-    const active = document.getElementById('tabBtn-' + tab);
-    active.className = 'game-tab min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold transition-all border bg-gradient-to-b from-amber-300 via-amber-400 to-amber-600 border-amber-200 text-slate-950 shadow-[0_6px_18px_rgba(245,158,11,0.35)]';
-    document.getElementById('betBarWrap').classList.toggle('hidden', tab === 'ranking');
+
+    document.getElementById('betBarWrap').classList.toggle('hidden', !isGame);
     if (tab === 'ranking') refreshLeaderboard();
+    if (tab === 'mines') renderMines();
+    if (tab === 'lobby') updateLobbyActiveBadges();
     playTone(430, 45, 'sine', 0.03);
+}
+
+function updateLobbyActiveBadges() {
+    const bjBadge = document.getElementById('lobbyBjBadge');
+    if (bjBadge) {
+        if (bjState && bjState.status === 'playing') {
+            bjBadge.textContent = 'En curso';
+            bjBadge.className = 'font-mono text-[11px] font-black text-emerald-300 tabular-nums';
+        } else {
+            bjBadge.textContent = 'Paga 3:2';
+            bjBadge.className = 'font-mono text-[11px] font-black text-amber-300 tabular-nums';
+        }
+    }
+    const mBadge = document.getElementById('lobbyMinesBadge');
+    if (mBadge) {
+        if (minesState && minesState.status === 'playing') {
+            mBadge.textContent = 'En curso';
+            mBadge.className = 'font-mono text-[11px] font-black text-amber-300 tabular-nums';
+        } else {
+            mBadge.textContent = 'Hasta ×100';
+            mBadge.className = 'font-mono text-[11px] font-black text-emerald-300 tabular-nums';
+        }
+    }
 }
 
 function setBet(val) {
@@ -963,6 +1237,7 @@ function renderBlackjack() {
     idleCtl.classList.toggle('hidden', isPlaying);
     playCtl.classList.toggle('hidden', !isPlaying);
     dblBtn.disabled = !bjState.can_double;
+    updateLobbyActiveBadges();
 }
 
 async function bjDeal() {
@@ -1246,14 +1521,187 @@ async function refreshLeaderboard() {
     } catch (e) {}
 }
 
+
+// ==================================================================
+// JUEGO 5: BUSCAMINAS VIP (5×5)
+// ==================================================================
+function calcMinesPreviewMult(mCount, revealedCount) {
+    if (revealedCount <= 0) return 1.0;
+    let prob = 1.0;
+    for (let i = 0; i < revealedCount; i++) {
+        prob *= (25 - mCount - i) / (25 - i);
+    }
+    if (prob <= 0) return 100.0;
+    return Math.min(100.0, Math.max(1.01, Math.round((0.97 / prob) * 100) / 100));
+}
+
+function selectMinesCount(n) {
+    if (minesState && minesState.status === 'playing') return;
+    selectedMinesCount = n;
+    renderMines();
+    playTone(500, 35, 'triangle', 0.03);
+}
+
+function renderMines() {
+    const st = minesState || { status: 'idle' };
+    const playing = st.status === 'playing';
+    const finished = st.status === 'boom' || st.status === 'cashed';
+    const mCount = playing ? Number(st.mines_count || selectedMinesCount) : selectedMinesCount;
+    const revealed = new Set((st.revealed || []).map(Number));
+    const mines = new Set((st.mines || []).map(Number));
+    const exploded = st.exploded_cell !== undefined && st.exploded_cell !== null ? Number(st.exploded_cell) : -1;
+
+    // Update mine count selector pills
+    document.querySelectorAll('.mcount-btn').forEach(b => {
+        const val = Number(b.dataset.mcount);
+        const on = val === mCount;
+        b.disabled = playing;
+        b.className = 'mcount-btn min-h-[38px] rounded-xl font-mono text-xs font-extrabold border transition-all ' + (
+            on
+                ? 'bg-gradient-to-b from-amber-300 to-amber-500 border-amber-100 text-slate-950 shadow'
+                : 'bg-black/45 border-white/15 text-amber-100/80 hover:border-amber-400/45'
+        ) + (playing ? ' opacity-55 cursor-not-allowed' : '');
+    });
+
+    const safeLeft = playing ? Number(st.safe_remaining || (25 - mCount - revealed.size)) : (25 - mCount);
+    const curMult = playing ? Number(st.current_multiplier || 1) : (finished && st.status === 'cashed' ? Number(st.current_multiplier || 1) : 1.0);
+    const nextMult = playing ? Number(st.next_multiplier || curMult) : calcMinesPreviewMult(mCount, 1);
+
+    document.getElementById('minesSafeCounter').textContent = `${safeLeft} diamantes seguros`;
+    document.getElementById('minesCurMult').textContent = `×${curMult.toFixed(2)}`;
+    document.getElementById('minesNextMult').textContent = `×${nextMult.toFixed(2)}`;
+
+    const grid = document.getElementById('minesGrid');
+    let cellsHtml = '';
+    for (let i = 0; i < 25; i++) {
+        const isRev = revealed.has(i);
+        const isMine = mines.has(i);
+        const isBoom = i === exploded;
+        if (isBoom) {
+            cellsHtml += `<button type="button" disabled class="mine-tile-boom aspect-square min-h-[50px] rounded-xl flex items-center justify-center text-2xl select-none">💥</button>`;
+        } else if (isRev) {
+            cellsHtml += `<button type="button" disabled class="mine-tile-gem aspect-square min-h-[50px] rounded-xl flex items-center justify-center text-2xl select-none">💎</button>`;
+        } else if (finished && isMine) {
+            cellsHtml += `<button type="button" disabled class="mine-tile-missed aspect-square min-h-[50px] rounded-xl flex items-center justify-center text-xl opacity-85 select-none">💣</button>`;
+        } else {
+            const canClick = playing && !busy;
+            cellsHtml += `<button type="button" ${canClick ? `onclick="minesReveal(${i})"` : 'disabled'}
+                class="mine-tile aspect-square min-h-[50px] rounded-xl flex items-center justify-center select-none ${canClick ? 'cursor-pointer' : 'opacity-75 cursor-default'}">
+                <span class="w-3 h-3 rotate-45 border border-amber-400/35 bg-amber-300/10"></span>
+            </button>`;
+        }
+    }
+    grid.innerHTML = cellsHtml;
+
+    const msgEl = document.getElementById('minesMsg');
+    if (st.message) {
+        msgEl.textContent = st.message;
+    } else {
+        msgEl.textContent = `Con ${mCount} ${mCount === 1 ? 'mina' : 'minas'}, tu primer diamante paga ×${calcMinesPreviewMult(mCount, 1).toFixed(2)}.`;
+    }
+    if (st.status === 'cashed') msgEl.className = 'text-xs font-extrabold text-emerald-300 min-h-[18px]';
+    else if (st.status === 'boom') msgEl.className = 'text-xs font-extrabold text-rose-300 min-h-[18px]';
+    else msgEl.className = 'text-xs font-bold text-amber-100 min-h-[18px]';
+
+    document.getElementById('minesIdleBtns').classList.toggle('hidden', playing);
+    document.getElementById('minesPlayBtns').classList.toggle('hidden', !playing);
+
+    const cashBtn = document.getElementById('minesCashoutBtn');
+    if (playing) {
+        const canCash = Boolean(st.can_cashout) && !busy;
+        cashBtn.disabled = !canCash;
+        if (revealed.size >= 1) {
+            cashBtn.textContent = `💰 RETIRAR +${Number(st.current_payout || 0).toLocaleString('es-ES')} FICHAS (×${curMult.toFixed(2)})`;
+        } else {
+            cashBtn.textContent = '💎 DESTAPA AL MENOS 1 DIAMANTE PARA RETIRAR';
+        }
+    }
+    updateLobbyActiveBadges();
+}
+
+async function minesStart() {
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('minesStartBtn');
+    btn.disabled = true;
+    playTone(390, 65, 'triangle', 0.05);
+    try {
+        const data = await apiCall({ action: 'mines_start', bet: currentBet, mines: selectedMinesCount });
+        if (!data.ok) {
+            showToast(data.error || 'No se pudo iniciar la partida.', 'err');
+            return;
+        }
+        minesState = data.mines;
+        walletState = data.wallet;
+        renderWallet();
+        renderMines();
+    } finally {
+        btn.disabled = false;
+        busy = false;
+        renderMines();
+    }
+}
+
+async function minesReveal(cellIdx) {
+    if (busy || !minesState || minesState.status !== 'playing') return;
+    busy = true;
+    try {
+        const data = await apiCall({ action: 'mines_reveal', cell: cellIdx });
+        if (!data.ok) {
+            showToast(data.error || 'No se pudo abrir la casilla.', 'err');
+            return;
+        }
+        minesState = data.mines;
+        walletState = data.wallet;
+        renderWallet();
+        if (minesState.status === 'boom') {
+            playTone(130, 260, 'sawtooth', 0.07);
+            setTimeout(() => playTone(95, 280, 'sawtooth', 0.06), 110);
+        } else if (minesState.status === 'cashed') {
+            playWinChime(true);
+            burstGoldConfetti(80);
+            showToast(`💎 ¡Tablero completado! +${Number(minesState.payout || 0).toLocaleString('es-ES')} fichas`, 'win');
+        } else {
+            const revCount = (minesState.revealed || []).length;
+            playTone(520 + Math.min(revCount, 12) * 55, 110, 'triangle', 0.07);
+        }
+    } finally {
+        busy = false;
+        renderMines();
+    }
+}
+
+async function minesCashout() {
+    if (busy || !minesState || minesState.status !== 'playing' || !minesState.can_cashout) return;
+    busy = true;
+    try {
+        const data = await apiCall({ action: 'mines_cashout' });
+        if (!data.ok) {
+            showToast(data.error || 'No se pudo retirar.', 'err');
+            return;
+        }
+        minesState = data.mines;
+        walletState = data.wallet;
+        renderWallet();
+        const big = Number(minesState.current_multiplier || 1) >= 4 || Number(minesState.net || 0) >= 500;
+        playWinChime(big);
+        burstGoldConfetti(big ? 75 : 38);
+        showToast(`💰 ¡Retiro exitoso! +${Number(minesState.payout || 0).toLocaleString('es-ES')} fichas`, 'win');
+    } finally {
+        busy = false;
+        renderMines();
+    }
+}
+
 // Init
 buildRouletteWheel();
 selectRouletteBet('red');
 selectDicePick('low');
 renderDieFace(6);
-switchGameTab('slots');
+switchGameTab('lobby');
 renderWallet();
 renderBlackjack();
+renderMines();
 renderLeaderboard();
 </script>
 {% endblock %}

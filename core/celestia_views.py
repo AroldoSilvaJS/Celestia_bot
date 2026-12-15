@@ -2230,6 +2230,7 @@ def casino_view(request):
     tg_username = _resolve_username(request, tg_id)
     wallet = store.get_casino_wallet(tg_id, display_name=tg_username)
     bj_state = store.get_casino_bj_state(tg_id, display_name=tg_username)
+    mines_state = store.get_casino_mines_state(tg_id, display_name=tg_username)
     leaderboard = store.get_casino_leaderboard(limit=15)
 
     return render(request, 'celestia/casino.html', {
@@ -2238,6 +2239,7 @@ def casino_view(request):
         'wallet': wallet,
         'wallet_json': _json.dumps(wallet),
         'bj_state_json': _json.dumps(bj_state),
+        'mines_state_json': _json.dumps(mines_state),
         'leaderboard_json': _json.dumps(leaderboard),
         'casino_cfg': store.get_casino_config(),
     })
@@ -2272,8 +2274,9 @@ def casino_api(request):
     if action == 'state':
         w = store.get_casino_wallet(tg_id, display_name=display_name)
         bj = store.get_casino_bj_state(tg_id, display_name=display_name)
+        mn = store.get_casino_mines_state(tg_id, display_name=display_name)
         lb = store.get_casino_leaderboard(limit=15)
-        return JsonResponse({'ok': True, 'wallet': w, 'bj': bj, 'leaderboard': lb})
+        return JsonResponse({'ok': True, 'wallet': w, 'bj': bj, 'mines': mn, 'leaderboard': lb})
 
     if action == 'daily':
         res, err = store.claim_casino_daily(tg_id, display_name=display_name)
@@ -2328,6 +2331,26 @@ def casino_api(request):
         if err:
             return JsonResponse({'ok': False, 'error': err})
         return JsonResponse({'ok': True, 'bj': res, 'wallet': res['wallet']})
+
+    if action == 'mines_start':
+        res, err = store.play_casino_mines_start(
+            tg_id, body.get('bet'), body.get('mines', 3), display_name=display_name
+        )
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, 'mines': res, 'wallet': res['wallet']})
+
+    if action == 'mines_reveal':
+        res, err = store.play_casino_mines_reveal(tg_id, body.get('cell'), display_name=display_name)
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, 'mines': res, 'wallet': res['wallet']})
+
+    if action == 'mines_cashout':
+        res, err = store.play_casino_mines_cashout(tg_id, display_name=display_name)
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, 'mines': res, 'wallet': res['wallet']})
 
     if action == 'leaderboard':
         return JsonResponse({'ok': True, 'leaderboard': store.get_casino_leaderboard(limit=15)})

@@ -759,7 +759,7 @@ def _process_telegram_update(data):
                     "• <code>/boda</code> — Acta de boda de rol entre 2 miembros\n"
                     "• <code>/duelo</code> — Duelo random entre 2 miembros\n"
                     "• <code>/ship</code> — Medidor de compatibilidad\n"
-                    "• <code>/casino</code> — Abrir Casino Celestia (Slots, 21, Ruleta, Dado)\n"
+                    "• <code>/casino</code> — Abrir Casino Celestia (Slots, 21, Ruleta, Dado, Buscaminas)\n"
                     "• <code>/topcasino</code> — Top jugadores con más fichas de ocio\n"
                     "• <code>/reto</code> · <code>/verdad</code> · <code>/oraculo</code>"
                 )
@@ -3266,7 +3266,7 @@ def _process_telegram_update(data):
                     text=(
                         f"🎰 <b>Casino Celestia (Ocio)</b>\n\n"
                         f"🪙 <b>Tu saldo actual:</b> <b>{chips_n:,} fichas</b>{bonus_hint}\n"
-                        f"Toca el botón inferior para jugar Tragamonedas, Blackjack 21, Ruleta o Dado:"
+                        f"Toca el botón inferior para jugar Tragamonedas, Blackjack 21, Ruleta, Dado o Buscaminas:"
                     ),
                     button_text="🎰 Entrar al Casino",
                     button_url=cas_url,

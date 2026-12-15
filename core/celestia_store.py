@@ -7453,11 +7453,12 @@ def build_rp_ad_menu_payload(tg_id, idols_list=None, selected_stage=''):
 
 
 # ==============================================================================
-# 25. CASINO CELESTIA (OCIO — FICHAS GRATIS, 4 JUEGOS, RANKING Y JACKPOTS)
+# 25. CASINO CELESTIA (OCIO — FICHAS GRATIS, 5 JUEGOS, ECONOMÍA BALANCEADA ~97% RTP)
 # ==============================================================================
 CASINO_WALLETS_KEY = 'celestia_casino_wallets_v1'
 CASINO_CFG_KEY = 'celestia_casino_cfg_v1'
 CASINO_BJ_PREFIX = 'celestia_casino_bj_'
+CASINO_MINES_PREFIX = 'celestia_casino_mines_'
 
 DEFAULT_CASINO_CFG = {
     'announce_jackpots': True,
@@ -7466,13 +7467,14 @@ DEFAULT_CASINO_CFG = {
     'starting_chips': 1000,
 }
 
+# Pesos calibrados junto a multiplicadores para ~96.6% RTP exacto (ocio justo y emocionante)
 CASINO_SLOT_REELS = [
-    ('🍒', 24),
-    ('🍋', 22),
+    ('🍒', 23),
+    ('🍋', 21),
     ('💜', 19),
     ('🎤', 15),
-    ('💎', 10),
-    ('👑', 6),
+    ('💎', 11),
+    ('👑', 7),
     ('7️⃣', 4),
 ]
 
@@ -7481,7 +7483,8 @@ CASINO_ROULETTE_REDS = {
     19, 21, 23, 25, 27, 30, 32, 34, 36,
 }
 
-CASINO_DAILY_REWARDS = [500, 600, 700, 800, 900, 950, 1000]
+CASINO_DAILY_REWARDS = [400, 500, 600, 750, 850, 950, 1200]
+CASINO_MINES_ALLOWED = (1, 3, 5, 7, 10, 15)
 
 
 def get_casino_config():
@@ -7570,7 +7573,16 @@ def _enrich_casino_wallet(w):
     can_rescue = False
     rescue_wait_sec = 0
     chips = int(w.get('chips') or 0)
-    if chips < 100:
+    uid_chk = w.get('tg_id')
+    has_active_round = False
+    if uid_chk:
+        bj_act = _get_json(f"{CASINO_BJ_PREFIX}{int(uid_chk)}", None)
+        mn_act = _get_json(f"{CASINO_MINES_PREFIX}{int(uid_chk)}", None)
+        if (isinstance(bj_act, dict) and bj_act.get('status') == 'playing') or (
+            isinstance(mn_act, dict) and mn_act.get('status') == 'playing'
+        ):
+            has_active_round = True
+    if chips < 100 and not has_active_round:
         last_r = _parse_iso(w.get('last_rescue_at'))
         if last_r:
             rdiff = (now - last_r).total_seconds()
@@ -7633,6 +7645,12 @@ def claim_casino_rescue(tg_id, display_name=''):
     w = wallets.get(key)
     if not isinstance(w, dict):
         w = _default_casino_wallet(uid, display_name=display_name)
+    bj_act = _get_json(f"{CASINO_BJ_PREFIX}{uid}", None)
+    mn_act = _get_json(f"{CASINO_MINES_PREFIX}{uid}", None)
+    if (isinstance(bj_act, dict) and bj_act.get('status') == 'playing') or (
+        isinstance(mn_act, dict) and mn_act.get('status') == 'playing'
+    ):
+        return None, "Termina tu partida activa (Blackjack o Buscaminas) antes de pedir recarga gratis."
     chips = int(w.get('chips') or 0)
     if chips >= 100:
         return None, "Solo necesitas recarga gratis cuando tengas menos de 100 fichas."
@@ -7645,7 +7663,7 @@ def claim_casino_rescue(tg_id, display_name=''):
             mins = int(((10800 - diff) % 3600) // 60)
             return None, f"Recarga gratis disponible de nuevo en {hrs}h {mins:02d}m."
 
-    grant = 300
+    grant = 250
     w['chips'] = chips + grant
     w['last_rescue_at'] = _now_iso()
     if display_name:
@@ -7761,22 +7779,22 @@ def play_casino_slots(tg_id, bet_raw, display_name=''):
 
     if a == b == c:
         triple_map = {
-            '7️⃣': (25.0, "MEGA JACKPOT TRIPLE 7", True),
-            '👑': (15.0, "JACKPOT REAL TRIPLE CORONA", True),
-            '💎': (10.0, "TRIPLE DIAMANTE", False),
-            '🎤': (7.0, "TRIPLE MICRÓFONO IDOL", False),
-            '💜': (5.0, "TRIPLE CORAZÓN CELESTIA", False),
-            '🍋': (4.0, "TRIPLE LIMÓN", False),
-            '🍒': (4.0, "TRIPLE CEREZA", False),
+            '7️⃣': (45.0, "MEGA JACKPOT TRIPLE 7", True),
+            '👑': (25.0, "JACKPOT REAL TRIPLE CORONA", True),
+            '💎': (15.0, "TRIPLE DIAMANTE", False),
+            '🎤': (10.0, "TRIPLE MICRÓFONO IDOL", False),
+            '💜': (7.0, "TRIPLE CORAZÓN CELESTIA", False),
+            '🍋': (5.5, "TRIPLE LIMÓN", False),
+            '🍒': (5.0, "TRIPLE CEREZA", False),
         }
-        mult, label, is_jackpot = triple_map.get(a, (4.0, "TRIPLE COMBINACIÓN", False))
+        mult, label, is_jackpot = triple_map.get(a, (5.0, "TRIPLE COMBINACIÓN", False))
     elif a == b or b == c or a == c:
         pair_sym = a if (a == b or a == c) else b
         if pair_sym in ('7️⃣', '👑', '💎'):
-            mult = 2.0
+            mult = 2.5
             label = f"Par dorado ({pair_sym} {pair_sym})"
         else:
-            mult = 1.4
+            mult = 1.65
             label = f"Par afortunado ({pair_sym} {pair_sym})"
 
     payout = int(round(bet * mult))
@@ -7847,9 +7865,9 @@ def play_casino_roulette(tg_id, bet_raw, bet_type, bet_number=None, display_name
     elif bt == 'high' and 19 <= result_num <= 36:
         won, mult = True, 2
     elif bt == 'zero' and result_num == 0:
-        won, mult = True, 18
+        won, mult = True, 36
     elif bt == 'number' and result_num == chosen_num:
-        won, mult = True, 35
+        won, mult = True, 36
 
     payout = int(bet * mult) if won else 0
     w['chips'] = int(w.get('chips') or 0) - bet + payout
@@ -7911,15 +7929,15 @@ def play_casino_dice(tg_id, bet_raw, pick_type, pick_number=None, display_name='
     won = False
     mult = 0.0
     if pt == 'low' and roll <= 3:
-        won, mult = True, 1.95
+        won, mult = True, 1.94
     elif pt == 'high' and roll >= 4:
-        won, mult = True, 1.95
+        won, mult = True, 1.94
     elif pt == 'even' and roll % 2 == 0:
-        won, mult = True, 1.95
+        won, mult = True, 1.94
     elif pt == 'odd' and roll % 2 == 1:
-        won, mult = True, 1.95
+        won, mult = True, 1.94
     elif pt == 'exact' and roll == exact_n:
-        won, mult = True, 5.5
+        won, mult = True, 5.8
 
     payout = int(round(bet * mult)) if won else 0
     w['chips'] = int(w.get('chips') or 0) - bet + payout
@@ -8134,6 +8152,214 @@ def play_casino_bj_action(tg_id, move, display_name=''):
         return _bj_finish_hand(uid, state, wallets, w, bet, 'push', f"Empate en {pv}. Apuesta devuelta."), ''
     return _bj_finish_hand(uid, state, wallets, w, 0, 'lose', f"La banca gana {dv} contra tus {pv}."), ''
 
+
+
+# --- Buscaminas VIP (Tablero 5×5, 25 casillas, 97% RTP exacto por paso) ---
+def _mines_multiplier(mines_count, revealed_count):
+    if revealed_count <= 0:
+        return 1.0
+    m = max(1, min(24, int(mines_count)))
+    prob = 1.0
+    for i in range(int(revealed_count)):
+        denom = 25 - i
+        numer = 25 - m - i
+        if denom <= 0 or numer <= 0:
+            return 100.0
+        prob *= (numer / denom)
+    if prob <= 0:
+        return 100.0
+    return min(100.0, max(1.01, round(0.97 / prob, 2)))
+
+
+def _mines_public_state(state, wallet):
+    status = state.get('status', 'idle')
+    playing = status == 'playing'
+    mines_count = int(state.get('mines_count') or 3)
+    revealed = list(state.get('revealed') or [])
+    bet = int(state.get('bet') or 0)
+    cur_mult = _mines_multiplier(mines_count, len(revealed)) if len(revealed) > 0 else 1.0
+    safe_total = 25 - mines_count
+    safe_left = max(0, safe_total - len(revealed))
+    next_mult = _mines_multiplier(mines_count, len(revealed) + 1) if (playing and safe_left > 0) else cur_mult
+    cur_payout = int(round(bet * cur_mult)) if (playing and len(revealed) > 0) else int(state.get('payout') or 0)
+    return {
+        'status': status,
+        'bet': bet,
+        'mines_count': mines_count,
+        'revealed': revealed,
+        'mines': [] if playing else list(state.get('mines') or []),
+        'exploded_cell': state.get('exploded_cell'),
+        'current_multiplier': cur_mult,
+        'next_multiplier': next_mult,
+        'current_payout': cur_payout,
+        'payout': int(state.get('payout') or 0),
+        'net': int(state.get('net') or 0),
+        'safe_remaining': safe_left,
+        'can_cashout': playing and len(revealed) >= 1,
+        'message': state.get('message') or '',
+        'wallet': _enrich_casino_wallet(wallet),
+    }
+
+
+def get_casino_mines_state(tg_id, display_name=''):
+    uid = int(tg_id)
+    w = get_casino_wallet(uid, display_name=display_name)
+    st = _get_json(f"{CASINO_MINES_PREFIX}{uid}", None)
+    if not isinstance(st, dict) or st.get('status') != 'playing':
+        return {
+            'status': 'idle',
+            'mines_count': 3,
+            'revealed': [],
+            'mines': [],
+            'exploded_cell': None,
+            'current_multiplier': 1.0,
+            'next_multiplier': _mines_multiplier(3, 1),
+            'current_payout': 0,
+            'safe_remaining': 22,
+            'can_cashout': False,
+            'message': 'Elige cuántas minas esconder y abre las cajas para encontrar diamantes.',
+            'wallet': w,
+        }
+    return _mines_public_state(st, w)
+
+
+def _mines_finish_game(uid, state, wallets, w, payout, status_code, msg_text, force_jp=False):
+    bet = int(state['bet'])
+    w['chips'] = int(w.get('chips') or 0) + int(payout)
+    net = int(payout) - bet
+    state['status'] = status_code
+    state['payout'] = int(payout)
+    state['net'] = net
+    state['message'] = msg_text
+    _record_casino_outcome(w, 'Buscaminas', bet, payout, msg_text)
+    wallets[str(uid)] = w
+    _save_casino_wallets(wallets)
+    _set_json(f"{CASINO_MINES_PREFIX}{uid}", {'status': 'idle'})
+    if force_jp or net >= int(get_casino_config().get('jackpot_min_win') or 2000):
+        _maybe_announce_casino_jackpot(uid, w['name'], 'Buscaminas VIP', msg_text, net, payout, force_jackpot=force_jp)
+    return _mines_public_state(state, w)
+
+
+def play_casino_mines_start(tg_id, bet_raw, mines_raw=3, display_name=''):
+    import random
+    uid = int(tg_id)
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    if display_name:
+        w['name'] = display_name[:60]
+
+    existing = _get_json(f"{CASINO_MINES_PREFIX}{uid}", None)
+    if isinstance(existing, dict) and existing.get('status') == 'playing':
+        return None, "Ya tienes una partida de Buscaminas activa. Termina o retira primero."
+
+    try:
+        mines_count = int(mines_raw)
+    except (ValueError, TypeError):
+        mines_count = 3
+    if mines_count not in CASINO_MINES_ALLOWED:
+        return None, f"Elige un número de minas válido ({', '.join(str(x) for x in CASINO_MINES_ALLOWED)})."
+
+    bet, err = _validate_casino_bet(w, bet_raw, min_bet=10, max_bet=2000)
+    if err:
+        return None, err
+
+    w['chips'] = int(w.get('chips') or 0) - bet
+    mines_pos = sorted(random.sample(range(25), mines_count))
+    state = {
+        'status': 'playing',
+        'bet': bet,
+        'mines_count': mines_count,
+        'mines': mines_pos,
+        'revealed': [],
+        'exploded_cell': None,
+        'payout': 0,
+        'net': -bet,
+        'message': f"Partida iniciada ({mines_count} minas). ¡Toca una caja para buscar diamantes!",
+    }
+    wallets[key] = w
+    _save_casino_wallets(wallets)
+    _set_json(f"{CASINO_MINES_PREFIX}{uid}", state)
+    return _mines_public_state(state, w), ''
+
+
+def play_casino_mines_reveal(tg_id, cell_raw, display_name=''):
+    uid = int(tg_id)
+    key = str(uid)
+    try:
+        cell = int(cell_raw)
+        if cell < 0 or cell >= 25:
+            raise ValueError()
+    except (ValueError, TypeError):
+        return None, "Casilla inválida."
+
+    state = _get_json(f"{CASINO_MINES_PREFIX}{uid}", None)
+    if not isinstance(state, dict) or state.get('status') != 'playing':
+        return None, "Inicia primero una partida de Buscaminas."
+
+    revealed = list(state.get('revealed') or [])
+    if cell in revealed:
+        return None, "Esa casilla ya está abierta."
+
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    if display_name:
+        w['name'] = display_name[:60]
+
+    mines_pos = list(state.get('mines') or [])
+    mines_count = int(state.get('mines_count') or len(mines_pos) or 3)
+    bet = int(state.get('bet') or 0)
+
+    if cell in mines_pos:
+        state['exploded_cell'] = cell
+        msg = f"💥 ¡Bomba! Habías abierto {len(revealed)} diamantes ({mines_count} minas)."
+        return _mines_finish_game(uid, state, wallets, w, 0, 'boom', msg), ''
+
+    revealed.append(cell)
+    state['revealed'] = revealed
+    mult = _mines_multiplier(mines_count, len(revealed))
+    safe_total = 25 - mines_count
+
+    if len(revealed) >= safe_total or mult >= 100.0:
+        payout = int(round(bet * mult))
+        msg = f"💎 ¡TABLERO COMPLETADO! {len(revealed)} diamantes ({mines_count} minas) · ×{mult:g}"
+        return _mines_finish_game(uid, state, wallets, w, payout, 'cashed', msg, force_jp=(mult >= 10.0)), ''
+
+    next_m = _mines_multiplier(mines_count, len(revealed) + 1)
+    cur_pay = int(round(bet * mult))
+    state['message'] = f"💎 ¡Diamante #{len(revealed)}! Premio actual: {cur_pay:,} fichas (×{mult:g}) · Siguiente: ×{next_m:g}"
+    _set_json(f"{CASINO_MINES_PREFIX}{uid}", state)
+    return _mines_public_state(state, w), ''
+
+
+def play_casino_mines_cashout(tg_id, display_name=''):
+    uid = int(tg_id)
+    key = str(uid)
+    state = _get_json(f"{CASINO_MINES_PREFIX}{uid}", None)
+    if not isinstance(state, dict) or state.get('status') != 'playing':
+        return None, "No tienes una partida activa de Buscaminas."
+
+    revealed = list(state.get('revealed') or [])
+    if len(revealed) < 1:
+        return None, "Abre al menos 1 diamante antes de retirar tus fichas."
+
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    if display_name:
+        w['name'] = display_name[:60]
+
+    mines_count = int(state.get('mines_count') or 3)
+    bet = int(state.get('bet') or 0)
+    mult = _mines_multiplier(mines_count, len(revealed))
+    payout = int(round(bet * mult))
+    msg = f"💰 Retiro exitoso con {len(revealed)} diamantes ({mines_count} minas) · ×{mult:g}"
+    return _mines_finish_game(uid, state, wallets, w, payout, 'cashed', msg, force_jp=(mult >= 10.0)), ''
 
 def get_casino_leaderboard(limit=10):
     wallets = _load_casino_wallets()
