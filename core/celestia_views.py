@@ -460,7 +460,9 @@ def idols_directory(request):
             # solo consume 1 cambio si el usuario liberó ese mismo nivel de cupo este mes;
             # agregar una Idol secundaria (cupo #2) nunca descuenta cambios por liberaciones del cupo #1.
             quota = store.get_idol_change_quota(tg_id)
-            counts_as_swap = (not is_mod) and store.will_register_count_as_swap(tg_id, my_count)
+            raw_counts_as_swap = (not is_mod) and store.will_register_count_as_swap(tg_id, my_count)
+            restored_same_idol = raw_counts_as_swap and store.is_same_as_last_released_idol(tg_id, stage_name)
+            counts_as_swap = raw_counts_as_swap and (not restored_same_idol)
             if counts_as_swap and not quota.get('can_change', False):
                 messages.error(
                     request,
@@ -543,6 +545,9 @@ def idols_directory(request):
                         request,
                         f"✨ ¡{new_idol.stage_name} quedó registrada! (Cambios usados este mes: {updated_q['used']}/{updated_q['limit']})."
                     )
+            elif restored_same_idol:
+                store.clear_same_idol_self_release(tg_id, new_idol.stage_name, target_slot=my_count + 1)
+                messages.success(request, f"✨ ¡{new_idol.stage_name} volvió a quedar registrada a tu nombre sin consumir cambios mensuales!")
             else:
                 if was_client:
                     messages.success(request, f"🎉 ¡Felicidades! Pasaste de Cliente a Idol en Celestia con «{new_idol.stage_name}».")
@@ -584,7 +589,7 @@ def idols_directory(request):
                 messages.error(request, "Solo la persona dueña o el Staff puede cambiar esta Idol.")
                 return redirect(redir_idols)
 
-            is_same_character = (new_stage_name.lower() == (idol_obj.stage_name or '').strip().lower())
+            is_same_character = store.is_same_idol_identity(idol_obj.stage_name, new_stage_name)
             quota = store.get_idol_change_quota(idol_obj.telegram_user_id)
             if (not is_same_character) and (not is_mod) and (not quota.get('can_change', False)):
                 messages.error(
@@ -2087,6 +2092,9 @@ def interview_view(request):
         presentation = request.POST.get('presentation', '').strip()[:800]
         proof_note = request.POST.get('proof_note', '').strip()[:240]
         proof_image_data = request.POST.get('proof_image_data', '').strip()
+        idol_photo_data = request.POST.get('idol_photo_data', '').strip()
+        if idol_photo_data and not idol_photo_data.startswith('data:image/'):
+            idol_photo_data = ''
         accepted_req = request.POST.get('accept_requirements') == '1'
         full_name = request.POST.get('full_name', '').strip()[:80] or tg_username
         redir = f"/celestia/entrevista/?tg_id={tg_id}&tg_username={encode_param(tg_username)}"
@@ -2131,21 +2139,39 @@ def interview_view(request):
             )
 
             if role_choice == 'idol':
-                IdolProfile.objects.get_or_create(
+                idol_group_clean = '' if idol_group.lower() in ('solista', 'solo', 'ninguno', 'independiente', '') else idol_group
+                display_grp = idol_group_clean or 'Solista'
+                idol_photo_file = store.decode_data_url_to_image_file(idol_photo_data, filename_prefix=f'idol_{tg_id}') if idol_photo_data else None
+                if not idol_photo_file:
+                    raw_upload = request.FILES.get('idol_photo')
+                    if raw_upload:
+                        try:
+                            from idols.views import optimize_uploaded_image
+                            idol_photo_file = optimize_uploaded_image(raw_upload, max_dimension=800, quality=80)
+                        except Exception:
+                            idol_photo_file = raw_upload
+                idol_defaults = {
+                    'group': idol_group_clean,
+                    'bio': f'Idol registrada en Celestia ({display_grp}).',
+                    'owner_username': tg_username,
+                }
+                if idol_photo_file:
+                    idol_defaults['photo'] = idol_photo_file
+                idol_obj, created_idol = IdolProfile.objects.get_or_create(
                     telegram_user_id=tg_id,
                     stage_name=idol_name,
-                    defaults={
-                        'group': idol_group,
-                        'bio': f'Idol registrada en Celestia ({idol_group}).',
-                        'owner_username': tg_username,
-                    },
+                    defaults=idol_defaults,
                 )
+                if (not created_idol) and idol_photo_file and not idol_obj.photo:
+                    idol_obj.photo = idol_photo_file
+                    idol_obj.save(update_fields=['photo'])
                 try:
                     cur_cnt = IdolProfile.objects.filter(telegram_user_id=tg_id).count()
                     store.clear_pending_release_for_slot(tg_id, cur_cnt)
                 except Exception:
                     pass
-                messages.success(request, f'✦ ¡Registro completado! Quedaste como Idol con {idol_name} ({idol_group}).')
+                photo_msg_suffix = ' con su foto' if idol_obj.photo else ''
+                messages.success(request, f'✦ ¡Registro completado! Quedaste como Idol con {idol_name} ({display_grp}){photo_msg_suffix}.')
             else:
                 messages.success(request, '✦ ¡Registro completado! Quedaste registrado/a como Cliente en Celestia.')
 
@@ -2201,6 +2227,7 @@ def interview_view(request):
             presentation=presentation,
             proof_note=proof_note,
             proof_image_data=proof_image_data[:120000],
+            idol_photo_data=idol_photo_data[:160000] if role_choice == 'idol' else '',
             source_channel='web',
             language_code=(
                 request.POST.get('language_code', '').strip()

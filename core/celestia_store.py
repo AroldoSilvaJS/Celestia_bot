@@ -4,7 +4,10 @@ Capa de persistencia estructurada para el sistema de gestión de Celestia.
 Usa KingdomSetting con claves prefijadas por entidad para evitar colisiones
 y operar sin requerir migraciones adicionales en producción.
 """
+import base64
 import json
+import re
+import unicodedata
 import uuid
 from datetime import datetime, timedelta
 from django.utils import timezone
@@ -1641,6 +1644,37 @@ def build_interview_staff_alert_payload(iv, already_member=False, is_resubmissio
     return staff_msg, kb
 
 
+def decode_data_url_to_image_file(data_url, filename_prefix='idol'):
+    """Convierte un data:image/...;base64,... en un archivo Django listo para ImageField (optimizado a WebP si es posible)."""
+    raw_str = (data_url or '').strip()
+    if not raw_str.startswith('data:image/') or ';base64,' not in raw_str:
+        return None
+    try:
+        header, b64_part = raw_str.split(';base64,', 1)
+        mime = header[5:].lower().strip()
+        ext_map = {
+            'image/jpeg': 'jpg',
+            'image/jpg': 'jpg',
+            'image/png': 'png',
+            'image/webp': 'webp',
+        }
+        ext = ext_map.get(mime, 'jpg')
+        raw_bytes = base64.b64decode(b64_part, validate=False)
+        if not raw_bytes or len(raw_bytes) > 600 * 1024:
+            return None
+        from django.core.files.base import ContentFile
+        safe_prefix = re.sub(r'[^a-zA-Z0-9_-]+', '_', str(filename_prefix or 'idol'))[:32] or 'idol'
+        cf = ContentFile(raw_bytes, name=f'{safe_prefix}_{uuid.uuid4().hex[:8]}.{ext}')
+        try:
+            from idols.views import optimize_uploaded_image
+            return optimize_uploaded_image(cf, max_dimension=800, quality=80)
+        except Exception:
+            cf.seek(0)
+            return cf
+    except Exception:
+        return None
+
+
 def submit_interview(
     tg_id,
     username='',
@@ -1654,6 +1688,7 @@ def submit_interview(
     presentation='',
     proof_note='',
     proof_image_data='',
+    idol_photo_data='',
     source_channel='web',
     language_code='',
     timezone_name='',
@@ -1666,8 +1701,16 @@ def submit_interview(
 
     role_clean = 'idol' if str(role_choice).strip().lower() == 'idol' else 'cliente'
     keep_proof_img = (proof_image_data or '').strip()[:120000]
+    if keep_proof_img and not keep_proof_img.startswith('data:image/'):
+        keep_proof_img = ''
     if not keep_proof_img and was_needs_changes and prev.get('proof_image_data'):
         keep_proof_img = prev.get('proof_image_data')
+
+    keep_idol_photo = (idol_photo_data or '').strip()[:160000] if role_clean == 'idol' else ''
+    if keep_idol_photo and not keep_idol_photo.startswith('data:image/'):
+        keep_idol_photo = ''
+    if role_clean == 'idol' and not keep_idol_photo and was_needs_changes and prev.get('idol_photo_data'):
+        keep_idol_photo = prev.get('idol_photo_data')
 
     data = {
         'tg_id': uid,
@@ -1678,6 +1721,7 @@ def submit_interview(
         'experience': (experience or '').strip()[:240],
         'idol_name': (idol_name or '').strip()[:60] if role_clean == 'idol' else '',
         'idol_group': (idol_group or '').strip()[:60] if role_clean == 'idol' else '',
+        'idol_photo_data': keep_idol_photo,
         'source_where': (source_where or '').strip()[:200],
         'presentation': (presentation or '').strip()[:800],
         'proof_note': (proof_note or '').strip()[:240],
@@ -1851,20 +1895,40 @@ def approve_interview_and_provision(tg_id, reviewer, group_id=None, staff_note='
     auto_created_idol = ''
     if role_choice == 'idol' and iv.get('idol_name'):
         stage_name = iv['idol_name'].strip()[:60]
-        group_name = (iv.get('idol_group') or 'Solista').strip()[:60]
+        raw_group = (iv.get('idol_group') or '').strip()[:60]
+        group_clean = '' if raw_group.lower() in ('solista', 'solo', 'ninguno', 'independiente', '') else raw_group
+        display_group = group_clean or 'Solista'
         taken = IdolProfile.objects.filter(stage_name__iexact=stage_name).exclude(telegram_user_id=uid).exists()
         if not taken:
-            IdolProfile.objects.get_or_create(
+            photo_file = decode_data_url_to_image_file(iv.get('idol_photo_data', ''), filename_prefix=f'idol_{uid}')
+            idol_defaults = {
+                'group': group_clean,
+                'bio': f'Idol aprobada por entrevista en Celestia ({display_group}).',
+                'owner_username': username_clean,
+            }
+            if photo_file:
+                idol_defaults['photo'] = photo_file
+            idol_obj, created_idol = IdolProfile.objects.get_or_create(
                 telegram_user_id=uid,
                 stage_name=stage_name,
-                defaults={
-                    'group': group_name,
-                    'bio': f'Idol aprobada por entrevista en Celestia ({group_name}).',
-                    'owner_username': username_clean,
-                },
+                defaults=idol_defaults,
             )
+            if (not created_idol) and photo_file and not idol_obj.photo:
+                idol_obj.photo = photo_file
+                idol_obj.save(update_fields=['photo'])
+            try:
+                cur_cnt = IdolProfile.objects.filter(telegram_user_id=uid).count()
+                clear_pending_release_for_slot(uid, cur_cnt)
+            except Exception:
+                pass
             auto_created_idol = stage_name
-            idol_registered_note = f"\n✨ Tu idol <b>{stage_name} ({group_name})</b> ya quedó reservada a tu nombre."
+            if idol_obj.photo:
+                idol_registered_note = f"\n✨ Tu idol <b>{stage_name} ({display_group})</b> ya quedó reservada a tu nombre con su foto."
+            else:
+                idol_registered_note = (
+                    f"\n✨ Tu idol <b>{stage_name} ({display_group})</b> ya quedó reservada a tu nombre."
+                    f"\n📷 <i>Puedes subir su foto gratis (sin gastar cambios) desde el Catálogo de Idols → «Foto (Gratis)».</i>"
+                )
         else:
             idol_registered_note = f"\n⚠️ Nota: <b>{stage_name}</b> fue registrada por otra persona mientras tanto; elige otra disponible en la Lista de Idols al entrar."
 
@@ -4770,6 +4834,106 @@ def get_idol_change_quota(tg_id):
     }
 
 
+def normalize_idol_compare_name(name):
+    """Normaliza nombres artísticos quitando acentos, espacios y símbolos para detectar la misma Idol."""
+    raw = unicodedata.normalize('NFKD', str(name or '').strip())
+    no_accents = ''.join(ch for ch in raw if not unicodedata.combining(ch))
+    return re.sub(r'[^a-z0-9]+', '', no_accents.lower())
+
+
+def _idol_name_tokens(name):
+    raw = unicodedata.normalize('NFKD', str(name or '').strip())
+    no_accents = ''.join(ch for ch in raw if not unicodedata.combining(ch)).lower()
+    return [t for t in re.split(r'[^a-z0-9]+', no_accents) if t]
+
+
+def is_same_idol_identity(old_name, new_name):
+    """
+    Determina si dos nombres corresponden a la misma Idol (por ejemplo, corrección de mayúsculas,
+    acentos, espacios o añadir/quitar apellido como 'Jennie' <-> 'Jennie Kim' o 'Wonyoung' <-> 'Jang Wonyoung').
+    Evita descontar cambios mensuales por simples correcciones de ficha o subida de foto.
+    """
+    a = normalize_idol_compare_name(old_name)
+    b = normalize_idol_compare_name(new_name)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    ta = set(_idol_name_tokens(old_name))
+    tb = set(_idol_name_tokens(new_name))
+    if ta and tb and (ta.issubset(tb) or tb.issubset(ta)):
+        shared = ta.intersection(tb)
+        if any(len(tok) >= 3 for tok in shared):
+            return True
+    return False
+
+
+def is_same_as_last_released_idol(tg_id, new_stage_name):
+    """Devuelve True si el usuario está volviendo a registrar la misma Idol que liberó este mes."""
+    if not new_stage_name:
+        return False
+    try:
+        uid_str = str(int(tg_id))
+    except (TypeError, ValueError):
+        return False
+    m_key = _current_month_key()
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if not isinstance(all_q, dict):
+        return False
+    rec = all_q.get(uid_str)
+    if not isinstance(rec, dict) or rec.get('month_key') != m_key:
+        return False
+    candidates = []
+    if rec.get('last_released_name'):
+        candidates.append(rec.get('last_released_name'))
+    for nm in (rec.get('released_names') or []):
+        if nm:
+            candidates.append(nm)
+    return any(is_same_idol_identity(cand, new_stage_name) for cand in candidates)
+
+
+def clear_same_idol_self_release(tg_id, stage_name, target_slot=1):
+    """
+    Limpia el cupo liberado pendiente SIN descontar ningún cambio mensual cuando la usuaria
+    vuelve a registrar exactamente la misma Idol que había liberado (por ejemplo, para añadir foto).
+    """
+    try:
+        uid_str = str(int(tg_id))
+    except (TypeError, ValueError):
+        return False
+    m_key = _current_month_key()
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if not isinstance(all_q, dict):
+        return False
+    rec = all_q.get(uid_str)
+    if not isinstance(rec, dict) or rec.get('month_key') != m_key:
+        return False
+    slots = _extract_released_slots(rec)
+    new_slots, consumed = _consume_matching_released_slot(slots, target_slot)
+    changed = bool(consumed)
+    if consumed:
+        rec['released_slots'] = new_slots
+        rec['pending_release_swaps'] = len(new_slots)
+    rel_names = [n for n in (rec.get('released_names') or []) if n]
+    new_rel_names = []
+    removed_one = False
+    for nm in rel_names:
+        if (not removed_one) and is_same_idol_identity(nm, stage_name):
+            removed_one = True
+            changed = True
+            continue
+        new_rel_names.append(nm)
+    if removed_one:
+        rec['released_names'] = new_rel_names
+    if rec.get('last_released_name') and is_same_idol_identity(rec.get('last_released_name'), stage_name):
+        rec['last_released_name'] = new_rel_names[-1] if new_rel_names else ''
+        changed = True
+    if changed:
+        all_q[uid_str] = rec
+        _set_json('celestia_idol_changes_v1', all_q)
+    return changed
+
+
 def will_register_count_as_swap(tg_id, current_idol_count):
     """
     Indica si registrar una nueva Idol estando con `current_idol_count` Idols activas
@@ -4877,6 +5041,9 @@ def mark_idol_self_release(tg_id, released_name='', slots_before=1):
     rec['pending_release_swaps'] = len(slots)
     if released_name:
         rec['last_released_name'] = released_name[:60]
+        rel_names = list(rec.get('released_names') or [])
+        rel_names.append(released_name[:60])
+        rec['released_names'] = rel_names[-5:]
     all_q[uid_str] = rec
     _set_json('celestia_idol_changes_v1', all_q)
     return rec

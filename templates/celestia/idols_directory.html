@@ -85,12 +85,27 @@
                     </div>
                 </div>
 
+                {% if not my_i.photo_url %}
+                <button type="button"
+                        onclick="openEditDrawer('{{ my_i.id }}', '{{ my_i.stage_name|escapejs }}', '{{ my_i.group|escapejs }}', '')"
+                        class="w-full min-h-[38px] px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-[11.5px] font-bold text-emerald-200 flex items-center justify-between gap-2 active:scale-[0.99] transition-transform">
+                    <span>📷 Esta Idol aún no tiene foto · Añadir foto</span>
+                    <span class="text-[10px] font-extrabold text-emerald-300 shrink-0">Gratis · 0 cambios</span>
+                </button>
+                {% endif %}
+
                 <div class="grid grid-cols-3 gap-1.5">
+                    <button type="button"
+                            onclick="openEditDrawer('{{ my_i.id }}', '{{ my_i.stage_name|escapejs }}', '{{ my_i.group|escapejs }}', '{{ my_i.photo_url|default:''|escapejs }}')"
+                            class="min-h-[36px] px-2 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 active:scale-95 transition-transform">
+                        📷 Foto (Gratis)
+                    </button>
+
                     {% if can_change_now %}
                     <button type="button"
                             onclick="openChangeDrawer('{{ my_i.id }}', '{{ my_i.stage_name|escapejs }}')"
-                            class="min-h-[36px] px-2 rounded-lg bg-sky-500/20 border border-sky-400/40 text-[11px] font-bold text-sky-200 active:scale-95 transition-transform">
-                        🔄 Cambiar
+                            class="min-h-[36px] px-2 rounded-lg bg-sky-500/15 border border-sky-400/35 text-[11px] font-semibold text-sky-200 active:scale-95 transition-transform">
+                        🔄 Cambiar Idol
                     </button>
                     {% else %}
                     <button type="button" disabled
@@ -99,14 +114,8 @@
                     </button>
                     {% endif %}
 
-                    <button type="button"
-                            onclick="openEditDrawer('{{ my_i.id }}', '{{ my_i.stage_name|escapejs }}', '{{ my_i.group|escapejs }}')"
-                            class="min-h-[36px] px-2 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200 active:scale-95 transition-transform">
-                        📷 Foto/Grupo
-                    </button>
-
                     <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                          onsubmit="return confirm('¿Seguro que deseas liberar a {{ my_i.stage_name|escapejs }}?\n\nNota: si vuelves a registrar otra Idol este mismo mes, contará como 1 de tus 3 cambios mensuales.')">
+                          onsubmit="return confirm('¿Seguro que deseas liberar a {{ my_i.stage_name|escapejs }}?\n\nSi solo quieres subir foto o cambiar el grupo, NO la liberes: usa «📷 Foto (Gratis)».\nSi luego registras otra Idol distinta este mismo mes, contará como 1 de tus 3 cambios mensuales.')">
                         {% csrf_token %}
                         <input type="hidden" name="tg_id" value="{{ tg_id }}">
                         <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -371,6 +380,14 @@
             <button type="button" onclick="closeAllDrawers()" class="min-w-[36px] min-h-[36px] rounded-lg bg-slate-900 text-slate-300 text-sm">✕</button>
         </div>
 
+        <div class="p-2.5 rounded-xl bg-emerald-950/35 border border-emerald-400/30 flex items-center justify-between gap-2 text-[11px] text-emerald-200">
+            <span>💡 ¿Solo quieres subir foto o corregir el grupo de tu misma Idol? Es <strong>gratis</strong> (no gasta cambios).</span>
+            <button type="button" onclick="switchChangeToFreeEdit()"
+                    class="px-2.5 py-1.5 rounded-lg bg-emerald-400/20 border border-emerald-400/45 text-[10.5px] font-bold text-emerald-200 shrink-0">
+                📷 Ir a Gratis
+            </button>
+        </div>
+
         <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" class="flex flex-col gap-3.5">
             {% csrf_token %}
             <input type="hidden" name="tg_id" value="{{ tg_id }}">
@@ -383,7 +400,7 @@
                         onchange="checkNameAvailability('chgStageName', 'chgAvailBadge', 'chgSubmitBtn', this.value)"
                         class="w-full min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-sky-400">
                     {% for my_i in my_idol_cards %}
-                    <option value="{{ my_i.id }}">{{ my_i.stage_name }} ({{ my_i.group_label }})</option>
+                    <option value="{{ my_i.id }}" data-stage="{{ my_i.stage_name }}" data-group="{{ my_i.group }}" data-photo="{{ my_i.photo_url|default:'' }}">{{ my_i.stage_name }} ({{ my_i.group_label }})</option>
                     {% endfor %}
                 </select>
             </div>
@@ -909,16 +926,41 @@ function openChangeDrawer(idolId, currentName, prefillNewName) {
     if (inp) setTimeout(() => inp.focus(), 180);
 }
 
-function openEditDrawer(idolId, stageName, currentGroup) {
+function switchChangeToFreeEdit() {
+    const sel = document.getElementById('changeIdolSelect');
+    if (!sel || !sel.options || sel.selectedIndex < 0) return;
+    const opt = sel.options[sel.selectedIndex];
+    openEditDrawer(
+        opt.value,
+        opt.getAttribute('data-stage') || opt.textContent || '',
+        opt.getAttribute('data-group') || '',
+        opt.getAttribute('data-photo') || ''
+    );
+}
+
+function openEditDrawer(idolId, stageName, currentGroup, currentPhotoUrl) {
     closeAllDrawers();
     const d = document.getElementById('editIdolDrawer');
     if (!d) return;
     const idInp = document.getElementById('editIdolIdInput');
     const grpInp = document.getElementById('editGroupInput');
     const sub = document.getElementById('editIdolSubtitle');
+    const pvBox = document.getElementById('editPhotoPreviewBox');
     if (idInp) idInp.value = String(idolId);
     if (grpInp) grpInp.value = currentGroup || '';
-    if (sub) sub.textContent = `Editando foto o grupo de «${stageName}» (no gasta cambios mensuales).`;
+    if (sub) sub.textContent = `Editando foto o grupo de «${stageName}» (100% gratis · 0 cambios mensuales).`;
+    if (pvBox) {
+        if (currentPhotoUrl) {
+            pvBox.innerHTML = '';
+            const im = document.createElement('img');
+            im.src = currentPhotoUrl;
+            im.alt = stageName || 'Idol';
+            im.className = 'w-full h-full object-cover object-top';
+            pvBox.appendChild(im);
+        } else {
+            pvBox.textContent = '📷';
+        }
+    }
     d.classList.remove('hidden');
     d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }

@@ -412,9 +412,23 @@
                     {% if iv.proof_note %}
                     <p class="text-[11px] text-sky-300">📎 {{ iv.proof_note }}</p>
                     {% endif %}
-                    {% if iv.proof_image_data %}
-                    <img src="{{ iv.proof_image_data }}" alt="Comprobante" onclick="openImageLightbox(this.src, 'Comprobante de entrevista')"
-                         class="w-24 h-24 object-cover rounded-lg border border-white/15 cursor-pointer mt-1">
+                    {% if iv.idol_photo_data or iv.proof_image_data %}
+                    <div class="flex flex-wrap items-center gap-2 mt-1">
+                        {% if iv.idol_photo_data %}
+                        <div class="flex flex-col items-center gap-0.5">
+                            <img src="{{ iv.idol_photo_data }}" alt="Foto de Idol" onclick="openImageLightbox(this.src, 'Foto de Idol ({{ iv.idol_name|escapejs }})')"
+                                 class="w-20 h-20 object-cover object-top rounded-lg border border-amber-400/45 cursor-pointer">
+                            <span class="text-[9.5px] text-amber-300 font-semibold">Foto Idol</span>
+                        </div>
+                        {% endif %}
+                        {% if iv.proof_image_data %}
+                        <div class="flex flex-col items-center gap-0.5">
+                            <img src="{{ iv.proof_image_data }}" alt="Comprobante" onclick="openImageLightbox(this.src, 'Comprobante de entrevista')"
+                                 class="w-20 h-20 object-cover rounded-lg border border-white/15 cursor-pointer">
+                            <span class="text-[9.5px] text-slate-400">Comprobante</span>
+                        </div>
+                        {% endif %}
+                    </div>
                     {% endif %}
                     {% if iv.staff_note %}
                     <p class="text-[11px] text-sky-200 pt-1 border-t border-white/10">📝 <strong>Nota Staff:</strong> {{ iv.staff_note }}</p>

@@ -120,7 +120,7 @@
     </div>
     {% endif %}
 
-    <form method="POST" action="/celestia/entrevista/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" id="celestia-interview-form" class="flex flex-col gap-4">
+    <form method="POST" action="/celestia/entrevista/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" enctype="multipart/form-data" id="celestia-interview-form" class="flex flex-col gap-4">
         {% csrf_token %}
         <input type="hidden" name="tg_id" value="{{ tg_id }}">
         <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -207,6 +207,35 @@
                 <p id="idol-free-msg" class="hidden text-[11px] font-bold text-emerald-300 bg-emerald-950/40 border border-emerald-500/35 rounded-xl px-3 py-2">
                     ✦ Disponible: no está registrada en Celestia.
                 </p>
+
+                <div class="p-3 rounded-xl bg-black/40 border border-amber-400/25 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="text-[11px] font-bold text-amber-200">
+                            📷 Foto de tu Idol <span class="text-stone-400 font-normal">(recomendado · opcional)</span>
+                        </label>
+                        <span class="text-[10px] font-semibold text-emerald-300">Gratis</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div id="iv-idol-photo-preview" class="w-14 h-14 rounded-2xl bg-slate-950 border border-amber-400/35 overflow-hidden flex items-center justify-center text-stone-500 text-lg shrink-0">
+                            {% if prefill.idol_photo_data %}
+                                <img src="{{ prefill.idol_photo_data }}" alt="Foto Idol" class="w-full h-full object-cover object-top">
+                            {% else %}
+                                📷
+                            {% endif %}
+                        </div>
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <input type="file" name="idol_photo" id="iv-idol-photo-file" accept="image/*" onchange="encodeIdolPhoto(this)"
+                                   class="w-full text-[11px] text-stone-300 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-amber-400/20 file:text-amber-200 file:font-semibold file:text-[11px]">
+                            <input type="hidden" name="idol_photo_data" id="iv-idol-photo-data" value="{{ prefill.idol_photo_data|default:'' }}">
+                            <p id="iv-idol-photo-status" class="{% if not prefill.idol_photo_data %}hidden {% endif %}text-[10.5px] font-semibold text-emerald-300">
+                                ✦ Foto de Idol lista para guardar en tu ficha.
+                            </p>
+                            <p class="text-[10px] text-stone-400 leading-snug">
+                                Se guardará directo en el Catálogo al aprobarse. También podrás subirla o cambiarla gratis después.
+                            </p>
+                        </div>
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -350,6 +379,46 @@
             if (freeEl) freeEl.classList.remove('hidden');
             if (submitBtn) submitBtn.disabled = false;
         }
+    }
+
+    function encodeIdolPhoto(input) {
+        const file = input.files && input.files[0];
+        const statusEl = document.getElementById('iv-idol-photo-status');
+        const hiddenInput = document.getElementById('iv-idol-photo-data');
+        const previewBox = document.getElementById('iv-idol-photo-preview');
+        if (!file || !hiddenInput) return;
+        const reader = new FileReader();
+        reader.onload = function(ev) {
+            const img = new Image();
+            img.onload = function() {
+                const maxDim = 640;
+                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(img.width * scale));
+                canvas.height = Math.max(1, Math.round(img.height * scale));
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                let dataUrl = canvas.toDataURL('image/jpeg', 0.76);
+                if (dataUrl.length > 155000) {
+                    dataUrl = canvas.toDataURL('image/jpeg', 0.58);
+                }
+                hiddenInput.value = dataUrl;
+                if (previewBox) {
+                    previewBox.innerHTML = '';
+                    const pvImg = document.createElement('img');
+                    pvImg.src = dataUrl;
+                    pvImg.alt = 'Foto Idol';
+                    pvImg.className = 'w-full h-full object-cover object-top';
+                    previewBox.appendChild(pvImg);
+                }
+                if (statusEl) {
+                    statusEl.innerText = '✦ Foto de Idol lista para guardar en tu ficha.';
+                    statusEl.classList.remove('hidden');
+                }
+            };
+            img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
     }
 
     function encodeProofImage(input) {
