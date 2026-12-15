@@ -900,7 +900,8 @@ def get_all_member_activities(idols_by_tg=None):
 
     members = []
     for uid in all_ids:
-        rec = activity_map.get(uid, {})
+        raw_rec = activity_map.get(uid)
+        rec = raw_rec if isinstance(raw_rec, dict) else {}
         prof = profiles_map.get(uid)
         role = roles_map.get(uid)
 
@@ -956,7 +957,15 @@ def get_all_member_activities(idols_by_tg=None):
             role_group = 'cliente'
             role_label = 'Cliente'
 
-        idol_names_str = ', '.join(i.get('stage_name', '') for i in member_idols if i.get('stage_name'))
+        idol_names_list = []
+        for _mi in (member_idols or []):
+            if isinstance(_mi, dict):
+                _sn = str(_mi.get('stage_name') or _mi.get('name') or '').strip()
+            else:
+                _sn = str(_mi or '').strip()
+            if _sn:
+                idol_names_list.append(_sn)
+        idol_names_str = ', '.join(idol_names_list)
 
         members.append({
             'tg_id': uid,

@@ -1068,7 +1068,7 @@ def idols_directory(request):
         'total_idols': len(all_idols),
         'my_idols': my_idols,
         'my_idol_cards': my_idol_cards,
-        'my_rp_ads_json': _json.dumps(my_rp_ads_map),
+        'my_rp_ads_json': _safe_json_for_script(my_rp_ads_map),
         'rp_ad_style_choices': rp_ad_style_choices,
         'empty_slot_numbers': empty_slot_numbers,
         'can_register_more': can_register_more,
@@ -1076,7 +1076,7 @@ def idols_directory(request):
         'next_reg_counts_as_swap': next_reg_counts_as_swap,
         'change_quota': change_quota,
         'group_suggestions': group_suggestions,
-        'occupied_idols_json': _json.dumps(occupied_payload),
+        'occupied_idols_json': _safe_json_for_script(occupied_payload),
         'idol_status_counts': status_counts,
         'idols_by_inactivity': idols_by_inactivity,
     })
