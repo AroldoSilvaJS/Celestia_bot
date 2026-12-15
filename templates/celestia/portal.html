@@ -336,23 +336,78 @@
                 {% endif %}
             </div>
 
-            <div class="space-y-2 pt-2 border-t border-white/10">
-                <p class="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-300">💬 Top Actividad en Chat (7 días)</p>
-                {% if weekly_leaderboard.top_chat %}
-                <div class="flex flex-col divide-y divide-white/10">
-                    {% for item in weekly_leaderboard.top_chat %}
-                    <div class="py-1.5 flex items-center justify-between gap-2 text-xs">
-                        <span class="text-slate-200 font-semibold truncate">
-                            #{{ forloop.counter }} {{ item.handle }}
-                            {% if item.idol_label %}<span class="text-slate-400 font-normal">({{ item.idol_label }})</span>{% endif %}
-                        </span>
-                        <span class="font-mono font-bold text-emerald-300 shrink-0">{{ item.msg_week }} msgs</span>
+            <div class="space-y-2.5 pt-2 border-t border-white/10">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-300">💬 Top Mensajes en el Chat</p>
+                    <div class="flex items-center gap-1">
+                        <button type="button" data-chat-top="week" onclick="switchChatTopTab('week')"
+                                class="chat-top-btn px-2 py-1 rounded-lg text-[10.5px] font-bold bg-emerald-400 text-slate-950">📅 Semana</button>
+                        <button type="button" data-chat-top="month" onclick="switchChatTopTab('month')"
+                                class="chat-top-btn px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300">🗓️ Mes</button>
+                        <button type="button" data-chat-top="total" onclick="switchChatTopTab('total')"
+                                class="chat-top-btn px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300">🏆 General</button>
                     </div>
-                    {% endfor %}
                 </div>
-                {% else %}
-                <p class="text-xs text-slate-400 py-2">Aún no hay mensajes registrados esta semana.</p>
-                {% endif %}
+
+                <!-- Top Semanal -->
+                <div id="chatTopPanel-week" class="chat-top-panel">
+                    <p class="text-[10px] text-slate-400 mb-1">Se reinicia cada lunes · /topsemana</p>
+                    {% if weekly_leaderboard.top_chat_week %}
+                    <div class="flex flex-col divide-y divide-white/10">
+                        {% for item in weekly_leaderboard.top_chat_week %}
+                        <div class="py-1.5 flex items-center justify-between gap-2 text-xs">
+                            <span class="text-slate-200 font-semibold truncate">
+                                #{{ forloop.counter }} {{ item.handle }}
+                                {% if item.idol_label %}<span class="text-slate-400 font-normal">({{ item.idol_label }})</span>{% endif %}
+                            </span>
+                            <span class="font-mono font-bold text-emerald-300 shrink-0">{{ item.msg_week }} msgs</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-xs text-slate-400 py-2">Aún no hay mensajes registrados esta semana.</p>
+                    {% endif %}
+                </div>
+
+                <!-- Top Mensual -->
+                <div id="chatTopPanel-month" class="chat-top-panel hidden">
+                    <p class="text-[10px] text-slate-400 mb-1">{{ weekly_leaderboard.month_label|default:"Mes actual" }} · Se reinicia el día 1 · /topmes</p>
+                    {% if weekly_leaderboard.top_chat_month %}
+                    <div class="flex flex-col divide-y divide-white/10">
+                        {% for item in weekly_leaderboard.top_chat_month %}
+                        <div class="py-1.5 flex items-center justify-between gap-2 text-xs">
+                            <span class="text-slate-200 font-semibold truncate">
+                                #{{ forloop.counter }} {{ item.handle }}
+                                {% if item.idol_label %}<span class="text-slate-400 font-normal">({{ item.idol_label }})</span>{% endif %}
+                            </span>
+                            <span class="font-mono font-bold text-sky-300 shrink-0">{{ item.msg_month }} msgs</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-xs text-slate-400 py-2">Aún no hay mensajes registrados este mes.</p>
+                    {% endif %}
+                </div>
+
+                <!-- Top General (sin límite) -->
+                <div id="chatTopPanel-total" class="chat-top-panel hidden">
+                    <p class="text-[10px] text-slate-400 mb-1">Histórico acumulado sin límite · /topgeneral</p>
+                    {% if weekly_leaderboard.top_chat_total %}
+                    <div class="flex flex-col divide-y divide-white/10">
+                        {% for item in weekly_leaderboard.top_chat_total %}
+                        <div class="py-1.5 flex items-center justify-between gap-2 text-xs">
+                            <span class="text-slate-200 font-semibold truncate">
+                                #{{ forloop.counter }} {{ item.handle }}
+                                {% if item.idol_label %}<span class="text-slate-400 font-normal">({{ item.idol_label }})</span>{% endif %}
+                            </span>
+                            <span class="font-mono font-bold text-amber-300 shrink-0">{{ item.msg_total }} msgs</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-xs text-slate-400 py-2">Aún no hay mensajes históricos registrados.</p>
+                    {% endif %}
+                </div>
             </div>
         </div>
     </section>
@@ -493,18 +548,22 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-3 gap-2 pt-3 border-t border-white/10 text-center">
+            <div class="grid grid-cols-4 gap-1.5 pt-3 border-t border-white/10 text-center">
                 <div>
-                    <p class="font-mono text-lg font-bold text-white tabular-nums">{{ my_activity.msg_week|default:0 }}</p>
-                    <p class="text-[11px] text-slate-400">Msgs semana</p>
+                    <p class="font-mono text-base font-bold text-emerald-300 tabular-nums">{{ my_activity.msg_week|default:0 }}</p>
+                    <p class="text-[10px] text-slate-400">Semana</p>
+                </div>
+                <div class="border-l border-white/10">
+                    <p class="font-mono text-base font-bold text-sky-300 tabular-nums">{{ my_activity.msg_month|default:0 }}</p>
+                    <p class="text-[10px] text-slate-400">Mes</p>
                 </div>
                 <div class="border-x border-white/10">
-                    <p class="font-mono text-lg font-bold text-white tabular-nums">{{ my_activity.msg_total|default:0 }}</p>
-                    <p class="text-[11px] text-slate-400">Msgs totales</p>
+                    <p class="font-mono text-base font-bold text-white tabular-nums">{{ my_activity.msg_total|default:0 }}</p>
+                    <p class="text-[10px] text-slate-400">General</p>
                 </div>
                 <div>
-                    <p class="font-mono text-lg font-bold text-amber-300 tabular-nums">{{ my_idols|length }}/2</p>
-                    <p class="text-[11px] text-slate-400">Mis Idols</p>
+                    <p class="font-mono text-base font-bold text-amber-300 tabular-nums">{{ my_idols|length }}/2</p>
+                    <p class="text-[10px] text-slate-400">Idols</p>
                 </div>
             </div>
         </div>
@@ -780,7 +839,7 @@
 
                     <div class="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400 font-mono">
                         <span>📸#Ig:{{ m.posts_total.ig }} · 💎#Of:{{ m.posts_total.of }} · 🔥#Hot:{{ m.posts_total.hot }} · 🍓#Ant:{{ m.posts_total.antojo }}</span>
-                        <span>💬 {{ m.msg_week }} msgs/sem</span>
+                        <span>💬 {{ m.msg_week }} sem · {{ m.msg_month }} mes · {{ m.msg_total }} total</span>
                     </div>
 
                     {% if m.fav_artist or m.fav_track %}
@@ -965,6 +1024,18 @@ function switchPortalTab(tab) {
         btn.className = active
             ? 'min-h-[42px] rounded-xl text-[11px] font-semibold transition-colors bg-amber-400 text-slate-950'
             : 'min-h-[42px] rounded-xl text-[11px] font-semibold transition-colors text-slate-400 hover:text-white';
+    });
+}
+
+function switchChatTopTab(period) {
+    document.querySelectorAll('.chat-top-panel').forEach(p => p.classList.add('hidden'));
+    const target = document.getElementById('chatTopPanel-' + period);
+    if (target) target.classList.remove('hidden');
+    document.querySelectorAll('.chat-top-btn').forEach(btn => {
+        const active = btn.getAttribute('data-chat-top') === period;
+        btn.className = active
+            ? 'chat-top-btn px-2 py-1 rounded-lg text-[10.5px] font-bold bg-emerald-400 text-slate-950'
+            : 'chat-top-btn px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300';
     });
 }
 </script>

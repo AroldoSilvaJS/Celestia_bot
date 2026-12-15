@@ -195,18 +195,54 @@ def _current_week_key():
     return f"{iso[0]}-W{iso[1]:02d}"
 
 
+def _current_act_month_key():
+    now = timezone.localtime(timezone.now())
+    return now.strftime('%Y-%m')
+
+
+def _format_month_label_es(month_key=''):
+    mk = str(month_key or _current_act_month_key()).strip()
+    try:
+        y_str, m_str = mk.split('-', 1)
+        m_num = int(m_str)
+        names = {
+            1: 'Enero', 2: 'Febrero', 3: 'Marzo', 4: 'Abril',
+            5: 'Mayo', 6: 'Junio', 7: 'Julio', 8: 'Agosto',
+            9: 'Septiembre', 10: 'Octubre', 11: 'Noviembre', 12: 'Diciembre',
+        }
+        return f"{names.get(m_num, m_str)} {y_str}"
+    except Exception:
+        return mk
+
+
+def _effective_msg_month(rec, week_key=None, month_key=None):
+    """Calcula mensajes del mes actual con migración suave desde msg_week si aún no tenía month_key."""
+    if not isinstance(rec, dict):
+        return 0
+    mk = month_key or _current_act_month_key()
+    wk = week_key or _current_week_key()
+    if rec.get('month_key') == mk:
+        return int(rec.get('msg_month', 0))
+    if not rec.get('month_key') and rec.get('week_key') == wk:
+        return int(rec.get('msg_week', 0))
+    return 0
+
+
 def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
     if not tg_id:
         return
     tg_id = int(tg_id)
     now = timezone.localtime(timezone.now())
     week_key = _current_week_key()
+    month_key = _current_act_month_key()
     key = f"activity:{tg_id}"
     rec = _get_json(key, {
         'tg_id': tg_id,
         'username': '',
         'first_name': '',
         'msg_total': 0,
+        'msg_month': 0,
+        'month_key': month_key,
         'msg_week': 0,
         'week_key': week_key,
         'last_seen': _now_iso(),
@@ -219,8 +255,14 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
     if rec.get('week_key') != week_key:
         rec['week_key'] = week_key
         rec['msg_week'] = 0
+    if rec.get('month_key') != month_key:
+        # Si es la primera vez que activamos contador mensual en este registro, heredar lo de la semana actual
+        seed_m = int(rec.get('msg_week', 0)) if (not rec.get('month_key') and rec.get('week_key') == week_key) else 0
+        rec['month_key'] = month_key
+        rec['msg_month'] = seed_m
     if is_group_msg:
         rec['msg_total'] = int(rec.get('msg_total', 0)) + 1
+        rec['msg_month'] = int(rec.get('msg_month', 0)) + 1
         rec['msg_week'] = int(rec.get('msg_week', 0)) + 1
     rec['last_seen'] = now.isoformat()
     _set_json(key, rec)
@@ -291,6 +333,8 @@ def set_member_hiatus(tg_id, days, reason=''):
         'username': profile.username or f"Miembro_{tg_id}",
         'first_name': '',
         'msg_total': 0,
+        'msg_month': 0,
+        'month_key': _current_act_month_key(),
         'msg_week': 0,
         'week_key': _current_week_key(),
         'last_seen': _now_iso(),
@@ -433,18 +477,27 @@ def trigger_hiatus_expiry_check_bg():
 
 
 def get_member_activity(tg_id):
+    wk = _current_week_key()
+    mk = _current_act_month_key()
     rec = _get_json(f"activity:{int(tg_id)}", {
         'tg_id': int(tg_id),
         'username': '',
         'first_name': '',
         'msg_total': 0,
+        'msg_month': 0,
+        'month_key': mk,
         'msg_week': 0,
-        'week_key': _current_week_key(),
+        'week_key': wk,
         'last_seen': None,
         'hiatus_reason': '',
     })
-    if rec.get('week_key') != _current_week_key():
+    if not isinstance(rec, dict):
+        rec = {'tg_id': int(tg_id), 'msg_total': 0, 'msg_month': 0, 'msg_week': 0}
+    rec['msg_month'] = _effective_msg_month(rec, week_key=wk, month_key=mk)
+    rec['month_key'] = mk
+    if rec.get('week_key') != wk:
         rec['msg_week'] = 0
+    rec['msg_total'] = int(rec.get('msg_total', 0))
     return rec
 
 
@@ -548,6 +601,8 @@ def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=Fal
             'username': prof.username or display_handle or f"Miembro_{str(uid)[-4:]}",
             'first_name': clean_f,
             'msg_total': 0,
+            'msg_month': 0,
+            'month_key': _current_act_month_key(),
             'msg_week': 0,
             'week_key': _current_week_key(),
             'last_seen': _now_iso(),
@@ -931,6 +986,7 @@ def get_all_member_activities(idols_by_tg=None):
             status_label = f'{days_inactive}d inactivo' if days_inactive < 999 else 'Sin actividad'
 
         msg_week = int(rec.get('msg_week', 0)) if rec.get('week_key') == week_key else 0
+        msg_month = _effective_msg_month(rec, week_key=week_key)
         raw_u = (rec.get('username') or (prof.username if prof and prof.username else '') or '').strip()
         first_n = (rec.get('first_name') or '').strip()
         if raw_u.startswith('@'):
@@ -981,6 +1037,7 @@ def get_all_member_activities(idols_by_tg=None):
             'role_label': role_label,
             'idol_names': idol_names_str,
             'msg_total': int(rec.get('msg_total', 0)),
+            'msg_month': msg_month,
             'msg_week': msg_week,
             'days_inactive': days_inactive,
             'last_seen': last_dt,
@@ -3034,15 +3091,15 @@ def get_all_post_music_map():
 # 12. RANKING SEMANAL, CONFESIONES ANÓNIMAS Y DINÁMICAS DE ROL (/reto /verdad /ship)
 # ==============================================================================
 
-def get_weekly_leaderboard(limit=7):
+def get_weekly_leaderboard(limit=10):
     """
-    Calcula el Ranking Semanal e Histórico de Celestia combinando:
+    Calcula los Rankings de Celestia combinando:
     - Publicaciones por hashtag de la semana (#Ig, #Of, #Hot, #Antojo)
-    - Mensajes enviados en el grupo esta semana
+    - Top de mensajes en el grupo: Semanal (lunes), Mensual (día 1) y General (sin límite)
     - Personajes Idol asociados al miembro
     """
     from django.core.cache import cache as _lbcache
-    _lb_key = f'celestia_weekly_lb_v1:{limit}'
+    _lb_key = f'celestia_weekly_lb_v2:{limit}'
     _cached_lb = _lbcache.get(_lb_key)
     if _cached_lb is not None:
         return _cached_lb
@@ -3050,6 +3107,8 @@ def get_weekly_leaderboard(limit=7):
     from idols.models import IdolProfile
 
     week_key = _current_week_key()
+    month_key = _current_act_month_key()
+    month_label = _format_month_label_es(month_key)
     profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.all()}
     roles_map = {r.telegram_id: r for r in UserRole.objects.all()}
     idols_by_tg = {}
@@ -3081,14 +3140,19 @@ def get_weekly_leaderboard(limit=7):
     candidate_ids = set(roles_map.keys()) | set(idols_by_tg.keys())
 
     top_posts = []
-    top_chat = []
+    top_chat_week = []
+    top_chat_month = []
+    top_chat_total = []
 
     for uid in candidate_ids:
         prof = profiles_map.get(uid)
         act = act_map.get(uid, {})
+        raw_u = (act.get('username') or '').strip()
+        if raw_u and not raw_u.startswith('@'):
+            raw_u = f"@{raw_u}"
         handle = (
             (prof.username if prof and prof.username else '')
-            or (f"@{act.get('username')}" if act.get('username') else '')
+            or raw_u
             or act.get('first_name')
             or f"Miembro_{str(uid)[-4:]}"
         )
@@ -3106,6 +3170,7 @@ def get_weekly_leaderboard(limit=7):
         t_sum = sum(int(pt.get(k, 0)) for k in POST_HASHTAG_KEYS)
 
         msg_w = int(act.get('msg_week', 0)) if act.get('week_key') == week_key else 0
+        msg_m = _effective_msg_month(act, week_key=week_key, month_key=month_key)
         msg_t = int(act.get('msg_total', 0))
 
         if w_sum > 0 or t_sum > 0:
@@ -3121,25 +3186,140 @@ def get_weekly_leaderboard(limit=7):
                 'antojo': w_ant,
             })
 
-        if msg_w > 0 or msg_t > 0:
-            top_chat.append({
-                'tg_id': uid,
-                'handle': handle,
-                'idol_label': idol_label,
-                'msg_week': msg_w,
-                'msg_total': msg_t,
-            })
+        row_chat = {
+            'tg_id': uid,
+            'handle': handle,
+            'idol_label': idol_label,
+            'msg_week': msg_w,
+            'msg_month': msg_m,
+            'msg_total': msg_t,
+        }
+        if msg_w > 0:
+            top_chat_week.append(row_chat)
+        if msg_m > 0:
+            top_chat_month.append(row_chat)
+        if msg_t > 0:
+            top_chat_total.append(row_chat)
 
     top_posts.sort(key=lambda x: (-x['week_total'], -x['all_total'], x['handle'].lower()))
-    top_chat.sort(key=lambda x: (-x['msg_week'], -x['msg_total'], x['handle'].lower()))
+    top_chat_week.sort(key=lambda x: (-x['msg_week'], -x['msg_month'], -x['msg_total'], x['handle'].lower()))
+    top_chat_month.sort(key=lambda x: (-x['msg_month'], -x['msg_total'], x['handle'].lower()))
+    top_chat_total.sort(key=lambda x: (-x['msg_total'], -x['msg_month'], x['handle'].lower()))
 
     _lb_res = {
         'week_key': week_key,
+        'month_key': month_key,
+        'month_label': month_label,
         'top_posts': top_posts[:limit],
-        'top_chat': top_chat[:limit],
+        'top_chat': top_chat_week[:limit],
+        'top_chat_week': top_chat_week[:limit],
+        'top_chat_month': top_chat_month[:limit],
+        'top_chat_total': top_chat_total[:limit],
     }
-    _lbcache.set(_lb_key, _lb_res, timeout=30)
+    _lbcache.set(_lb_key, _lb_res, timeout=25)
     return _lb_res
+
+
+def build_ranking_message_payload(period='week', limit=10, app_btn_url=''):
+    """Construye la tarjeta HTML + teclado interactivo para Top Semanal, Mensual, General y Posts."""
+    import html as py_html
+    p_clean = str(period or 'week').strip().lower()
+    if p_clean not in ('week', 'month', 'total', 'posts'):
+        p_clean = 'week'
+    lb = get_weekly_leaderboard(limit=limit)
+    medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟']
+    sep = "────────────"
+
+    if p_clean == 'posts':
+        lines = [
+            f"📸 <b>TOP PUBLICACIONES — CELESTIA ({lb['week_key']})</b>",
+            sep,
+            "<i>#Ig · #Of · #Hot · #Antojo (esta semana)</i>",
+            "",
+        ]
+        items = lb.get('top_posts') or []
+        if items:
+            for idx, item in enumerate(items[:limit]):
+                m_icon = medals[idx] if idx < len(medals) else f"{idx+1}."
+                idl_txt = f" — <i>{py_html.escape(item['idol_label'])}</i>" if item.get('idol_label') else ""
+                lines.append(
+                    f"{m_icon} <b>{py_html.escape(item['handle'])}</b>{idl_txt}\n"
+                    f"    ✨ <b>{item['week_total']} sem</b> <i>(total: {item['all_total']})</i> · "
+                    f"📸{item['ig']} 💎{item['of']} 🔥{item['hot']} 🍓{item['antojo']}"
+                )
+        else:
+            lines.append("<i>Aún no hay publicaciones registradas con hashtags esta semana.</i>")
+    elif p_clean == 'month':
+        lines = [
+            f"🗓️ <b>TOP MENSAJES MENSUAL — {py_html.escape(lb['month_label'].upper())}</b>",
+            sep,
+            "<i>Se reinicia automáticamente el día 1 de cada mes.</i>",
+            "",
+        ]
+        items = lb.get('top_chat_month') or []
+        if items:
+            for idx, item in enumerate(items[:limit]):
+                m_icon = medals[idx] if idx < len(medals) else f"{idx+1}."
+                idl_txt = f" ({py_html.escape(item['idol_label'])})" if item.get('idol_label') else ""
+                lines.append(
+                    f"{m_icon} <b>{py_html.escape(item['handle'])}</b>{idl_txt} — "
+                    f"<b>{item['msg_month']} msgs</b> <i>(sem: {item['msg_week']} · total: {item['msg_total']})</i>"
+                )
+        else:
+            lines.append("<i>Sin mensajes registrados este mes todavía.</i>")
+    elif p_clean == 'total':
+        lines = [
+            "🏆 <b>TOP MENSAJES GENERAL — HISTÓRICO SIN LÍMITE</b>",
+            sep,
+            "<i>Acumulado histórico permanente (nunca se reinicia).</i>",
+            "",
+        ]
+        items = lb.get('top_chat_total') or []
+        if items:
+            for idx, item in enumerate(items[:limit]):
+                m_icon = medals[idx] if idx < len(medals) else f"{idx+1}."
+                idl_txt = f" ({py_html.escape(item['idol_label'])})" if item.get('idol_label') else ""
+                lines.append(
+                    f"{m_icon} <b>{py_html.escape(item['handle'])}</b>{idl_txt} — "
+                    f"<b>{item['msg_total']} msgs</b> <i>(mes: {item['msg_month']} · sem: {item['msg_week']})</i>"
+                )
+        else:
+            lines.append("<i>Sin mensajes históricos registrados todavía.</i>")
+    else:
+        lines = [
+            f"📅 <b>TOP MENSAJES SEMANAL — CELESTIA ({lb['week_key']})</b>",
+            sep,
+            "<i>Se reinicia automáticamente cada lunes.</i>",
+            "",
+        ]
+        items = lb.get('top_chat_week') or []
+        if items:
+            for idx, item in enumerate(items[:limit]):
+                m_icon = medals[idx] if idx < len(medals) else f"{idx+1}."
+                idl_txt = f" ({py_html.escape(item['idol_label'])})" if item.get('idol_label') else ""
+                lines.append(
+                    f"{m_icon} <b>{py_html.escape(item['handle'])}</b>{idl_txt} — "
+                    f"<b>{item['msg_week']} msgs</b> <i>(mes: {item['msg_month']} · total: {item['msg_total']})</i>"
+                )
+        else:
+            lines.append("<i>Sin mensajes registrados esta semana todavía.</i>")
+
+    def _lbl(code, text):
+        return f"• {text} •" if p_clean == code else text
+
+    kb = [
+        [
+            {'text': _lbl('week', '📅 Semana'), 'callback_data': 'top_tab:week'},
+            {'text': _lbl('month', '🗓️ Mes'), 'callback_data': 'top_tab:month'},
+            {'text': _lbl('total', '🏆 General'), 'callback_data': 'top_tab:total'},
+        ],
+        [
+            {'text': _lbl('posts', '📸 Top Posts Idols'), 'callback_data': 'top_tab:posts'},
+        ],
+    ]
+    if app_btn_url:
+        kb[1].append({'text': '✨ Ver en App', 'url': app_btn_url})
+    return "\n".join(lines), kb
 
 
 def create_confession(sender_tg_id, text, target_to='', is_anonymous=True, sender_handle=''):
@@ -4348,6 +4528,8 @@ def get_public_members_directory():
             'status': act.get('status', 'active'),
             'status_label': act.get('status_label', 'Activo'),
             'msg_week': int(act.get('msg_week', 0)),
+            'msg_month': int(act.get('msg_month', 0)),
+            'msg_total': int(act.get('msg_total', 0)),
             'posts_total': pt,
             'total_posts': total_posts,
             'fav_artist': fav_artist,

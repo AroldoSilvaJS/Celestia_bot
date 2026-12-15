@@ -768,7 +768,7 @@ def _process_telegram_update(data):
                     "• <code>/buscorol [trama]</code> — Publicar búsqueda de rol (Clientes)\n"
                     "• <code>/citas</code> · <code>/finrol</code> · <code>/resena</code> · <code>/toprol</code> — Citas, reseñas y Top 1-10\n"
                     "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot), notas y música\n"
-                    "• <code>/ranking</code> — Ver Top semanal de Idols y chat\n"
+                    "• <code>/top</code> · <code>/topsemana</code> · <code>/topmes</code> · <code>/topgeneral</code> — Tops de mensajes y posts\n"
                     "• <code>/quienes</code> — Ver historial de @usuario y nombres (responde a un msg)"
                 )
             elif cat == 'juegos':
@@ -1607,6 +1607,23 @@ def _process_telegram_update(data):
                     edit_message_reply_markup(cb_chat_id, cb_msg_id, new_kb)
                 return
 
+            if cb_data.startswith('top_tab:'):
+                tab_p = cb_data.split(':', 1)[1].strip().lower()
+                if tab_p not in ('week', 'month', 'total', 'posts'):
+                    tab_p = 'week'
+                is_grp_cb = str(cb_chat_id or '').startswith('-')
+                app_u_cb = (
+                    _bot_url("perfil")
+                    if is_grp_cb
+                    else f"{_app_url()}/celestia/portal/?tg_id={cb_uid}&tg_username={encode_param(cb_from.get('username') or cb_from.get('first_name') or '')}&tab=perfil"
+                )
+                txt_top, kb_top = store.build_ranking_message_payload(period=tab_p, limit=10, app_btn_url=app_u_cb)
+                lbl_map = {'week': '📅 Top Semanal', 'month': '🗓️ Top Mensual', 'total': '🏆 Top General', 'posts': '📸 Top Posts'}
+                answer_callback_query(cb_id, lbl_map.get(tab_p, '🏆 Ranking'))
+                if cb_chat_id and cb_msg_id:
+                    edit_message_text(cb_chat_id, cb_msg_id, txt_top, inline_keyboard=kb_top)
+                return
+
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
 
         # 1a-bis. EVENTO message_reaction en el Grupo Oficial: auto-registrar como Cliente a quien reaccione a un mensaje
@@ -2165,7 +2182,7 @@ def _process_telegram_update(data):
                     text=(
                         f"📁 <b>Expediente — {py_html.escape(t_name)}</b> (<code>{t_uid}</code>)\n"
                         f"⚠️ Advertencias: <b>{len(d['warnings'])}/3</b>\n"
-                        f"💬 Mensajes semana/total: <b>{act.get('msg_week', 0)} / {act.get('msg_total', 0)}</b>\n"
+                        f"💬 Mensajes (sem/mes/total): <b>{act.get('msg_week', 0)} / {act.get('msg_month', 0)} / {act.get('msg_total', 0)}</b>\n"
                         f"📝 Notas internas: <b>{len(d['notes'])}</b>"
                     ),
                     button_text="🛡️ Abrir Ficha Completa",
@@ -2847,6 +2864,13 @@ def _process_telegram_update(data):
                 )
                 lines.append(f"🌟 <b>Idol(s):</b> {py_html.escape(idols_str)}")
 
+            act_p = store.get_member_activity(target_uid)
+            lines.append(
+                f"💬 <b>Mensajes:</b> <b>{act_p.get('msg_week', 0)}</b> sem · "
+                f"<b>{act_p.get('msg_month', 0)}</b> mes · "
+                f"<b>{act_p.get('msg_total', 0)}</b> general"
+            )
+
             lines.extend([
                 "━━━━━━━━━━━━━━━━━━━━",
                 "📊 <b>Publicaciones en el grupo</b> <i>(total · semana)</i>",
@@ -2915,53 +2939,39 @@ def _process_telegram_update(data):
             return
 
         # ==============================================================
-        # COMANDO: /ranking o /top (Ranking Semanal de Posts y Actividad)
+        # COMANDOS: /top, /ranking, /topsemana, /topmes, /topgeneral
         # ==============================================================
-        if text.startswith(('/ranking', '/top', '!ranking', '!top')):
-            lb = store.get_weekly_leaderboard(limit=5)
-            medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣']
-            lines = [
-                f"🏆 <b>RANKING SEMANAL — CELESTIA ({lb['week_key']})</b>",
-                "━━━━━━━━━━━━━━━━━━━━",
-                "📸 <b>Top Idols / Miembros por Publicaciones</b> <i>(#Ig · #Of · #Hot · #Antojo)</i>",
-            ]
-            if lb['top_posts']:
-                for idx_p, item in enumerate(lb['top_posts'][:5]):
-                    m_icon = medals[idx_p] if idx_p < len(medals) else f"{idx_p+1}."
-                    idl_txt = f" — <i>{py_html.escape(item['idol_label'])}</i>" if item.get('idol_label') else ""
-                    lines.append(
-                        f"  {m_icon} <b>{py_html.escape(item['handle'])}</b>{idl_txt}\n"
-                        f"      ✨ <b>{item['week_total']} sem</b> <i>(total: {item['all_total']})</i> · "
-                        f"📸{item['ig']} 💎{item['of']} 🔥{item['hot']} 🍓{item['antojo']}"
-                    )
+        _cmd_tok = (text.split()[0].split('@')[0] if text else '').lower()
+        if _cmd_tok in (
+            '/ranking', '/top', '!ranking', '!top',
+            '/topsemana', '/topsemanal', '!topsemana',
+            '/topmes', '/topmensual', '!topmes',
+            '/topgeneral', '/toptotal', '/topmensajes', '!topgeneral',
+        ):
+            _arg_r = (text.split()[1].strip().lower() if len(text.split()) > 1 else '')
+            if _cmd_tok in ('/topmes', '/topmensual', '!topmes') or _arg_r.startswith(('mes', 'mens')):
+                _period_r = 'month'
+            elif _cmd_tok in ('/topgeneral', '/toptotal', '/topmensajes', '!topgeneral') or _arg_r.startswith(('gen', 'tot', 'hist', 'all')):
+                _period_r = 'total'
+            elif _arg_r.startswith(('post', 'idol', 'pub')):
+                _period_r = 'posts'
             else:
-                lines.append("  <i>Aún no hay publicaciones con #Ig, #Of, #Hot o #Antojo esta semana.</i>")
-
-            lines.extend([
-                "━━━━━━━━━━━━━━━━━━━━",
-                "💬 <b>Top Actividad en el Chat (7 días)</b>",
-            ])
-            if lb['top_chat']:
-                for idx_c, item in enumerate(lb['top_chat'][:5]):
-                    m_icon = medals[idx_c] if idx_c < len(medals) else f"{idx_c+1}."
-                    idl_txt = f" ({py_html.escape(item['idol_label'])})" if item.get('idol_label') else ""
-                    lines.append(
-                        f"  {m_icon} <b>{py_html.escape(item['handle'])}</b>{idl_txt} — "
-                        f"<b>{item['msg_week']} msgs</b> <i>(hist: {item['msg_total']})</i>"
-                    )
-            else:
-                lines.append("  <i>Sin mensajes registrados esta semana.</i>")
+                _period_r = 'week'
 
             btn_rank_url = (
                 _bot_url("perfil")
                 if is_group
                 else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=perfil"
             )
-            send_telegram_msg(
+            txt_rank, kb_rank = store.build_ranking_message_payload(
+                period=_period_r,
+                limit=10,
+                app_btn_url=btn_rank_url,
+            )
+            send_telegram_msg_result(
                 chat_id=chat_id,
-                text="\n".join(lines),
-                button_text="🏆 Ver Ranking y Perfil en App",
-                button_url=btn_rank_url,
+                text=txt_rank,
+                inline_keyboard=kb_rank,
                 message_thread_id=message_thread_id,
             )
             return

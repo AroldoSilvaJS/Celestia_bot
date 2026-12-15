@@ -367,7 +367,7 @@ def member_portal(request):
     except Exception:
         profile_summary = {'posts_total': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}, 'posts_week': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}, 'top_artists': [], 'top_songs': [], 'total_plays': 0, 'manual_groups': [], 'manual_groups_csv': '', 'manual_song': ''}
     try:
-        weekly_leaderboard = store.get_weekly_leaderboard(limit=7)
+        weekly_leaderboard = store.get_weekly_leaderboard(limit=10)
     except Exception:
         weekly_leaderboard = []
     confessions_list = store.list_confessions(limit=25)
@@ -952,6 +952,7 @@ def idols_directory(request):
             'days_inactive': days_in,
             'days_inactive_label': days_in_lbl,
             'msg_week': int(act.get('msg_week', 0)) if act else 0,
+            'msg_month': int(act.get('msg_month', 0)) if act else 0,
             'msg_total': int(act.get('msg_total', 0)) if act else 0,
             'posts_week': posts_week_cnt,
             'posts_total': posts_total_cnt,
@@ -1985,7 +1986,7 @@ def staff_panel(request):
         ins_id = int(inspect_tg_raw)
         inspected_member = next((m for m in members if m['tg_id'] == ins_id), {
             'tg_id': ins_id, 'username': f"Miembro_{ins_id}", 'status': 'active', 'status_label': 'Sin registro',
-            'msg_total': 0, 'msg_week': 0, 'idols': idols_by_tg.get(ins_id, [])
+            'msg_total': 0, 'msg_month': 0, 'msg_week': 0, 'idols': idols_by_tg.get(ins_id, [])
         })
         inspected_dossier = store.get_member_dossier(ins_id)
         r_ins = UserRole.objects.filter(telegram_id=ins_id).first()
