@@ -29,7 +29,27 @@ from core import celestia_store as store
 ADMIN_TG_ID = '7474444797'
 
 
+def _safe_json_for_script(obj):
+    import json as _sjson
+    return (
+        _sjson.dumps(obj, ensure_ascii=False)
+        .replace('<', '\u003c')
+        .replace('>', '\u003e')
+        .replace('&', '\u0026')
+        .replace('\u2028', '\\u2028')
+        .replace('\u2029', '\\u2029')
+    )
+
+
 def _resolve_tg_id(request):
+    verified = request.session.get('tg_verified_id')
+    if verified:
+        try:
+            val = int(verified)
+            request.session['tg_id'] = val
+            return val
+        except (ValueError, TypeError):
+            pass
     raw_id = (
         request.GET.get('tg_id') or
         request.POST.get('tg_id') or
@@ -2237,10 +2257,10 @@ def casino_view(request):
         'tg_id': tg_id,
         'tg_username': tg_username,
         'wallet': wallet,
-        'wallet_json': _json.dumps(wallet),
-        'bj_state_json': _json.dumps(bj_state),
-        'mines_state_json': _json.dumps(mines_state),
-        'leaderboard_json': _json.dumps(leaderboard),
+        'wallet_json': _safe_json_for_script(wallet),
+        'bj_state_json': _safe_json_for_script(bj_state),
+        'mines_state_json': _safe_json_for_script(mines_state),
+        'leaderboard_json': _safe_json_for_script(leaderboard),
         'casino_cfg': store.get_casino_config(),
     })
 
@@ -2256,10 +2276,23 @@ def casino_api(request):
     except Exception:
         body = {}
 
-    raw_tg = body.get('tg_id') or request.GET.get('tg_id') or request.POST.get('tg_id') or ''
-    if not str(raw_tg).isdigit():
-        return JsonResponse({'ok': False, 'error': 'Sesión de Telegram no detectada.'}, status=400)
-    tg_id = int(raw_tg)
+    from core.telegram_auth import verify_telegram_init_data
+    init_data_raw = (body.get('init_data') or '').strip()
+    verified_user = None
+    if init_data_raw:
+        verified_user = verify_telegram_init_data(init_data_raw)
+        if not verified_user:
+            return JsonResponse({'ok': False, 'error': 'Sesión de Telegram expirada. Reabre el Casino desde el bot.'}, status=403)
+        tg_id = int(verified_user['id'])
+        request.session['tg_verified_id'] = tg_id
+        request.session['tg_id'] = tg_id
+    elif request.session.get('tg_verified_id'):
+        tg_id = int(request.session['tg_verified_id'])
+    else:
+        raw_tg = body.get('tg_id') or request.GET.get('tg_id') or request.POST.get('tg_id') or ''
+        if not str(raw_tg).isdigit():
+            return JsonResponse({'ok': False, 'error': 'Sesión de Telegram no detectada.'}, status=400)
+        tg_id = int(raw_tg)
 
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
         return JsonResponse({'ok': False, 'error': 'Acceso exclusivo para miembros del grupo Celestia.'}, status=403)
@@ -2356,6 +2389,25 @@ def casino_api(request):
         return JsonResponse({'ok': True, 'leaderboard': store.get_casino_leaderboard(limit=15)})
 
     return JsonResponse({'ok': False, 'error': 'Acción no reconocida.'}, status=400)
+
+
+
+@csrf_exempt
+def telegram_auth_verify(request):
+    import json as _json
+    from core.telegram_auth import verify_telegram_init_data
+    if request.method != 'POST':
+        return JsonResponse({'ok': False}, status=405)
+    try:
+        body = _json.loads(request.body.decode('utf-8') or '{}')
+    except Exception:
+        body = {}
+    info = verify_telegram_init_data(body.get('init_data') or '')
+    if not info:
+        return JsonResponse({'ok': False, 'error': 'Firma inválida'}, status=403)
+    request.session['tg_verified_id'] = int(info['id'])
+    request.session['tg_id'] = int(info['id'])
+    return JsonResponse({'ok': True, 'tg_id': int(info['id'])})
 
 
 def _bot_url(start_param=''):

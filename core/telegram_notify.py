@@ -2,7 +2,26 @@
 import urllib.request
 import urllib.error
 import json
+import re as _re
 import threading
+from concurrent.futures import ThreadPoolExecutor as _NotifyPoolExecutor
+
+_TELEGRAM_SEND_POOL = _NotifyPoolExecutor(max_workers=4, thread_name_prefix='celestia_send')
+
+
+def _safe_clip_tg_text(text, max_len=4096):
+    s = str(text or '')
+    if len(s) <= max_len:
+        return s
+    cut = s[:max_len - 18]
+    nl = cut.rfind('\n')
+    if nl > max_len // 2:
+        cut = cut[:nl]
+    return cut + "\n… (truncado)"
+
+
+def _strip_tg_html(text):
+    return _re.sub(r'<[^>]+>', '', str(text or ''))
 import time
 from django.conf import settings
 
@@ -51,7 +70,7 @@ def _do_send_telegram_msg(
     # y cada comando envía explícitamente el message_thread_id del topic donde se ejecutó.
     payload = {
         'chat_id': chat_id,
-        'text': text,
+        'text': _safe_clip_tg_text(text, 4096),
         'parse_mode': 'HTML',
         'disable_web_page_preview': True,
     }
@@ -95,6 +114,11 @@ def _do_send_telegram_msg(
         retry_payload = dict(payload)
         retry_payload.pop('message_thread_id', None)
         res = tg_api_call('sendMessage', retry_payload, timeout=8)
+    if not res.get('ok') and any(k in str(res.get('error', '')).lower() for k in ('parse entities', "can't parse", 'unsupported start tag')):
+        plain_payload = dict(payload)
+        plain_payload.pop('parse_mode', None)
+        plain_payload['text'] = _safe_clip_tg_text(_strip_tg_html(text), 4096)
+        res = tg_api_call('sendMessage', plain_payload, timeout=8)
     if not res.get('ok'):
         print(f"⚠️ Telegram sendMessage falló (chat={chat_id}): {res}")
     return res
@@ -134,15 +158,11 @@ def send_telegram_msg(
         )
         return bool(isinstance(res, dict) and res.get('ok'))
 
-    t = threading.Thread(
-        target=_do_send_telegram_msg,
-        args=(
-            chat_id, text, button_text, button_url,
-            message_thread_id, inline_keyboard, reply_to_message_id
-        ),
-        daemon=True
+    _TELEGRAM_SEND_POOL.submit(
+        _do_send_telegram_msg,
+        chat_id, text, button_text, button_url,
+        message_thread_id, inline_keyboard, reply_to_message_id,
     )
-    t.start()
     return True
 
 
@@ -221,25 +241,37 @@ def edit_message_text(chat_id, message_id, text, inline_keyboard=None):
     payload = {
         'chat_id': chat_id,
         'message_id': message_id,
-        'text': text,
+        'text': _safe_clip_tg_text(text, 4096),
         'parse_mode': 'HTML',
         'disable_web_page_preview': True,
     }
     if inline_keyboard is not None:
         payload['reply_markup'] = {'inline_keyboard': inline_keyboard}
-    return tg_api_call('editMessageText', payload)
+    res = tg_api_call('editMessageText', payload)
+    if not res.get('ok') and 'parse' in str(res.get('error', '')).lower():
+        plain = dict(payload)
+        plain.pop('parse_mode', None)
+        plain['text'] = _safe_clip_tg_text(_strip_tg_html(text), 4096)
+        res = tg_api_call('editMessageText', plain)
+    return res
 
 
 def edit_message_caption(chat_id, message_id, caption, inline_keyboard=None):
     payload = {
         'chat_id': chat_id,
         'message_id': message_id,
-        'caption': (caption or '')[:1020],
+        'caption': _safe_clip_tg_text(caption or '', 1020),
         'parse_mode': 'HTML',
     }
     if inline_keyboard is not None:
         payload['reply_markup'] = {'inline_keyboard': inline_keyboard}
-    return tg_api_call('editMessageCaption', payload)
+    res = tg_api_call('editMessageCaption', payload)
+    if not res.get('ok') and 'parse' in str(res.get('error', '')).lower():
+        plain = dict(payload)
+        plain.pop('parse_mode', None)
+        plain['caption'] = _safe_clip_tg_text(_strip_tg_html(caption or ''), 1020)
+        res = tg_api_call('editMessageCaption', plain)
+    return res
 
 
 def edit_message_reply_markup(chat_id, message_id, inline_keyboard):
@@ -324,12 +356,10 @@ def send_telegram_animation(
         return _do_send_telegram_animation(
             chat_id, animation, caption, fallback_animation, message_thread_id, reply_to_message_id
         )
-    t = threading.Thread(
-        target=_do_send_telegram_animation,
-        args=(chat_id, animation, caption, fallback_animation, message_thread_id, reply_to_message_id),
-        daemon=True,
+    _TELEGRAM_SEND_POOL.submit(
+        _do_send_telegram_animation,
+        chat_id, animation, caption, fallback_animation, message_thread_id, reply_to_message_id,
     )
-    t.start()
     return True
 
 

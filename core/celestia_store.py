@@ -59,8 +59,36 @@ DEFAULT_MOD_CONFIG = {
 }
 
 
+import threading as _store_threading
+from contextlib import contextmanager as _contextmanager
+from django.db import transaction as _db_transaction
+
+_STORE_MEM_LOCK = _store_threading.RLock()
+_CACHED_JSON_KEYS = {
+    'celestia_mod_v1': 60,
+    'celestia_guide_v1': 60,
+    'celestia_welcome_v1': 60,
+    'celestia_casino_cfg_v1': 60,
+    'celestia_rp_topic_cfg_v1': 60,
+    'celestia_bday_cfg_v1': 60,
+    'celestia_daily_couple_cfg_v1': 60,
+    'celestia_dispatch_cfg_v1': 60,
+}
+
+
 def _get_json(key, default):
-    raw = KingdomSetting.get_val(key, '')
+    from django.core.cache import cache as _jcache
+    ttl = _CACHED_JSON_KEYS.get(key)
+    ckey = f"kset_json_{key}" if ttl else None
+    raw = None
+    if ckey:
+        cached = _jcache.get(ckey)
+        if cached is not None:
+            raw = cached
+    if raw is None:
+        raw = KingdomSetting.get_val(key, '')
+        if ckey:
+            _jcache.set(ckey, raw, timeout=ttl)
     if not raw:
         return json.loads(json.dumps(default))
     try:
@@ -75,7 +103,23 @@ def _get_json(key, default):
 
 
 def _set_json(key, data):
-    KingdomSetting.set_val(key, json.dumps(data, ensure_ascii=False))
+    from django.core.cache import cache as _jcache
+    payload = json.dumps(data, ensure_ascii=False)
+    KingdomSetting.set_val(key, payload)
+    if key in _CACHED_JSON_KEYS:
+        _jcache.set(f"kset_json_{key}", payload, timeout=_CACHED_JSON_KEYS[key])
+
+
+@_contextmanager
+def _locked_setting_tx(key):
+    """Bloqueo transaccional seguro (RLock + select_for_update) para evitar pérdida de datos en concurrencia."""
+    with _STORE_MEM_LOCK:
+        with _db_transaction.atomic():
+            try:
+                KingdomSetting.objects.select_for_update().filter(key=key).first()
+            except Exception:
+                pass
+            yield
 
 
 def _now_iso():
@@ -190,33 +234,35 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
 def _increment_analytics(now_dt):
     day_key = now_dt.strftime('%Y-%m-%d')
     hour_key = f"{now_dt.hour:02d}"
-    stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
-    days = stats.get('days', {})
-    days[day_key] = int(days.get(day_key, 0)) + 1
-    # Conservar últimos 30 días
-    if len(days) > 30:
-        for old_k in sorted(days.keys())[:-30]:
-            days.pop(old_k, None)
-    stats['days'] = days
+    with _locked_setting_tx('celestia_stats_v1'):
+        stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
+        days = stats.get('days', {})
+        days[day_key] = int(days.get(day_key, 0)) + 1
+        # Conservar últimos 30 días
+        if len(days) > 30:
+            for old_k in sorted(days.keys())[:-30]:
+                days.pop(old_k, None)
+        stats['days'] = days
 
-    hours = stats.get('hours', {})
-    hours[hour_key] = int(hours.get(hour_key, 0)) + 1
-    stats['hours'] = hours
-    _set_json('celestia_stats_v1', stats)
+        hours = stats.get('hours', {})
+        hours[hour_key] = int(hours.get(hour_key, 0)) + 1
+        stats['hours'] = hours
+        _set_json('celestia_stats_v1', stats)
 
 
 def record_membership_event(event_type='join'):
     now_dt = timezone.localtime(timezone.now())
     day_key = now_dt.strftime('%Y-%m-%d')
-    stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
-    bucket_name = 'joins' if event_type == 'join' else 'leaves'
-    bucket = stats.get(bucket_name, {})
-    bucket[day_key] = int(bucket.get(day_key, 0)) + 1
-    if len(bucket) > 30:
-        for old_k in sorted(bucket.keys())[:-30]:
-            bucket.pop(old_k, None)
-    stats[bucket_name] = bucket
-    _set_json('celestia_stats_v1', stats)
+    with _locked_setting_tx('celestia_stats_v1'):
+        stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
+        bucket_name = 'joins' if event_type == 'join' else 'leaves'
+        bucket = stats.get(bucket_name, {})
+        bucket[day_key] = int(bucket.get(day_key, 0)) + 1
+        if len(bucket) > 30:
+            for old_k in sorted(bucket.keys())[:-30]:
+                bucket.pop(old_k, None)
+        stats[bucket_name] = bucket
+        _set_json('celestia_stats_v1', stats)
 
 
 def set_member_hiatus(tg_id, days, reason=''):
@@ -417,6 +463,17 @@ def is_bot_account(tg_id=None, username='', first_name='', is_bot_flag=False):
     return False
 
 
+def invalidate_member_reg_cache(tg_id):
+    if not tg_id:
+        return
+    try:
+        from django.core.cache import cache as _ic
+        _ic.delete(f"celestia_reg_seen_{int(tg_id)}")
+        _ic.delete(f"celestia_id_seen_{int(tg_id)}")
+    except Exception:
+        pass
+
+
 def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=False):
     """
     Registra automáticamente como Cliente ('cliente') a cualquier miembro humano del grupo oficial
@@ -434,6 +491,12 @@ def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=Fal
     clean_u = (username or '').strip().lstrip('@')
     clean_f = (first_name or '').strip()
     display_handle = f"@{clean_u}" if clean_u else (clean_f or None)
+
+    from django.core.cache import cache as _rcache
+    _reg_sig = f"{clean_u}|{clean_f}"
+    _reg_ckey = f"celestia_reg_seen_{uid}"
+    if _rcache.get(_reg_ckey) == _reg_sig:
+        return None
 
     has_idol = IdolProfile.objects.filter(telegram_user_id=uid).exists()
     is_main_admin = (str(uid) == '7474444797')
@@ -499,6 +562,8 @@ def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=Fal
     except Exception:
         pass
 
+    if ur and not getattr(ur, "is_banned", False):
+        _rcache.set(_reg_ckey, _reg_sig, timeout=600)
     return ur
 
 
@@ -3322,6 +3387,7 @@ def auto_check_and_announce_daily_couple(group_id):
     target_hour = (cfg.get('target_hour') or '14:00').strip()
     now_hm = now_local.strftime('%H:%M')
     if now_hm < target_hour:
+        cache.set(done_cache_key, True, timeout=300)
         return
 
     # Ya es la hora configurada o posterior y aún no se ha anunciado hoy -> sortear y anunciar
@@ -3685,6 +3751,7 @@ def auto_check_and_publish_dispatch(group_id):
 
     target_hour = (cfg.get('target_hour') or '21:00').strip()
     if now_local.strftime('%H:%M') < target_hour:
+        cache.set(done_key, True, timeout=300)
         return
 
     cache.set(done_key, True, timeout=43200)
@@ -4135,6 +4202,18 @@ def track_member_identity(tg_id, username='', first_name=''):
     if not clean_handle and not clean_name:
         return None
 
+    from django.core.cache import cache as _icache
+    _id_sig = f"{clean_handle}|{clean_name}"
+    _id_ckey = f"celestia_id_seen_{uid_str}"
+    if _icache.get(_id_ckey) == _id_sig:
+        return None
+
+    with _locked_setting_tx('celestia_identity_history_v1'):
+        return _track_member_identity_locked(uid_str, int(tg_id), clean_handle, clean_name, _icache, _id_ckey, _id_sig)
+
+
+def _track_member_identity_locked(uid_str, tg_id_int, clean_handle, clean_name, _icache, _id_ckey, _id_sig):
+    tg_id = tg_id_int
     all_identities = _get_json('celestia_identity_history_v1', {})
     if not isinstance(all_identities, dict):
         all_identities = {}
@@ -4155,6 +4234,7 @@ def track_member_identity(tg_id, username='', first_name=''):
         }
         all_identities[uid_str] = rec
         _set_json('celestia_identity_history_v1', all_identities)
+        _icache.set(_id_ckey, _id_sig, timeout=1800)
         return None
 
     prev_u = rec.get('current_username') or ''
@@ -4209,6 +4289,7 @@ def track_member_identity(tg_id, username='', first_name=''):
         all_identities[uid_str] = rec
         _set_json('celestia_identity_history_v1', all_identities)
 
+    _icache.set(_id_ckey, _id_sig, timeout=1800)
     return changed_event
 
 
@@ -7508,6 +7589,15 @@ def save_casino_config(updates):
     return cfg
 
 
+def _casino_atomic(fn):
+    from functools import wraps
+    @wraps(fn)
+    def _wrapped(*args, **kwargs):
+        with _locked_setting_tx(CASINO_WALLETS_KEY):
+            return fn(*args, **kwargs)
+    return _wrapped
+
+
 def _load_casino_wallets():
     raw = _get_json(CASINO_WALLETS_KEY, {})
     return raw if isinstance(raw, dict) else {}
@@ -7607,6 +7697,7 @@ def _enrich_casino_wallet(w):
     return out
 
 
+@_casino_atomic
 def claim_casino_daily(tg_id, display_name=''):
     uid = int(tg_id)
     key = str(uid)
@@ -7638,6 +7729,7 @@ def claim_casino_daily(tg_id, display_name=''):
     return {'wallet': _enrich_casino_wallet(w), 'reward': reward, 'streak': streak}, ''
 
 
+@_casino_atomic
 def claim_casino_rescue(tg_id, display_name=''):
     uid = int(tg_id)
     key = str(uid)
@@ -7753,6 +7845,7 @@ def _validate_casino_bet(w, raw_bet, min_bet=10, max_bet=5000):
     return bet, ''
 
 
+@_casino_atomic
 def play_casino_slots(tg_id, bet_raw, display_name=''):
     import random
     uid = int(tg_id)
@@ -7819,6 +7912,7 @@ def play_casino_slots(tg_id, bet_raw, display_name=''):
     }, ''
 
 
+@_casino_atomic
 def play_casino_roulette(tg_id, bet_raw, bet_type, bet_number=None, display_name=''):
     import random
     uid = int(tg_id)
@@ -7897,6 +7991,7 @@ def play_casino_roulette(tg_id, bet_raw, bet_type, bet_number=None, display_name
     }, ''
 
 
+@_casino_atomic
 def play_casino_dice(tg_id, bet_raw, pick_type, pick_number=None, display_name=''):
     import random
     uid = int(tg_id)
@@ -8057,6 +8152,7 @@ def _bj_finish_hand(uid, state, wallets, w, payout, status_code, msg_text):
     return _bj_public_state(state, w)
 
 
+@_casino_atomic
 def play_casino_bj_deal(tg_id, bet_raw, display_name=''):
     uid = int(tg_id)
     key = str(uid)
@@ -8105,6 +8201,7 @@ def play_casino_bj_deal(tg_id, bet_raw, display_name=''):
     return _bj_public_state(state, w), ''
 
 
+@_casino_atomic
 def play_casino_bj_action(tg_id, move, display_name=''):
     uid = int(tg_id)
     key = str(uid)
@@ -8258,6 +8355,7 @@ def _mines_finish_game(uid, state, wallets, w, payout, status_code, msg_text, fo
     return _mines_public_state(state, w)
 
 
+@_casino_atomic
 def play_casino_mines_start(tg_id, bet_raw, mines_raw=5, display_name=''):
     import random
     uid = int(tg_id)
@@ -8303,6 +8401,7 @@ def play_casino_mines_start(tg_id, bet_raw, mines_raw=5, display_name=''):
     return _mines_public_state(state, w), ''
 
 
+@_casino_atomic
 def play_casino_mines_reveal(tg_id, cell_raw, display_name=''):
     uid = int(tg_id)
     key = str(uid)
@@ -8354,6 +8453,7 @@ def play_casino_mines_reveal(tg_id, cell_raw, display_name=''):
     return _mines_public_state(state, w), ''
 
 
+@_casino_atomic
 def play_casino_mines_cashout(tg_id, display_name=''):
     uid = int(tg_id)
     key = str(uid)

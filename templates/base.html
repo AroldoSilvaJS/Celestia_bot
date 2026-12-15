@@ -330,6 +330,17 @@
                 tgApp.expand();
                 tgApp.ready();
             } catch(e) {}
+            try {
+                if (tgApp.initData && sessionStorage.getItem('celestia_tg_auth_ok') !== String(tgApp.initDataUnsafe?.user?.id || '')) {
+                    fetch('/celestia/auth/verify/', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ init_data: tgApp.initData }),
+                    }).then(r => r.json()).then(d => {
+                        if (d && d.ok) sessionStorage.setItem('celestia_tg_auth_ok', String(d.tg_id));
+                    }).catch(() => {});
+                }
+            } catch(e) {}
         }
 
         // Si se abrió la Mini App desde el botón Menú sin ?tg_id=, sincronizar al instante con el ID real de Telegram

@@ -114,3 +114,53 @@ def is_user_in_group(user_tg_id: int, force_refresh: bool = False) -> bool:
     except Exception as e:
         print(f"⚠️ Error de red getChatMember para {user_tg_id} en grupo {group_id}: {e}")
         return False
+
+def verify_telegram_init_data(init_data_raw: str, max_age_sec: int = 86400):
+    """
+    Verifica criptográficamente (HMAC-SHA256) el initData oficial de Telegram WebApp.
+    Devuelve dict {'id': int, 'username': str, 'first_name': str} si es auténtico, o None.
+    """
+    import hashlib
+    import hmac
+    import time
+    from urllib.parse import parse_qsl
+
+    raw = (init_data_raw or '').strip()
+    bot_token = (getattr(settings, 'TELEGRAM_BOT_TOKEN', None) or '').strip()
+    if not raw or not bot_token:
+        return None
+    try:
+        pairs = parse_qsl(raw, keep_blank_values=True)
+        data = dict(pairs)
+        received_hash = data.pop('hash', '')
+        if not received_hash:
+            return None
+
+        auth_date_raw = data.get('auth_date')
+        if auth_date_raw:
+            auth_ts = int(auth_date_raw)
+            if abs(time.time() - auth_ts) > max_age_sec:
+                return None
+
+        check_str = '\n'.join(f"{k}={v}" for k, v in sorted(data.items()))
+        secret_key = hmac.new(b"WebAppData", bot_token.encode('utf-8'), hashlib.sha256).digest()
+        expected_hash = hmac.new(secret_key, check_str.encode('utf-8'), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected_hash, received_hash):
+            return None
+
+        user_raw = data.get('user')
+        if not user_raw:
+            return None
+        user_obj = json.loads(user_raw)
+        uid = int(user_obj.get('id') or 0)
+        if uid <= 0:
+            return None
+        uname = (user_obj.get('username') or '').strip()
+        fname = (user_obj.get('first_name') or '').strip()
+        return {
+            'id': uid,
+            'username': f"@{uname}" if uname else (fname or f"Miembro_{str(uid)[-4:]}"),
+            'first_name': fname,
+        }
+    except Exception:
+        return None

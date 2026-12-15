@@ -16,9 +16,13 @@ class TelegramSessionMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        verified_id = request.session.get('tg_verified_id')
         incoming_id = request.GET.get('tg_id') or request.POST.get('tg_id')
 
-        if incoming_id and str(incoming_id).strip() not in ['', 'None', 'undefined', 'null']:
+        if verified_id:
+            # Sesión ya autenticada con firma Telegram: nunca permitir suplantar otro tg_id por URL/POST
+            request.session['tg_id'] = int(verified_id)
+        elif incoming_id and str(incoming_id).strip() not in ['', 'None', 'undefined', 'null']:
             try:
                 clean_id = int(incoming_id)
                 if request.session.get('tg_id') != clean_id:
@@ -26,13 +30,13 @@ class TelegramSessionMiddleware:
             except (ValueError, TypeError):
                 pass
 
-        # Rutas exentas (Admin, Webhooks, Archivos estáticos y Pago de Fianza)
-        exempt_paths = ['/admin/', '/telegram-webhook/', '/static/', '/media/', '/celestia/entrevista/']
+        # Rutas exentas (Admin, Webhooks, Archivos estáticos, Entrevista y Auth WebApp)
+        exempt_paths = ['/admin/', '/telegram-webhook/', '/static/', '/media/', '/celestia/entrevista/', '/celestia/auth/verify/']
         if any(request.path.startswith(p) for p in exempt_paths):
             return self.get_response(request)
 
-        # Resolver el ID del usuario
-        tg_id = request.session.get('tg_id') or incoming_id
+        # Resolver el ID del usuario (prioriza siempre sesión verificada)
+        tg_id = verified_id or request.session.get('tg_id') or incoming_id
         if tg_id and str(tg_id).isdigit():
             clean_id = int(tg_id)
             

@@ -21,6 +21,14 @@ ADMIN_TG_ID = '7474444797'
 
 
 def resolve_secure_tg_id(request):
+    verified = request.session.get('tg_verified_id')
+    if verified:
+        try:
+            val = int(verified)
+            request.session['tg_id'] = val
+            return val
+        except (ValueError, TypeError):
+            pass
     raw_id = (
         request.GET.get('tg_id') or 
         request.POST.get('tg_id') or 
@@ -1616,6 +1624,7 @@ def _process_telegram_update(data):
                     UserProfile.objects.filter(telegram_user_id=left_uid).delete()
                     IdolProfile.objects.filter(telegram_user_id=left_uid).delete()
                     KingdomSetting.objects.filter(key=f"activity:{left_uid}").delete()
+                    store.invalidate_member_reg_cache(left_uid)
                 return
             if old_st in ('left', 'kicked') and new_st in ('member', 'restricted') and not nm_user.get('is_bot'):
                 nm_id = nm_user.get('id')
@@ -4148,12 +4157,22 @@ def _process_telegram_update(data):
         close_old_connections()
 
 
+from concurrent.futures import ThreadPoolExecutor as _TgPoolExecutor
+_TELEGRAM_WEBHOOK_EXECUTOR = _TgPoolExecutor(max_workers=4, thread_name_prefix='celestia_wh')
+
+
 @csrf_exempt
 def telegram_webhook(request):
     if request.method == "POST":
         try:
             data = json.loads(request.body.decode('utf-8'))
-            threading.Thread(target=_process_telegram_update, args=(data,), daemon=True).start()
+            # Deduplicación de reintentos de Telegram por update_id (120s)
+            upd_id = data.get('update_id') if isinstance(data, dict) else None
+            if upd_id is not None:
+                from django.core.cache import cache as _wh_cache
+                if not _wh_cache.add(f"celestia_tg_upd_{upd_id}", 1, timeout=120):
+                    return HttpResponse("OK")
+            _TELEGRAM_WEBHOOK_EXECUTOR.submit(_process_telegram_update, data)
         except Exception as e:
             print(f"⚠️ Error recibiendo webhook: {e}")
 

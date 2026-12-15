@@ -1003,10 +1003,11 @@ function renderLeaderboard() {
 }
 
 async function apiCall(payload) {
+    const initData = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
     const res = await fetch('/celestia/casino/api/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tg_id: TG_ID, tg_username: TG_USERNAME, ...payload }),
+        body: JSON.stringify({ tg_id: TG_ID, tg_username: TG_USERNAME, init_data: initData, ...payload }),
     });
     return await res.json();
 }
