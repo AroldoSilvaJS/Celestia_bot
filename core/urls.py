@@ -18,4 +18,6 @@ urlpatterns = [
     path('celestia/idols/', celestia_views.idols_directory, name='celestia_idols'),
     path('celestia/staff/', celestia_views.staff_panel, name='celestia_staff'),
     path('celestia/entrevista/', celestia_views.interview_view, name='celestia_interview'),
+    path('celestia/casino/', celestia_views.casino_view, name='celestia_casino'),
+    path('celestia/casino/api/', celestia_views.casino_api, name='celestia_casino_api'),
 ]

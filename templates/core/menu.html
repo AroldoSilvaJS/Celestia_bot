@@ -90,6 +90,20 @@
             <span class="text-yellow-300 text-xs font-bold shrink-0">Ver →</span>
         </button>
 
+        <button type="button" onclick="universalNav('/celestia/casino/')"
+                class="vip-panel p-4 flex items-center justify-between gap-3 text-left border border-emerald-400/35 hover:border-amber-300/65 active:scale-[0.98] transition-all">
+            <div class="flex items-center gap-3.5 min-w-0">
+                <div class="w-11 h-11 rounded-2xl bg-emerald-950/80 border border-emerald-400/40 flex items-center justify-center text-xl shrink-0">
+                    🎰
+                </div>
+                <div class="min-w-0">
+                    <h4 class="text-sm font-extrabold text-white">Casino Celestia</h4>
+                    <p class="text-[11px] text-stone-400 mt-0.5">Slots, Blackjack 21, Ruleta, Dado y Top con fichas gratis de ocio.</p>
+                </div>
+            </div>
+            <span class="text-emerald-300 text-xs font-bold shrink-0">Jugar →</span>
+        </button>
+
         {% if role != 'idol' and my_idols_count == 0 %}
         <button type="button" onclick="universalNav('/celestia/idols/?debut=1')"
                 class="p-4 rounded-2xl bg-gradient-to-r from-[#23103b] via-[#131c3a] to-[#0d1930] border border-fuchsia-400/45 flex items-center justify-between gap-3 text-left shadow-lg active:scale-[0.98] transition-all">

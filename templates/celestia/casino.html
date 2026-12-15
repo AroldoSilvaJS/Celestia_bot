@@ -1,0 +1,820 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<style>
+    @keyframes reelBounce {
+        0% { transform: translateY(-14px); opacity: 0.35; }
+        65% { transform: translateY(4px); opacity: 1; }
+        100% { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes cardDeal {
+        0% { transform: translateY(-16px) scale(0.92); opacity: 0; }
+        100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    @keyframes dieTumble {
+        0% { transform: rotate(0deg) scale(1); }
+        35% { transform: rotate(140deg) scale(0.9); }
+        70% { transform: rotate(280deg) scale(1.06); }
+        100% { transform: rotate(360deg) scale(1); }
+    }
+    .reel-settle { animation: reelBounce 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+    .card-deal { animation: cardDeal 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+    .die-tumble { animation: dieTumble 420ms cubic-bezier(0.16, 1, 0.3, 1); }
+    .felt-table {
+        background: radial-gradient(ellipse at 50% 20%, #13543d 0%, #0b3728 65%, #07261c 100%);
+    }
+    #rouletteWheelSvg {
+        transition: transform 1.65s cubic-bezier(0.12, 0.85, 0.18, 1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .reel-settle, .card-deal, .die-tumble { animation: none; }
+        #rouletteWheelSvg { transition: none; }
+    }
+</style>
+
+<div class="flex flex-col gap-4 pb-8 max-w-2xl mx-auto">
+
+    <!-- Cabecera limpia y barra de saldo -->
+    <section class="rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+                <h1 class="font-serif text-lg font-bold text-white tracking-wide leading-tight">
+                    Casino Celestia
+                </h1>
+                <p class="text-xs text-slate-400 mt-0.5 truncate">
+                    {{ tg_username }} · Fichas de ocio gratis
+                </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" id="soundToggleBtn" onclick="toggleSound()"
+                        aria-label="Activar o silenciar sonido"
+                        class="min-h-[40px] min-w-[40px] px-2.5 rounded-xl bg-slate-900/90 border border-white/10 text-xs font-semibold text-slate-200 whitespace-nowrap">
+                    🔊
+                </button>
+                <button type="button" onclick="universalNav('/')"
+                        class="min-h-[40px] px-3 rounded-xl bg-slate-900/90 border border-white/10 text-xs font-semibold text-slate-200 whitespace-nowrap">
+                    Inicio
+                </button>
+            </div>
+        </div>
+
+        <div class="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <p class="text-[11px] text-slate-400">Saldo disponible</p>
+                <p class="text-2xl font-extrabold text-amber-300 font-mono tabular-nums leading-tight mt-0.5">
+                    <span id="chipsBalance">{{ wallet.chips }}</span> <span class="text-xs font-sans font-semibold text-amber-200/80">fichas</span>
+                </p>
+                <p class="text-[11px] text-slate-400 mt-1 tabular-nums">
+                    <span id="statPlayed">{{ wallet.games_played }}</span> partidas · Mayor premio <span id="statBiggest" class="text-slate-200 font-semibold">+{{ wallet.biggest_win }}</span>
+                </p>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button type="button" id="dailyBonusBtn" onclick="claimDaily()"
+                        class="min-h-[42px] px-3.5 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs whitespace-nowrap active:scale-95 transition-transform disabled:opacity-45 disabled:cursor-not-allowed">
+                    Bono +<span id="dailyRewardVal">{{ wallet.next_daily_amount }}</span>
+                </button>
+                <button type="button" id="rescueBtn" onclick="claimRescue()"
+                        class="hidden min-h-[42px] px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-bold text-xs whitespace-nowrap active:scale-95 transition-transform">
+                    Recarga +300
+                </button>
+            </div>
+        </div>
+
+        <div id="casinoToast" class="hidden rounded-xl px-3 py-2 text-xs font-semibold"></div>
+    </section>
+
+    <!-- Selector segmentado de juegos -->
+    <nav class="grid grid-cols-5 gap-1 p-1 rounded-xl bg-[#09172E] border border-white/10" role="tablist">
+        <button type="button" id="tabBtn-slots" onclick="switchGameTab('slots')"
+                class="game-tab min-h-[42px] rounded-lg text-xs font-bold transition-colors whitespace-nowrap bg-amber-400 text-slate-950">
+            Slots
+        </button>
+        <button type="button" id="tabBtn-blackjack" onclick="switchGameTab('blackjack')"
+                class="game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white">
+            21
+        </button>
+        <button type="button" id="tabBtn-roulette" onclick="switchGameTab('roulette')"
+                class="game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white">
+            Ruleta
+        </button>
+        <button type="button" id="tabBtn-dice" onclick="switchGameTab('dice')"
+                class="game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white">
+            Dado
+        </button>
+        <button type="button" id="tabBtn-ranking" onclick="switchGameTab('ranking')"
+                class="game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white">
+            Top
+        </button>
+    </nav>
+
+    <!-- Selector de apuesta compartido (visible en los 4 juegos) -->
+    <div id="betBarWrap" class="rounded-2xl bg-[#09172E] border border-white/10 p-3.5 flex flex-col gap-2">
+        <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-semibold">Apuesta actual</span>
+            <span class="font-mono font-bold text-amber-300 tabular-nums"><span id="selectedBetLabel">50</span> fichas</span>
+        </div>
+        <div class="grid grid-cols-5 gap-1.5">
+            <button type="button" onclick="setBet(25)" data-bet="25" class="bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums">25</button>
+            <button type="button" onclick="setBet(50)" data-bet="50" class="bet-chip min-h-[40px] rounded-lg bg-amber-400 text-slate-950 border border-amber-300 text-xs font-mono font-bold tabular-nums">50</button>
+            <button type="button" onclick="setBet(100)" data-bet="100" class="bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums">100</button>
+            <button type="button" onclick="setBet(250)" data-bet="250" class="bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums">250</button>
+            <button type="button" onclick="setBet(500)" data-bet="500" class="bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums">500</button>
+        </div>
+    </div>
+
+    <!-- JUEGO 1: TRAGAMONEDAS CELESTIA -->
+    <section id="panel-slots" class="game-panel rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-4">
+        <div class="flex items-baseline justify-between gap-2">
+            <h2 class="font-serif text-base font-bold text-white">Tragamonedas Celestia</h2>
+            <span class="text-xs text-slate-400">Triple 7 paga ×25</span>
+        </div>
+
+        <div class="rounded-2xl bg-[#040B18] border border-amber-400/25 p-4">
+            <div class="grid grid-cols-3 gap-2.5">
+                <div id="reel0" class="h-24 rounded-xl bg-[#0E203D] border border-white/10 flex items-center justify-center text-4xl select-none">7️⃣</div>
+                <div id="reel1" class="h-24 rounded-xl bg-[#0E203D] border border-white/10 flex items-center justify-center text-4xl select-none">👑</div>
+                <div id="reel2" class="h-24 rounded-xl bg-[#0E203D] border border-white/10 flex items-center justify-center text-4xl select-none">💎</div>
+            </div>
+            <p id="slotsResultMsg" class="text-center text-xs font-semibold text-slate-300 mt-3 min-h-[20px]">
+                Elige tu apuesta y pulsa Girar.
+            </p>
+        </div>
+
+        <button type="button" id="spinSlotsBtn" onclick="playSlots()"
+                class="w-full min-h-[48px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition-transform disabled:opacity-50">
+            Girar Tragamonedas
+        </button>
+
+        <div class="pt-2 border-t border-white/10 text-[11px] text-slate-400 flex flex-wrap justify-between gap-x-3 gap-y-1 tabular-nums">
+            <span>7️⃣×3: ×25</span>
+            <span>👑×3: ×15</span>
+            <span>💎×3: ×10</span>
+            <span>🎤×3: ×7</span>
+            <span>💜×3: ×5</span>
+            <span>Par: ×1.4–×2</span>
+        </div>
+    </section>
+
+    <!-- JUEGO 2: BLACKJACK 21 -->
+    <section id="panel-blackjack" class="game-panel hidden rounded-2xl felt-table border border-emerald-400/25 p-4 flex flex-col gap-4">
+        <div class="flex items-baseline justify-between gap-2">
+            <h2 class="font-serif text-base font-bold text-white">Blackjack 21</h2>
+            <span class="text-xs text-emerald-100/80">Natural paga ×2.5</span>
+        </div>
+
+        <div class="flex flex-col gap-3">
+            <div>
+                <div class="flex items-center justify-between text-xs text-emerald-100/90 mb-2">
+                    <span class="font-semibold">Banca</span>
+                    <span id="bjDealerScore" class="font-mono font-bold tabular-nums">—</span>
+                </div>
+                <div id="bjDealerCards" class="flex flex-wrap gap-2 min-h-[78px] items-center">
+                    <span class="text-xs text-emerald-100/60">Pulsa Repartir para iniciar la mano.</span>
+                </div>
+            </div>
+
+            <div class="border-t border-white/15 pt-3">
+                <div class="flex items-center justify-between text-xs text-emerald-100/90 mb-2">
+                    <span class="font-semibold">Tu mano</span>
+                    <span id="bjPlayerScore" class="font-mono font-bold tabular-nums">—</span>
+                </div>
+                <div id="bjPlayerCards" class="flex flex-wrap gap-2 min-h-[78px] items-center"></div>
+            </div>
+        </div>
+
+        <p id="bjStatusMsg" class="text-center text-xs font-semibold text-white bg-black/30 rounded-xl px-3 py-2 min-h-[36px] flex items-center justify-center">
+            Listo para repartir.
+        </p>
+
+        <div id="bjIdleControls">
+            <button type="button" id="bjDealBtn" onclick="bjDeal()"
+                    class="w-full min-h-[48px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition-transform disabled:opacity-50">
+                Repartir Cartas
+            </button>
+        </div>
+
+        <div id="bjPlayControls" class="hidden grid grid-cols-3 gap-2">
+            <button type="button" id="bjHitBtn" onclick="bjMove('hit')"
+                    class="min-h-[46px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs active:scale-95 transition-transform">
+                Pedir carta
+            </button>
+            <button type="button" id="bjStandBtn" onclick="bjMove('stand')"
+                    class="min-h-[46px] rounded-xl bg-white text-slate-950 font-extrabold text-xs active:scale-95 transition-transform">
+                Plantarse
+            </button>
+            <button type="button" id="bjDoubleBtn" onclick="bjMove('double')"
+                    class="min-h-[46px] rounded-xl bg-slate-950/80 border border-amber-300/60 text-amber-200 font-bold text-xs active:scale-95 transition-transform disabled:opacity-40">
+                Doblar ×2
+            </button>
+        </div>
+    </section>
+
+    <!-- JUEGO 3: RULETA EUROPEA -->
+    <section id="panel-roulette" class="game-panel hidden rounded-2xl felt-table border border-emerald-400/25 p-4 flex flex-col gap-4">
+        <div class="flex items-baseline justify-between gap-2">
+            <h2 class="font-serif text-base font-bold text-white">Ruleta Europea</h2>
+            <span class="text-xs text-emerald-100/80">Color ×2 · 0 ×18 · Exacto ×35</span>
+        </div>
+
+        <div class="flex flex-col items-center gap-2 py-1">
+            <div class="relative w-44 h-44 flex items-center justify-center">
+                <div class="absolute -top-1.5 z-10 w-0 h-0 border-l-[7px] border-r-[7px] border-t-[12px] border-l-transparent border-r-transparent border-t-amber-300"></div>
+                <svg id="rouletteWheelSvg" viewBox="0 0 200 200" class="w-44 h-44 drop-shadow-lg">
+                    <circle cx="100" cy="100" r="96" fill="#3E2723" stroke="#D4AF37" stroke-width="4" />
+                    <circle cx="100" cy="100" r="82" fill="#0F172A" stroke="#D4AF37" stroke-width="1.5" />
+                    <g id="wheelSectors"></g>
+                    <circle cx="100" cy="100" r="34" fill="#09172E" stroke="#D4AF37" stroke-width="3" />
+                </svg>
+                <div id="rouletteCenterNum" class="absolute inset-0 flex items-center justify-center pointer-events-none font-mono text-2xl font-black text-amber-300 tabular-nums">
+                    0
+                </div>
+            </div>
+            <p id="rouletteResultMsg" class="text-center text-xs font-semibold text-white min-h-[20px]">
+                Elige tu jugada y gira la ruleta.
+            </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="selectRouletteBet('red')" data-rbet="red" class="rbet-btn min-h-[44px] rounded-xl bg-rose-700 text-white font-bold text-xs border-2 border-amber-300">Rojo (×2)</button>
+            <button type="button" onclick="selectRouletteBet('black')" data-rbet="black" class="rbet-btn min-h-[44px] rounded-xl bg-slate-950 text-white font-bold text-xs border border-white/20">Negro (×2)</button>
+            <button type="button" onclick="selectRouletteBet('even')" data-rbet="even" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-slate-100 font-semibold text-xs border border-white/15">Par (×2)</button>
+            <button type="button" onclick="selectRouletteBet('odd')" data-rbet="odd" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-slate-100 font-semibold text-xs border border-white/15">Impar (×2)</button>
+            <button type="button" onclick="selectRouletteBet('low')" data-rbet="low" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-slate-100 font-semibold text-xs border border-white/15">1 al 18 (×2)</button>
+            <button type="button" onclick="selectRouletteBet('high')" data-rbet="high" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-slate-100 font-semibold text-xs border border-white/15">19 al 36 (×2)</button>
+            <button type="button" onclick="selectRouletteBet('zero')" data-rbet="zero" class="rbet-btn min-h-[42px] rounded-xl bg-emerald-700 text-white font-bold text-xs border border-emerald-300/40">Verde 0 (×18)</button>
+            <button type="button" onclick="selectRouletteBet('number')" data-rbet="number" class="rbet-btn min-h-[42px] rounded-xl bg-slate-900/90 text-amber-200 font-bold text-xs border border-amber-400/35">Exacto (×35)</button>
+        </div>
+
+        <div id="rouletteExactWrap" class="hidden flex items-center justify-between gap-3 rounded-xl bg-black/30 px-3 py-2">
+            <label for="rouletteExactInput" class="text-xs text-slate-200 font-semibold">Número exacto (0–36):</label>
+            <input type="number" id="rouletteExactInput" min="0" max="36" value="7"
+                   class="w-20 min-h-[38px] rounded-lg bg-slate-950 border border-amber-400/50 px-2.5 text-center font-mono text-sm font-bold text-white tabular-nums">
+        </div>
+
+        <button type="button" id="spinRouletteBtn" onclick="playRoulette()"
+                class="w-full min-h-[48px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition-transform disabled:opacity-50">
+            Girar Ruleta
+        </button>
+    </section>
+
+    <!-- JUEGO 4: DADO DOBLE O NADA -->
+    <section id="panel-dice" class="game-panel hidden rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-4">
+        <div class="flex items-baseline justify-between gap-2">
+            <h2 class="font-serif text-base font-bold text-white">Dado Doble o Nada</h2>
+            <span class="text-xs text-slate-400">Rango ×1.95 · Exacto ×5.5</span>
+        </div>
+
+        <div class="flex flex-col items-center gap-3 py-3 rounded-2xl bg-[#040B18] border border-white/10">
+            <div id="diceFaceBox" class="w-20 h-20 rounded-2xl bg-white text-slate-950 shadow-xl flex items-center justify-center font-mono text-4xl font-black select-none">
+                6
+            </div>
+            <p id="diceResultMsg" class="text-xs font-semibold text-slate-300 text-center min-h-[20px]">
+                Elige tu predicción y lanza el dado.
+            </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="selectDicePick('low')" data-dpick="low" class="dpick-btn min-h-[44px] rounded-xl bg-amber-400/20 border-2 border-amber-400 text-amber-100 font-bold text-xs">Bajo 1–3 (×1.95)</button>
+            <button type="button" onclick="selectDicePick('high')" data-dpick="high" class="dpick-btn min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs">Alto 4–6 (×1.95)</button>
+            <button type="button" onclick="selectDicePick('even')" data-dpick="even" class="dpick-btn min-h-[42px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs">Par (×1.95)</button>
+            <button type="button" onclick="selectDicePick('odd')" data-dpick="odd" class="dpick-btn min-h-[42px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs">Impar (×1.95)</button>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+            <span class="text-[11px] text-slate-400">O elige cara exacta (×5.5):</span>
+            <div class="grid grid-cols-6 gap-1.5">
+                <button type="button" onclick="selectDiceExact(1)" data-dexact="1" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">1</button>
+                <button type="button" onclick="selectDiceExact(2)" data-dexact="2" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">2</button>
+                <button type="button" onclick="selectDiceExact(3)" data-dexact="3" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">3</button>
+                <button type="button" onclick="selectDiceExact(4)" data-dexact="4" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">4</button>
+                <button type="button" onclick="selectDiceExact(5)" data-dexact="5" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">5</button>
+                <button type="button" onclick="selectDiceExact(6)" data-dexact="6" class="dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200">6</button>
+            </div>
+        </div>
+
+        <button type="button" id="rollDiceBtn" onclick="playDice()"
+                class="w-full min-h-[48px] rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm active:scale-[0.98] transition-transform disabled:opacity-50">
+            Lanzar Dado
+        </button>
+    </section>
+
+    <!-- PESTAÑA 5: RANKING E HISTORIAL -->
+    <section id="panel-ranking" class="game-panel hidden flex flex-col gap-4">
+        <div class="rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="font-serif text-base font-bold text-white">Top Casino Celestia</h2>
+                <button type="button" onclick="refreshLeaderboard()" class="text-xs font-semibold text-amber-300 hover:underline">Actualizar</button>
+            </div>
+            <div id="leaderboardList" class="divide-y divide-white/10"></div>
+        </div>
+
+        <div class="rounded-2xl bg-[#09172E] border border-white/10 p-4 flex flex-col gap-2.5">
+            <h3 class="text-sm font-bold text-white">Tus últimas jugadas</h3>
+            <div id="recentHistoryList" class="divide-y divide-white/10 text-xs"></div>
+        </div>
+    </section>
+
+</div>
+
+<script>
+const TG_ID = "{{ tg_id }}";
+const TG_USERNAME = "{{ tg_username|escapejs }}";
+let walletState = {{ wallet_json|safe }};
+let bjState = {{ bj_state_json|safe }};
+let leaderboardData = {{ leaderboard_json|safe }};
+
+let currentBet = 50;
+let rouletteBetType = 'red';
+let dicePickType = 'low';
+let diceExactNum = 6;
+let soundEnabled = true;
+let wheelAngle = 0;
+let busy = false;
+let audioCtx = null;
+
+const SLOT_SYMBOLS = ['🍒', '🍋', '💜', '🎤', '💎', '👑', '7️⃣'];
+const WHEEL_NUMBERS = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
+const RED_SET = new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
+
+function playTone(freq, durMs, type = 'sine', gainVal = 0.06) {
+    if (!soundEnabled) return;
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + durMs / 1000);
+        osc.connect(g);
+        g.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + durMs / 1000);
+    } catch (e) {}
+}
+
+function playWinChime(big) {
+    playTone(523, 120, 'triangle', 0.08);
+    setTimeout(() => playTone(659, 140, 'triangle', 0.08), 90);
+    setTimeout(() => playTone(784, 220, 'triangle', 0.09), 180);
+    if (big) setTimeout(() => playTone(1046, 360, 'triangle', 0.1), 280);
+}
+
+function toggleSound() {
+    soundEnabled = !soundEnabled;
+    document.getElementById('soundToggleBtn').textContent = soundEnabled ? '🔊' : '🔇';
+}
+
+function showToast(msg, kind = 'info') {
+    const el = document.getElementById('casinoToast');
+    el.className = 'rounded-xl px-3 py-2 text-xs font-semibold ';
+    if (kind === 'win') el.className += 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200';
+    else if (kind === 'err') el.className += 'bg-rose-500/20 border border-rose-400/40 text-rose-200';
+    else el.className += 'bg-amber-400/15 border border-amber-400/35 text-amber-200';
+    el.textContent = msg;
+    el.classList.remove('hidden');
+}
+
+function renderWallet() {
+    if (!walletState) return;
+    document.getElementById('chipsBalance').textContent = Number(walletState.chips || 0).toLocaleString('es-ES');
+    document.getElementById('statPlayed').textContent = Number(walletState.games_played || 0);
+    document.getElementById('statBiggest').textContent = '+' + Number(walletState.biggest_win || 0).toLocaleString('es-ES');
+    document.getElementById('dailyRewardVal').textContent = Number(walletState.next_daily_amount || 500);
+
+    const dailyBtn = document.getElementById('dailyBonusBtn');
+    if (walletState.can_daily) {
+        dailyBtn.disabled = false;
+        dailyBtn.innerHTML = 'Bono +<span id="dailyRewardVal">' + Number(walletState.next_daily_amount || 500) + '</span>';
+    } else {
+        dailyBtn.disabled = true;
+        const hrs = Math.max(1, Math.ceil((walletState.daily_wait_sec || 3600) / 3600));
+        dailyBtn.textContent = `Bono en ${hrs}h`;
+    }
+
+    const rescueBtn = document.getElementById('rescueBtn');
+    if (walletState.can_rescue) {
+        rescueBtn.classList.remove('hidden');
+    } else {
+        rescueBtn.classList.add('hidden');
+    }
+
+    renderHistory();
+}
+
+function renderHistory() {
+    const box = document.getElementById('recentHistoryList');
+    const hist = (walletState && walletState.history) || [];
+    if (!hist.length) {
+        box.innerHTML = '<p class="text-slate-400 py-2">Aún no has jugado ninguna partida.</p>';
+        return;
+    }
+    box.innerHTML = hist.map(item => {
+        const net = Number(item.net || 0);
+        const cls = net > 0 ? 'text-emerald-300' : (net < 0 ? 'text-rose-300' : 'text-slate-300');
+        const sign = net > 0 ? '+' : '';
+        return `<div class="py-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+                <p class="text-slate-200 font-semibold truncate">${escapeHtml(item.game)} · ${escapeHtml(item.summary || '')}</p>
+                <p class="text-[11px] text-slate-500 tabular-nums">Apuesta ${Number(item.bet || 0)}</p>
+            </div>
+            <span class="font-mono font-bold tabular-nums shrink-0 ${cls}">${sign}${net}</span>
+        </div>`;
+    }).join('');
+}
+
+function renderLeaderboard() {
+    const box = document.getElementById('leaderboardList');
+    if (!leaderboardData || !leaderboardData.length) {
+        box.innerHTML = '<p class="text-xs text-slate-400 py-2">Todavía no hay jugadores en el ranking.</p>';
+        return;
+    }
+    box.innerHTML = leaderboardData.map((row, idx) => {
+        const isMe = String(row.tg_id) === String(TG_ID);
+        const medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `${idx + 1}.`));
+        return `<div class="py-2.5 flex items-center justify-between gap-3 ${isMe ? 'text-amber-200' : 'text-slate-200'}">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-6 text-center font-mono text-xs font-bold shrink-0">${medal}</span>
+                <div class="min-w-0">
+                    <p class="text-xs font-bold truncate">${escapeHtml(row.name)}${isMe ? ' (Tú)' : ''}</p>
+                    <p class="text-[11px] text-slate-400 tabular-nums">${row.games_played} partidas · Récord +${Number(row.biggest_win || 0).toLocaleString('es-ES')}</p>
+                </div>
+            </div>
+            <span class="font-mono text-sm font-extrabold text-amber-300 tabular-nums shrink-0">${Number(row.chips || 0).toLocaleString('es-ES')}</span>
+        </div>`;
+    }).join('');
+}
+
+function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+async function apiCall(payload) {
+    const res = await fetch('/celestia/casino/api/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tg_id: TG_ID, tg_username: TG_USERNAME, ...payload }),
+    });
+    return await res.json();
+}
+
+function switchGameTab(tab) {
+    document.querySelectorAll('.game-panel').forEach(p => p.classList.add('hidden'));
+    document.getElementById('panel-' + tab).classList.remove('hidden');
+    document.querySelectorAll('.game-tab').forEach(b => {
+        b.className = 'game-tab min-h-[42px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap text-slate-300 hover:text-white';
+    });
+    const active = document.getElementById('tabBtn-' + tab);
+    active.className = 'game-tab min-h-[42px] rounded-lg text-xs font-bold transition-colors whitespace-nowrap bg-amber-400 text-slate-950';
+    document.getElementById('betBarWrap').classList.toggle('hidden', tab === 'ranking');
+    if (tab === 'ranking') refreshLeaderboard();
+    playTone(420, 45, 'sine', 0.03);
+}
+
+function setBet(val) {
+    currentBet = val;
+    document.getElementById('selectedBetLabel').textContent = val;
+    document.querySelectorAll('.bet-chip').forEach(b => {
+        const active = Number(b.dataset.bet) === val;
+        b.className = active
+            ? 'bet-chip min-h-[40px] rounded-lg bg-amber-400 text-slate-950 border border-amber-300 text-xs font-mono font-bold tabular-nums'
+            : 'bet-chip min-h-[40px] rounded-lg bg-slate-900 border border-white/10 text-xs font-mono font-bold text-slate-200 tabular-nums';
+    });
+    playTone(360, 40, 'sine', 0.03);
+}
+
+async function claimDaily() {
+    if (busy) return;
+    busy = true;
+    try {
+        const data = await apiCall({ action: 'daily' });
+        if (!data.ok) { showToast(data.error || 'No disponible aún.', 'err'); return; }
+        walletState = data.wallet;
+        renderWallet();
+        playWinChime(false);
+        showToast(`¡Bono diario cobrado! +${data.reward} fichas (racha día ${data.streak}).`, 'win');
+    } finally { busy = false; }
+}
+
+async function claimRescue() {
+    if (busy) return;
+    busy = true;
+    try {
+        const data = await apiCall({ action: 'rescue' });
+        if (!data.ok) { showToast(data.error || 'No disponible aún.', 'err'); return; }
+        walletState = data.wallet;
+        renderWallet();
+        playWinChime(false);
+        showToast(`Recarga gratis recibida: +${data.reward} fichas para seguir jugando.`, 'win');
+    } finally { busy = false; }
+}
+
+// --- 1. SLOTS ---
+async function playSlots() {
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('spinSlotsBtn');
+    const msg = document.getElementById('slotsResultMsg');
+    btn.disabled = true;
+    msg.textContent = 'Girando rodillos...';
+    msg.className = 'text-center text-xs font-semibold text-amber-200 mt-3 min-h-[20px]';
+
+    const reels = [0, 1, 2].map(i => document.getElementById('reel' + i));
+    const spinTimer = setInterval(() => {
+        reels.forEach(r => { r.textContent = SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)]; });
+        playTone(260 + Math.random() * 140, 35, 'square', 0.02);
+    }, 85);
+
+    try {
+        const data = await apiCall({ action: 'slots', bet: currentBet });
+        if (!data.ok) {
+            clearInterval(spinTimer);
+            msg.textContent = data.error || 'Error al girar.';
+            msg.className = 'text-center text-xs font-semibold text-rose-300 mt-3 min-h-[20px]';
+            showToast(data.error || 'Error', 'err');
+            return;
+        }
+        await new Promise(r => setTimeout(r, 420));
+        clearInterval(spinTimer);
+
+        for (let i = 0; i < 3; i++) {
+            await new Promise(r => setTimeout(r, i === 0 ? 60 : 210));
+            reels[i].textContent = data.reels[i];
+            reels[i].classList.remove('reel-settle');
+            void reels[i].offsetWidth;
+            reels[i].classList.add('reel-settle');
+            playTone(340 + i * 110, 70, 'triangle', 0.05);
+        }
+
+        walletState = data.wallet;
+        renderWallet();
+        if (data.payout > 0) {
+            playWinChime(data.is_jackpot || data.net >= 500);
+            msg.textContent = `${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
+            msg.className = 'text-center text-xs font-bold text-emerald-300 mt-3 min-h-[20px]';
+        } else {
+            msg.textContent = `Sin premio (-${data.bet} fichas). ¡Inténtalo de nuevo!`;
+            msg.className = 'text-center text-xs font-semibold text-slate-400 mt-3 min-h-[20px]';
+        }
+    } finally {
+        btn.disabled = false;
+        busy = false;
+    }
+}
+
+// --- 2. BLACKJACK ---
+function renderCardEl(card) {
+    if (card.r === '?') {
+        return `<div class="card-deal w-12 h-[70px] rounded-lg bg-[#09172E] border-2 border-amber-400/70 flex items-center justify-center text-amber-300 font-serif font-bold text-lg shadow">✦</div>`;
+    }
+    const isRed = card.s === '♥' || card.s === '♦';
+    const col = isRed ? 'text-red-600' : 'text-slate-900';
+    return `<div class="card-deal w-12 h-[70px] rounded-lg bg-white border border-slate-300 shadow flex flex-col items-center justify-between py-1 px-1.5 select-none">
+        <span class="self-start text-xs font-extrabold leading-none ${col}">${card.r}</span>
+        <span class="text-lg leading-none ${col}">${card.s}</span>
+        <span class="self-end text-xs font-extrabold leading-none ${col}">${card.r}</span>
+    </div>`;
+}
+
+function renderBlackjack() {
+    const dBox = document.getElementById('bjDealerCards');
+    const pBox = document.getElementById('bjPlayerCards');
+    const dScore = document.getElementById('bjDealerScore');
+    const pScore = document.getElementById('bjPlayerScore');
+    const msg = document.getElementById('bjStatusMsg');
+    const idleCtl = document.getElementById('bjIdleControls');
+    const playCtl = document.getElementById('bjPlayControls');
+    const dblBtn = document.getElementById('bjDoubleBtn');
+
+    if (!bjState || bjState.status === 'idle') {
+        dBox.innerHTML = '<span class="text-xs text-emerald-100/60">Pulsa Repartir para iniciar la mano.</span>';
+        pBox.innerHTML = '';
+        dScore.textContent = '—';
+        pScore.textContent = '—';
+        msg.textContent = 'Listo para repartir.';
+        idleCtl.classList.remove('hidden');
+        playCtl.classList.add('hidden');
+        return;
+    }
+
+    dBox.innerHTML = (bjState.dealer || []).map(renderCardEl).join('');
+    pBox.innerHTML = (bjState.player || []).map(renderCardEl).join('');
+    dScore.textContent = bjState.status === 'playing' ? `${bjState.dealer_value}+?` : String(bjState.dealer_value);
+    pScore.textContent = String(bjState.player_value);
+    msg.textContent = bjState.message || '';
+
+    const isPlaying = bjState.status === 'playing';
+    idleCtl.classList.toggle('hidden', isPlaying);
+    playCtl.classList.toggle('hidden', !isPlaying);
+    dblBtn.disabled = !bjState.can_double;
+}
+
+async function bjDeal() {
+    if (busy) return;
+    busy = true;
+    document.getElementById('bjDealBtn').disabled = true;
+    try {
+        const data = await apiCall({ action: 'bj_deal', bet: currentBet });
+        if (!data.ok) { showToast(data.error || 'Error', 'err'); return; }
+        bjState = data.bj;
+        walletState = data.wallet;
+        renderWallet();
+        renderBlackjack();
+        playTone(460, 70, 'triangle', 0.05);
+        if (bjState.status === 'blackjack') playWinChime(true);
+    } finally {
+        document.getElementById('bjDealBtn').disabled = false;
+        busy = false;
+    }
+}
+
+async function bjMove(move) {
+    if (busy) return;
+    busy = true;
+    try {
+        const data = await apiCall({ action: 'bj_move', move });
+        if (!data.ok) { showToast(data.error || 'Error', 'err'); return; }
+        bjState = data.bj;
+        walletState = data.wallet;
+        renderWallet();
+        renderBlackjack();
+        if (bjState.status === 'win' || bjState.status === 'blackjack') playWinChime(bjState.net >= 500);
+        else if (bjState.status === 'lose') playTone(200, 160, 'sawtooth', 0.04);
+        else playTone(440, 60, 'triangle', 0.04);
+    } finally { busy = false; }
+}
+
+// --- 3. RULETA ---
+function buildRouletteWheel() {
+    const g = document.getElementById('wheelSectors');
+    const n = WHEEL_NUMBERS.length;
+    const step = 360 / n;
+    let html = '';
+    for (let i = 0; i < n; i++) {
+        const num = WHEEL_NUMBERS[i];
+        const a1 = (i * step - 90 - step / 2) * Math.PI / 180;
+        const a2 = ((i + 1) * step - 90 - step / 2) * Math.PI / 180;
+        const x1 = 100 + 82 * Math.cos(a1), y1 = 100 + 82 * Math.sin(a1);
+        const x2 = 100 + 82 * Math.cos(a2), y2 = 100 + 82 * Math.sin(a2);
+        const fill = num === 0 ? '#059669' : (RED_SET.has(num) ? '#B91C1C' : '#111827');
+        html += `<path d="M100,100 L${x1.toFixed(1)},${y1.toFixed(1)} A82,82 0 0,1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${fill}" stroke="#D4AF37" stroke-width="0.5"/>`;
+    }
+    g.innerHTML = html;
+}
+
+function selectRouletteBet(bt) {
+    rouletteBetType = bt;
+    document.querySelectorAll('.rbet-btn').forEach(b => {
+        const active = b.dataset.rbet === bt;
+        b.style.outline = active ? '2px solid #FBBF24' : 'none';
+        b.style.outlineOffset = active ? '1px' : '0';
+    });
+    document.getElementById('rouletteExactWrap').classList.toggle('hidden', bt !== 'number');
+    playTone(380, 40, 'sine', 0.03);
+}
+
+async function playRoulette() {
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('spinRouletteBtn');
+    const msg = document.getElementById('rouletteResultMsg');
+    btn.disabled = true;
+    msg.textContent = 'Girando la ruleta...';
+    playTone(300, 140, 'sine', 0.04);
+
+    try {
+        const exactVal = document.getElementById('rouletteExactInput').value;
+        const data = await apiCall({
+            action: 'roulette',
+            bet: currentBet,
+            bet_type: rouletteBetType,
+            bet_number: rouletteBetType === 'number' ? exactVal : null,
+        });
+        if (!data.ok) {
+            msg.textContent = data.error || 'Error en ruleta.';
+            showToast(data.error || 'Error', 'err');
+            return;
+        }
+        const idx = WHEEL_NUMBERS.indexOf(data.result_num);
+        const sectorDeg = 360 / WHEEL_NUMBERS.length;
+        const targetMod = (360 - idx * sectorDeg) % 360;
+        const curMod = wheelAngle % 360;
+        wheelAngle += 1080 + ((targetMod - curMod + 360) % 360);
+        document.getElementById('rouletteWheelSvg').style.transform = `rotate(${wheelAngle}deg)`;
+
+        await new Promise(r => setTimeout(r, 1700));
+        const cNum = document.getElementById('rouletteCenterNum');
+        cNum.textContent = data.result_num;
+        cNum.className = 'absolute inset-0 flex items-center justify-center pointer-events-none font-mono text-2xl font-black tabular-nums ' + (
+            data.color === 'red' ? 'text-rose-400' : (data.color === 'green' ? 'text-emerald-300' : 'text-white')
+        );
+
+        walletState = data.wallet;
+        renderWallet();
+        if (data.won) {
+            playWinChime(data.is_jackpot || data.net >= 500);
+            msg.textContent = `${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
+            msg.className = 'text-center text-xs font-bold text-emerald-300 min-h-[20px]';
+        } else {
+            playTone(210, 150, 'sawtooth', 0.03);
+            msg.textContent = `${data.label} (-${data.bet} fichas)`;
+            msg.className = 'text-center text-xs font-semibold text-emerald-100/80 min-h-[20px]';
+        }
+    } finally {
+        btn.disabled = false;
+        busy = false;
+    }
+}
+
+// --- 4. DADO ---
+function selectDicePick(pt) {
+    dicePickType = pt;
+    document.querySelectorAll('.dpick-btn').forEach(b => {
+        const active = b.dataset.dpick === pt;
+        b.className = active
+            ? 'dpick-btn min-h-[44px] rounded-xl bg-amber-400/20 border-2 border-amber-400 text-amber-100 font-bold text-xs'
+            : 'dpick-btn min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs';
+    });
+    document.querySelectorAll('.dexact-btn').forEach(b => {
+        b.className = 'dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200';
+    });
+    playTone(380, 40, 'sine', 0.03);
+}
+
+function selectDiceExact(num) {
+    dicePickType = 'exact';
+    diceExactNum = num;
+    document.querySelectorAll('.dpick-btn').forEach(b => {
+        b.className = 'dpick-btn min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-slate-200 font-semibold text-xs';
+    });
+    document.querySelectorAll('.dexact-btn').forEach(b => {
+        const active = Number(b.dataset.dexact) === num;
+        b.className = active
+            ? 'dexact-btn min-h-[40px] rounded-lg bg-amber-400 text-slate-950 border border-amber-300 font-mono text-sm font-black'
+            : 'dexact-btn min-h-[40px] rounded-lg bg-slate-900 border border-white/15 font-mono text-sm font-bold text-slate-200';
+    });
+    playTone(430, 40, 'sine', 0.03);
+}
+
+async function playDice() {
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('rollDiceBtn');
+    const die = document.getElementById('diceFaceBox');
+    const msg = document.getElementById('diceResultMsg');
+    btn.disabled = true;
+    die.classList.remove('die-tumble');
+    void die.offsetWidth;
+    die.classList.add('die-tumble');
+    playTone(310, 90, 'square', 0.03);
+
+    try {
+        const data = await apiCall({
+            action: 'dice',
+            bet: currentBet,
+            pick_type: dicePickType,
+            pick_number: dicePickType === 'exact' ? diceExactNum : null,
+        });
+        if (!data.ok) {
+            msg.textContent = data.error || 'Error';
+            showToast(data.error || 'Error', 'err');
+            return;
+        }
+        await new Promise(r => setTimeout(r, 420));
+        die.textContent = data.roll;
+        walletState = data.wallet;
+        renderWallet();
+        if (data.won) {
+            playWinChime(data.net >= 500);
+            msg.textContent = `${data.label} · +${data.payout.toLocaleString('es-ES')} fichas`;
+            msg.className = 'text-xs font-bold text-emerald-300 text-center min-h-[20px]';
+        } else {
+            playTone(210, 140, 'sawtooth', 0.03);
+            msg.textContent = `${data.label} (-${data.bet} fichas)`;
+            msg.className = 'text-xs font-semibold text-slate-400 text-center min-h-[20px]';
+        }
+    } finally {
+        btn.disabled = false;
+        busy = false;
+    }
+}
+
+async function refreshLeaderboard() {
+    try {
+        const data = await apiCall({ action: 'leaderboard' });
+        if (data.ok) {
+            leaderboardData = data.leaderboard || [];
+            renderLeaderboard();
+        }
+    } catch (e) {}
+}
+
+buildRouletteWheel();
+selectRouletteBet('red');
+renderWallet();
+renderBlackjack();
+renderLeaderboard();
+</script>
+{% endblock %}

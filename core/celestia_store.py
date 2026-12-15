@@ -5362,6 +5362,8 @@ def render_rp_card_payload(session, idol_stats_override=None):
     elif close_reason == 'staff_forced':
         by_s = py_html.escape(session.get('closed_by') or 'Staff')
         txt = f"🛡️ <b>Cita #{sid} cerrada por {by_s}</b>\n🎀 {idol_name} {f'× {client_handle}' if client_handle else ''}".strip()
+    elif close_reason == 'member_left':
+        txt = f"🔕 <b>Tarjeta de rol #{sid} cerrada automáticamente</b>\n<i>El participante abandonó el grupo oficial.</i>"
     elif session.get('origin') == 'seek' and not session.get('idol_tg_id'):
         txt = f"🔕 <b>Búsqueda de rol #{sid} cancelada</b>\n🥂 {client_handle} retiró su solicitud."
     else:
@@ -5794,6 +5796,71 @@ def attach_rp_session_message(session_id, message_id, has_media=None):
         if has_media is not None:
             s['has_media'] = bool(has_media)
         _save_rp_sessions(sessions)
+
+
+def close_rp_sessions_on_member_leave(tg_id):
+    """Cierra tarjetas abiertas (/disponible, /buscorol o citas activas) si un participante sale del grupo."""
+    import html as py_html
+    from core.telegram_notify import send_telegram_msg
+    uid = int(tg_id)
+    sessions = _load_rp_sessions()
+    open_states = ('seeking', 'available', 'requested', 'accepted', 'in_progress')
+    changed = False
+    closed_list = []
+
+    for s in sessions.values():
+        if not isinstance(s, dict) or s.get('status') not in open_states:
+            continue
+        is_idol_part = int(s.get('idol_tg_id') or 0) == uid
+        is_client_part = int(s.get('client_tg_id') or 0) == uid
+        if not (is_idol_part or is_client_part):
+            continue
+
+        # Si solo era un cliente solicitando una Idol disponible y el cliente salió, devolvemos la Idol a disponible
+        if is_client_part and not is_idol_part and s.get('status') == 'requested' and s.get('origin') != 'seek':
+            s['status'] = 'available'
+            s['client_tg_id'] = None
+            s['client_handle'] = ''
+            s['requested_at'] = None
+            changed = True
+            closed_list.append((dict(s), s.get('idol_tg_id'), 'reopened'))
+            continue
+
+        other_uid = s.get('client_tg_id') if is_idol_part else s.get('idol_tg_id')
+        s['status'] = 'cancelled'
+        s['close_reason'] = 'member_left'
+        s['ended_at'] = _now_iso()
+        changed = True
+        closed_list.append((dict(s), other_uid, 'closed'))
+
+    if changed:
+        _save_rp_sessions(sessions)
+        for s_snap, other_uid, mode in closed_list:
+            try:
+                txt, kb = render_rp_card_payload(s_snap)
+                update_rp_card_message(s_snap, text=txt, inline_keyboard=kb)
+            except Exception:
+                pass
+            if other_uid and int(other_uid) != uid:
+                try:
+                    if mode == 'reopened':
+                        msg_dm = (
+                            f"ℹ️ El cliente que solicitó tu tarjeta <b>#{s_snap['id']}</b> salió del grupo, "
+                            f"así que tu disponibilidad volvió a estar <b>abierta</b> automáticamente."
+                        )
+                    else:
+                        msg_dm = (
+                            f"🔕 La cita de rol <b>#{s_snap['id']}</b> ({py_html.escape(s_snap.get('idol_name') or 'Celestia')}) "
+                            f"fue cerrada automáticamente porque la otra persona abandonó el grupo."
+                        )
+                    send_telegram_msg(chat_id=other_uid, text=msg_dm)
+                except Exception:
+                    pass
+    try:
+        clear_rp_ad_wizard(uid)
+    except Exception:
+        pass
+    return len(closed_list)
 
 
 def request_rp_session(session_id, client_tg_id, client_handle):
@@ -7383,3 +7450,704 @@ def build_rp_ad_menu_payload(tg_id, idols_list=None, selected_stage=''):
         {'text': '♻️ Restablecer', 'callback_data': f"rpad_reset:{sk_cb}"},
     ])
     return txt, kb, chosen_stage
+
+
+# ==============================================================================
+# 25. CASINO CELESTIA (OCIO — FICHAS GRATIS, 4 JUEGOS, RANKING Y JACKPOTS)
+# ==============================================================================
+CASINO_WALLETS_KEY = 'celestia_casino_wallets_v1'
+CASINO_CFG_KEY = 'celestia_casino_cfg_v1'
+CASINO_BJ_PREFIX = 'celestia_casino_bj_'
+
+DEFAULT_CASINO_CFG = {
+    'announce_jackpots': True,
+    'topic_id': '',
+    'jackpot_min_win': 2000,
+    'starting_chips': 1000,
+}
+
+CASINO_SLOT_REELS = [
+    ('🍒', 24),
+    ('🍋', 22),
+    ('💜', 19),
+    ('🎤', 15),
+    ('💎', 10),
+    ('👑', 6),
+    ('7️⃣', 4),
+]
+
+CASINO_ROULETTE_REDS = {
+    1, 3, 5, 7, 9, 12, 14, 16, 18,
+    19, 21, 23, 25, 27, 30, 32, 34, 36,
+}
+
+CASINO_DAILY_REWARDS = [500, 600, 700, 800, 900, 950, 1000]
+
+
+def get_casino_config():
+    return _get_json(CASINO_CFG_KEY, DEFAULT_CASINO_CFG)
+
+
+def save_casino_config(updates):
+    cfg = get_casino_config()
+    if isinstance(updates, dict):
+        if 'announce_jackpots' in updates:
+            cfg['announce_jackpots'] = bool(updates['announce_jackpots'])
+        if 'topic_id' in updates:
+            raw_t = str(updates['topic_id'] or '').strip()
+            cfg['topic_id'] = raw_t if raw_t.isdigit() else ''
+        if 'jackpot_min_win' in updates:
+            try:
+                cfg['jackpot_min_win'] = max(250, min(50000, int(updates['jackpot_min_win'] or 2000)))
+            except (ValueError, TypeError):
+                pass
+    _set_json(CASINO_CFG_KEY, cfg)
+    return cfg
+
+
+def _load_casino_wallets():
+    raw = _get_json(CASINO_WALLETS_KEY, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_casino_wallets(wallets):
+    _set_json(CASINO_WALLETS_KEY, wallets)
+
+
+def _default_casino_wallet(tg_id, display_name=''):
+    cfg = get_casino_config()
+    start_chips = int(cfg.get('starting_chips') or 1000)
+    return {
+        'tg_id': int(tg_id),
+        'name': (display_name or f"Usuario_{str(tg_id)[-4:]}")[:60],
+        'chips': start_chips,
+        'games_played': 0,
+        'wins_count': 0,
+        'biggest_win': 0,
+        'total_won': 0,
+        'daily_streak': 0,
+        'last_daily_at': '',
+        'last_rescue_at': '',
+        'history': [],
+        'updated_at': _now_iso(),
+    }
+
+
+def get_casino_wallet(tg_id, display_name=''):
+    uid = int(tg_id)
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    changed = False
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+        wallets[key] = w
+        changed = True
+    else:
+        base = _default_casino_wallet(uid, display_name=display_name)
+        base.update(w)
+        w = base
+        if display_name and display_name != w.get('name'):
+            w['name'] = display_name[:60]
+            wallets[key] = w
+            changed = True
+    if changed:
+        _save_casino_wallets(wallets)
+    return _enrich_casino_wallet(w)
+
+
+def _enrich_casino_wallet(w):
+    now = timezone.now()
+    can_daily = True
+    daily_wait_sec = 0
+    last_d = _parse_iso(w.get('last_daily_at'))
+    if last_d:
+        diff = (now - last_d).total_seconds()
+        if diff < 86400:
+            can_daily = False
+            daily_wait_sec = int(86400 - diff)
+
+    can_rescue = False
+    rescue_wait_sec = 0
+    chips = int(w.get('chips') or 0)
+    if chips < 100:
+        last_r = _parse_iso(w.get('last_rescue_at'))
+        if last_r:
+            rdiff = (now - last_r).total_seconds()
+            if rdiff < 10800:
+                rescue_wait_sec = int(10800 - rdiff)
+            else:
+                can_rescue = True
+        else:
+            can_rescue = True
+
+    next_streak_idx = min(int(w.get('daily_streak') or 0), len(CASINO_DAILY_REWARDS) - 1)
+    if last_d and (now - last_d).total_seconds() > 172800:
+        next_streak_idx = 0
+
+    out = dict(w)
+    out['chips'] = chips
+    out['can_daily'] = can_daily
+    out['daily_wait_sec'] = daily_wait_sec
+    out['next_daily_amount'] = CASINO_DAILY_REWARDS[next_streak_idx]
+    out['can_rescue'] = can_rescue
+    out['rescue_wait_sec'] = rescue_wait_sec
+    return out
+
+
+def claim_casino_daily(tg_id, display_name=''):
+    uid = int(tg_id)
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    now = timezone.now()
+    last_d = _parse_iso(w.get('last_daily_at'))
+    if last_d:
+        diff = (now - last_d).total_seconds()
+        if diff < 86400:
+            hrs = int((86400 - diff) // 3600)
+            mins = int(((86400 - diff) % 3600) // 60)
+            return None, f"Ya cobraste tu bono diario. Vuelve en {hrs}h {mins:02d}m."
+        streak = (int(w.get('daily_streak') or 0) + 1) if diff <= 172800 else 1
+    else:
+        streak = 1
+
+    reward = CASINO_DAILY_REWARDS[min(streak - 1, len(CASINO_DAILY_REWARDS) - 1)]
+    w['chips'] = int(w.get('chips') or 0) + reward
+    w['daily_streak'] = streak
+    w['last_daily_at'] = _now_iso()
+    if display_name:
+        w['name'] = display_name[:60]
+    w['updated_at'] = _now_iso()
+    wallets[key] = w
+    _save_casino_wallets(wallets)
+    return {'wallet': _enrich_casino_wallet(w), 'reward': reward, 'streak': streak}, ''
+
+
+def claim_casino_rescue(tg_id, display_name=''):
+    uid = int(tg_id)
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    chips = int(w.get('chips') or 0)
+    if chips >= 100:
+        return None, "Solo necesitas recarga gratis cuando tengas menos de 100 fichas."
+    now = timezone.now()
+    last_r = _parse_iso(w.get('last_rescue_at'))
+    if last_r:
+        diff = (now - last_r).total_seconds()
+        if diff < 10800:
+            hrs = int((10800 - diff) // 3600)
+            mins = int(((10800 - diff) % 3600) // 60)
+            return None, f"Recarga gratis disponible de nuevo en {hrs}h {mins:02d}m."
+
+    grant = 300
+    w['chips'] = chips + grant
+    w['last_rescue_at'] = _now_iso()
+    if display_name:
+        w['name'] = display_name[:60]
+    w['updated_at'] = _now_iso()
+    wallets[key] = w
+    _save_casino_wallets(wallets)
+    return {'wallet': _enrich_casino_wallet(w), 'reward': grant}, ''
+
+
+def _record_casino_outcome(w, game_name, bet, payout, summary_text):
+    net = int(payout) - int(bet)
+    w['games_played'] = int(w.get('games_played') or 0) + 1
+    if payout > bet:
+        w['wins_count'] = int(w.get('wins_count') or 0) + 1
+    if payout > 0:
+        w['total_won'] = int(w.get('total_won') or 0) + int(payout)
+    if net > int(w.get('biggest_win') or 0):
+        w['biggest_win'] = net
+    hist = list(w.get('history') or [])
+    hist.insert(0, {
+        'game': game_name,
+        'bet': int(bet),
+        'payout': int(payout),
+        'net': net,
+        'summary': summary_text[:90],
+        'at': _now_iso(),
+    })
+    w['history'] = hist[:12]
+    w['updated_at'] = _now_iso()
+
+
+def _maybe_announce_casino_jackpot(tg_id, player_name, game_label, detail_str, net_win, payout, force_jackpot=False):
+    """Anuncia en el grupo solo premios grandes (con cooldown anti-spam de 2 min por jugador)."""
+    import html as _html
+    from django.conf import settings as _s
+    from django.core.cache import cache as _jcache
+    from core.telegram_notify import send_telegram_msg
+
+    cfg = get_casino_config()
+    if not cfg.get('announce_jackpots', True):
+        return False
+    min_w = int(cfg.get('jackpot_min_win') or 2000)
+    if not force_jackpot and int(net_win) < min_w:
+        return False
+    if int(payout) < 500:
+        return False
+
+    gid = getattr(_s, 'TELEGRAM_GROUP_ID', None)
+    if not gid:
+        return False
+    cd_key = f"celestia_casino_jp_cd_{int(tg_id)}"
+    if _jcache.get(cd_key):
+        return False
+    _jcache.set(cd_key, True, timeout=120)
+
+    tid_raw = str(cfg.get('topic_id') or '').strip()
+    tid = int(tid_raw) if tid_raw.isdigit() and int(tid_raw) > 1 else None
+    bot_uname = getattr(_s, 'TELEGRAM_BOT_USERNAME', 'CelestiaKpop_bot')
+
+    txt = (
+        f"🎰 <b>¡GRAN PREMIO EN CASINO CELESTIA!</b> ✨\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🏆 <b>Jugador:</b> {_html.escape(player_name)}\n"
+        f"🎲 <b>Juego:</b> {_html.escape(game_label)} — {_html.escape(detail_str)}\n"
+        f"🪙 <b>Premio:</b> <b>+{int(payout):,} fichas</b> (ganancia neta +{int(net_win):,})"
+    )
+    send_telegram_msg(
+        chat_id=gid,
+        text=txt,
+        button_text="🎰 Probar suerte en el Casino",
+        button_url=_welcome_bot_url(bot_uname, 'casino'),
+        message_thread_id=tid,
+    )
+    return True
+
+
+def _validate_casino_bet(w, raw_bet, min_bet=10, max_bet=5000):
+    try:
+        bet = int(raw_bet)
+    except (ValueError, TypeError):
+        return None, "Apuesta inválida."
+    if bet < min_bet or bet > max_bet:
+        return None, f"La apuesta debe estar entre {min_bet} y {max_bet:,} fichas."
+    if int(w.get('chips') or 0) < bet:
+        return None, "No tienes suficientes fichas para esa apuesta."
+    return bet, ''
+
+
+def play_casino_slots(tg_id, bet_raw, display_name=''):
+    import random
+    uid = int(tg_id)
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    if display_name:
+        w['name'] = display_name[:60]
+
+    bet, err = _validate_casino_bet(w, bet_raw, min_bet=10, max_bet=2000)
+    if err:
+        return None, err
+
+    symbols = [s for s, _ in CASINO_SLOT_REELS]
+    weights = [wt for _, wt in CASINO_SLOT_REELS]
+    reels = random.choices(symbols, weights=weights, k=3)
+    a, b, c = reels
+
+    mult = 0.0
+    label = "Sin premio esta vez"
+    is_jackpot = False
+
+    if a == b == c:
+        triple_map = {
+            '7️⃣': (25.0, "MEGA JACKPOT TRIPLE 7", True),
+            '👑': (15.0, "JACKPOT REAL TRIPLE CORONA", True),
+            '💎': (10.0, "TRIPLE DIAMANTE", False),
+            '🎤': (7.0, "TRIPLE MICRÓFONO IDOL", False),
+            '💜': (5.0, "TRIPLE CORAZÓN CELESTIA", False),
+            '🍋': (4.0, "TRIPLE LIMÓN", False),
+            '🍒': (4.0, "TRIPLE CEREZA", False),
+        }
+        mult, label, is_jackpot = triple_map.get(a, (4.0, "TRIPLE COMBINACIÓN", False))
+    elif a == b or b == c or a == c:
+        pair_sym = a if (a == b or a == c) else b
+        if pair_sym in ('7️⃣', '👑', '💎'):
+            mult = 2.0
+            label = f"Par dorado ({pair_sym} {pair_sym})"
+        else:
+            mult = 1.4
+            label = f"Par afortunado ({pair_sym} {pair_sym})"
+
+    payout = int(round(bet * mult))
+    w['chips'] = int(w.get('chips') or 0) - bet + payout
+    net = payout - bet
+    _record_casino_outcome(w, 'Slots', bet, payout, f"{' '.join(reels)} · {label}")
+    wallets[key] = w
+    _save_casino_wallets(wallets)
+
+    if is_jackpot or net >= int(get_casino_config().get('jackpot_min_win') or 2000):
+        _maybe_announce_casino_jackpot(uid, w['name'], 'Tragamonedas', f"{' '.join(reels)} ({label})", net, payout, force_jackpot=is_jackpot)
+
+    return {
+        'reels': reels,
+        'bet': bet,
+        'payout': payout,
+        'net': net,
+        'multiplier': mult,
+        'label': label,
+        'is_jackpot': is_jackpot,
+        'wallet': _enrich_casino_wallet(w),
+    }, ''
+
+
+def play_casino_roulette(tg_id, bet_raw, bet_type, bet_number=None, display_name=''):
+    import random
+    uid = int(tg_id)
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    if display_name:
+        w['name'] = display_name[:60]
+
+    bet, err = _validate_casino_bet(w, bet_raw, min_bet=10, max_bet=2000)
+    if err:
+        return None, err
+
+    bt = (bet_type or '').strip().lower()
+    if bt not in ('red', 'black', 'even', 'odd', 'low', 'high', 'zero', 'number'):
+        return None, "Tipo de apuesta de ruleta inválido."
+
+    chosen_num = None
+    if bt == 'number':
+        try:
+            chosen_num = int(bet_number)
+            if chosen_num < 0 or chosen_num > 36:
+                raise ValueError()
+        except (ValueError, TypeError):
+            return None, "Elige un número del 0 al 36."
+
+    result_num = random.randint(0, 36)
+    color = 'green' if result_num == 0 else ('red' if result_num in CASINO_ROULETTE_REDS else 'black')
+
+    won = False
+    mult = 0
+    if bt == 'red' and color == 'red':
+        won, mult = True, 2
+    elif bt == 'black' and color == 'black':
+        won, mult = True, 2
+    elif bt == 'even' and result_num > 0 and result_num % 2 == 0:
+        won, mult = True, 2
+    elif bt == 'odd' and result_num % 2 == 1:
+        won, mult = True, 2
+    elif bt == 'low' and 1 <= result_num <= 18:
+        won, mult = True, 2
+    elif bt == 'high' and 19 <= result_num <= 36:
+        won, mult = True, 2
+    elif bt == 'zero' and result_num == 0:
+        won, mult = True, 18
+    elif bt == 'number' and result_num == chosen_num:
+        won, mult = True, 35
+
+    payout = int(bet * mult) if won else 0
+    w['chips'] = int(w.get('chips') or 0) - bet + payout
+    net = payout - bet
+    color_es = {'red': 'Rojo', 'black': 'Negro', 'green': 'Verde'}[color]
+    is_jp = won and mult >= 18
+    lbl = f"¡Salió el {result_num} {color_es}! (×{mult})" if won else f"Salió el {result_num} {color_es}"
+    _record_casino_outcome(w, 'Ruleta', bet, payout, lbl)
+    wallets[key] = w
+    _save_casino_wallets(wallets)
+
+    if is_jp or net >= int(get_casino_config().get('jackpot_min_win') or 2000):
+        _maybe_announce_casino_jackpot(uid, w['name'], 'Ruleta Europea', lbl, net, payout, force_jackpot=is_jp)
+
+    return {
+        'result_num': result_num,
+        'color': color,
+        'color_es': color_es,
+        'won': won,
+        'multiplier': mult,
+        'bet': bet,
+        'payout': payout,
+        'net': net,
+        'label': lbl,
+        'is_jackpot': is_jp,
+        'wallet': _enrich_casino_wallet(w),
+    }, ''
+
+
+def play_casino_dice(tg_id, bet_raw, pick_type, pick_number=None, display_name=''):
+    import random
+    uid = int(tg_id)
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    if display_name:
+        w['name'] = display_name[:60]
+
+    bet, err = _validate_casino_bet(w, bet_raw, min_bet=10, max_bet=2000)
+    if err:
+        return None, err
+
+    pt = (pick_type or '').strip().lower()
+    if pt not in ('low', 'high', 'even', 'odd', 'exact'):
+        return None, "Elige Bajo (1-3), Alto (4-6), Par, Impar o Número exacto."
+
+    exact_n = None
+    if pt == 'exact':
+        try:
+            exact_n = int(pick_number)
+            if exact_n < 1 or exact_n > 6:
+                raise ValueError()
+        except (ValueError, TypeError):
+            return None, "Elige una cara del dado del 1 al 6."
+
+    roll = random.randint(1, 6)
+    won = False
+    mult = 0.0
+    if pt == 'low' and roll <= 3:
+        won, mult = True, 1.95
+    elif pt == 'high' and roll >= 4:
+        won, mult = True, 1.95
+    elif pt == 'even' and roll % 2 == 0:
+        won, mult = True, 1.95
+    elif pt == 'odd' and roll % 2 == 1:
+        won, mult = True, 1.95
+    elif pt == 'exact' and roll == exact_n:
+        won, mult = True, 5.5
+
+    payout = int(round(bet * mult)) if won else 0
+    w['chips'] = int(w.get('chips') or 0) - bet + payout
+    net = payout - bet
+    lbl = f"¡Dado en {roll}! Ganaste ×{mult:g}" if won else f"El dado cayó en {roll}"
+    _record_casino_outcome(w, 'Dado', bet, payout, lbl)
+    wallets[key] = w
+    _save_casino_wallets(wallets)
+
+    if net >= int(get_casino_config().get('jackpot_min_win') or 2000):
+        _maybe_announce_casino_jackpot(uid, w['name'], 'Dado Doble o Nada', lbl, net, payout)
+
+    return {
+        'roll': roll,
+        'won': won,
+        'multiplier': mult,
+        'bet': bet,
+        'payout': payout,
+        'net': net,
+        'label': lbl,
+        'wallet': _enrich_casino_wallet(w),
+    }, ''
+
+
+# --- Blackjack 21 (Baraja 52 cartas, estado en servidor) ---
+def _bj_new_deck():
+    import random
+    suits = ['♠', '♥', '♦', '♣']
+    ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
+    deck = [{'r': r, 's': s} for s in suits for r in ranks]
+    random.shuffle(deck)
+    return deck
+
+
+def _bj_hand_value(cards):
+    total = 0
+    aces = 0
+    for c in cards:
+        r = c['r']
+        if r == 'A':
+            total += 11
+            aces += 1
+        elif r in ('K', 'Q', 'J'):
+            total += 10
+        else:
+            total += int(r)
+    while total > 21 and aces > 0:
+        total -= 10
+        aces -= 1
+    return total
+
+
+def _bj_public_state(state, wallet):
+    playing = state.get('status') == 'playing'
+    dealer_cards = state.get('dealer') or []
+    visible_dealer = [dealer_cards[0], {'r': '?', 's': '?'}] if (playing and len(dealer_cards) >= 2) else dealer_cards
+    dealer_val = _bj_hand_value([dealer_cards[0]]) if (playing and dealer_cards) else _bj_hand_value(dealer_cards)
+    player_cards = state.get('player') or []
+    player_val = _bj_hand_value(player_cards)
+    can_double = playing and len(player_cards) == 2 and int(wallet.get('chips') or 0) >= int(state.get('bet') or 0)
+    return {
+        'status': state.get('status', 'idle'),
+        'bet': int(state.get('bet') or 0),
+        'payout': int(state.get('payout') or 0),
+        'net': int(state.get('net') or 0),
+        'message': state.get('message') or '',
+        'player': player_cards,
+        'player_value': player_val,
+        'dealer': visible_dealer,
+        'dealer_value': dealer_val,
+        'can_double': can_double,
+        'wallet': _enrich_casino_wallet(wallet),
+    }
+
+
+def get_casino_bj_state(tg_id, display_name=''):
+    uid = int(tg_id)
+    w = get_casino_wallet(uid, display_name=display_name)
+    st = _get_json(f"{CASINO_BJ_PREFIX}{uid}", None)
+    if not isinstance(st, dict) or st.get('status') != 'playing':
+        return {'status': 'idle', 'wallet': w}
+    return _bj_public_state(st, w)
+
+
+def _bj_finish_hand(uid, state, wallets, w, payout, status_code, msg_text):
+    bet = int(state['bet'])
+    w['chips'] = int(w.get('chips') or 0) + int(payout)
+    net = int(payout) - bet
+    state['status'] = status_code
+    state['payout'] = int(payout)
+    state['net'] = net
+    state['message'] = msg_text
+    _record_casino_outcome(w, 'Blackjack', bet, payout, msg_text)
+    wallets[str(uid)] = w
+    _save_casino_wallets(wallets)
+    _set_json(f"{CASINO_BJ_PREFIX}{uid}", {'status': 'idle'})
+    if net >= int(get_casino_config().get('jackpot_min_win') or 2000):
+        _maybe_announce_casino_jackpot(uid, w['name'], 'Blackjack 21', msg_text, net, payout)
+    return _bj_public_state(state, w)
+
+
+def play_casino_bj_deal(tg_id, bet_raw, display_name=''):
+    uid = int(tg_id)
+    key = str(uid)
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    if display_name:
+        w['name'] = display_name[:60]
+
+    existing = _get_json(f"{CASINO_BJ_PREFIX}{uid}", None)
+    if isinstance(existing, dict) and existing.get('status') == 'playing':
+        return None, "Termina tu mano actual de Blackjack antes de repartir otra."
+
+    bet, err = _validate_casino_bet(w, bet_raw, min_bet=10, max_bet=2000)
+    if err:
+        return None, err
+
+    w['chips'] = int(w.get('chips') or 0) - bet
+    deck = _bj_new_deck()
+    player = [deck.pop(), deck.pop()]
+    dealer = [deck.pop(), deck.pop()]
+
+    state = {
+        'status': 'playing',
+        'bet': bet,
+        'deck': deck,
+        'player': player,
+        'dealer': dealer,
+        'payout': 0,
+        'net': -bet,
+        'message': 'Tu turno: pide carta, plántate o dobla.',
+    }
+
+    pv = _bj_hand_value(player)
+    dv = _bj_hand_value(dealer)
+    if pv == 21:
+        if dv == 21:
+            return _bj_finish_hand(uid, state, wallets, w, bet, 'push', "Empate de Blackjack (apuesta devuelta)."), ''
+        payout = int(round(bet * 2.5))
+        return _bj_finish_hand(uid, state, wallets, w, payout, 'blackjack', "¡BLACKJACK NATURAL 21! Pagó 2.5×"), ''
+
+    wallets[key] = w
+    _save_casino_wallets(wallets)
+    _set_json(f"{CASINO_BJ_PREFIX}{uid}", state)
+    return _bj_public_state(state, w), ''
+
+
+def play_casino_bj_action(tg_id, move, display_name=''):
+    uid = int(tg_id)
+    key = str(uid)
+    mv = (move or '').strip().lower()
+    if mv not in ('hit', 'stand', 'double'):
+        return None, "Acción de Blackjack inválida."
+
+    state = _get_json(f"{CASINO_BJ_PREFIX}{uid}", None)
+    if not isinstance(state, dict) or state.get('status') != 'playing':
+        return None, "No tienes ninguna mano activa. Pulsa Repartir."
+
+    wallets = _load_casino_wallets()
+    w = wallets.get(key)
+    if not isinstance(w, dict):
+        w = _default_casino_wallet(uid, display_name=display_name)
+    if display_name:
+        w['name'] = display_name[:60]
+
+    deck = state.get('deck') or _bj_new_deck()
+    player = state.get('player') or []
+    dealer = state.get('dealer') or []
+
+    if mv == 'double':
+        if len(player) != 2:
+            return None, "Solo puedes doblar con tus 2 cartas iniciales."
+        extra = int(state['bet'])
+        if int(w.get('chips') or 0) < extra:
+            return None, "No tienes fichas suficientes para doblar."
+        w['chips'] = int(w.get('chips') or 0) - extra
+        state['bet'] = extra * 2
+        player.append(deck.pop())
+        pv = _bj_hand_value(player)
+        if pv > 21:
+            return _bj_finish_hand(uid, state, wallets, w, 0, 'lose', f"Te pasaste con {pv} al doblar."), ''
+        mv = 'stand'
+
+    if mv == 'hit':
+        player.append(deck.pop())
+        pv = _bj_hand_value(player)
+        if pv > 21:
+            return _bj_finish_hand(uid, state, wallets, w, 0, 'lose', f"Te pasaste con {pv} puntos."), ''
+        if pv == 21:
+            mv = 'stand'
+        else:
+            state['deck'] = deck
+            state['player'] = player
+            state['message'] = f"Tienes {pv}. ¿Pides otra carta o te plantas?"
+            _set_json(f"{CASINO_BJ_PREFIX}{uid}", state)
+            return _bj_public_state(state, w), ''
+
+    # Stand: turno de la banca (pide hasta 17)
+    while _bj_hand_value(dealer) < 17 and deck:
+        dealer.append(deck.pop())
+    pv = _bj_hand_value(player)
+    dv = _bj_hand_value(dealer)
+    bet = int(state['bet'])
+
+    if dv > 21:
+        return _bj_finish_hand(uid, state, wallets, w, bet * 2, 'win', f"¡La banca se pasó con {dv}! Ganaste con {pv}."), ''
+    if pv > dv:
+        return _bj_finish_hand(uid, state, wallets, w, bet * 2, 'win', f"¡Ganaste {pv} contra {dv} de la banca!"), ''
+    if pv == dv:
+        return _bj_finish_hand(uid, state, wallets, w, bet, 'push', f"Empate en {pv}. Apuesta devuelta."), ''
+    return _bj_finish_hand(uid, state, wallets, w, 0, 'lose', f"La banca gana {dv} contra tus {pv}."), ''
+
+
+def get_casino_leaderboard(limit=10):
+    wallets = _load_casino_wallets()
+    rows = []
+    for k, w in wallets.items():
+        if not isinstance(w, dict):
+            continue
+        rows.append({
+            'tg_id': int(w.get('tg_id') or (int(k) if str(k).isdigit() else 0)),
+            'name': w.get('name') or f"Usuario_{str(k)[-4:]}",
+            'chips': int(w.get('chips') or 0),
+            'games_played': int(w.get('games_played') or 0),
+            'wins_count': int(w.get('wins_count') or 0),
+            'biggest_win': int(w.get('biggest_win') or 0),
+        })
+    rows.sort(key=lambda r: (-r['chips'], -r['biggest_win'], -r['games_played']))
+    return rows[:limit]

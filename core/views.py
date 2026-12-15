@@ -759,6 +759,8 @@ def _process_telegram_update(data):
                     "• <code>/boda</code> — Acta de boda de rol entre 2 miembros\n"
                     "• <code>/duelo</code> — Duelo random entre 2 miembros\n"
                     "• <code>/ship</code> — Medidor de compatibilidad\n"
+                    "• <code>/casino</code> — Abrir Casino Celestia (Slots, 21, Ruleta, Dado)\n"
+                    "• <code>/topcasino</code> — Top jugadores con más fichas de ocio\n"
                     "• <code>/reto</code> · <code>/verdad</code> · <code>/oraculo</code>"
                 )
             elif cat == 'rp':
@@ -799,6 +801,7 @@ def _process_telegram_update(data):
                     "• <code>/hiatus lista</code> — Ver ausencias activas con fechas\n"
                     "• <code>/warn</code> · <code>/mute</code> · <code>/unmute</code> · <code>/ban</code> — Moderación (en reply)\n"
                     "• <code>/expediente</code> — Ver historial de avisos (en reply)\n"
+                                        "• <code>/testbienvenida [idol|cliente]</code> — Probar bienvenida 2.0 en tu DM\n"
                     "• <code>/addgif accion</code> — Añadir GIF personalizado (responde a un GIF)\n"
                     "• <code>/cleargifs accion</code> — Restaurar GIFs por defecto"
                 )
@@ -1596,9 +1599,19 @@ def _process_telegram_update(data):
             nm_user = new_member_obj.get('user') or {}
             if (new_st in ('left', 'kicked') or (new_st == 'restricted' and not new_member_obj.get('is_member', False))) and nm_user.get('id'):
                 left_uid = nm_user.get('id')
+                from django.core.cache import cache as _lcache
+                l_key = f"celestia_left_{cm_chat_id}_{left_uid}"
+                first_leave_ev = not _lcache.get(l_key)
+                if first_leave_ev:
+                    _lcache.set(l_key, True, timeout=60)
+                    store.record_membership_event('leave')
                 if str(left_uid) != ADMIN_TG_ID:
                     from core.telegram_auth import invalidate_member_cache
                     invalidate_member_cache(left_uid)
+                    try:
+                        store.close_rp_sessions_on_member_leave(left_uid)
+                    except Exception:
+                        pass
                     UserRole.objects.filter(telegram_id=left_uid, is_banned=False).delete()
                     UserProfile.objects.filter(telegram_user_id=left_uid).delete()
                     IdolProfile.objects.filter(telegram_user_id=left_uid).delete()
@@ -1664,6 +1677,7 @@ def _process_telegram_update(data):
             return
 
         # 3. MENSAJES (Grupo o Privado)
+        is_edited_msg = bool(data.get('edited_message') and not data.get('message') and not data.get('channel_post'))
         msg = data.get('message') or data.get('channel_post') or data.get('edited_message')
         if not msg:
             return
@@ -1741,14 +1755,23 @@ def _process_telegram_update(data):
             if is_official_group:
                 left_u = msg.get('left_chat_member') or {}
                 left_uid = left_u.get('id')
+                from django.core.cache import cache as _lcache
+                l_key = f"celestia_left_{chat_id}_{left_uid}" if left_uid else ''
+                if not l_key or not _lcache.get(l_key):
+                    if l_key:
+                        _lcache.set(l_key, True, timeout=60)
+                    store.record_membership_event('leave')
                 if left_uid and str(left_uid) != ADMIN_TG_ID:
                     from core.telegram_auth import invalidate_member_cache
                     invalidate_member_cache(left_uid)
+                    try:
+                        store.close_rp_sessions_on_member_leave(left_uid)
+                    except Exception:
+                        pass
                     UserRole.objects.filter(telegram_id=left_uid, is_banned=False).delete()
                     UserProfile.objects.filter(telegram_user_id=left_uid).delete()
                     IdolProfile.objects.filter(telegram_user_id=left_uid).delete()
                     KingdomSetting.objects.filter(key=f"activity:{left_uid}").delete()
-                store.record_membership_event('leave')
                 if mod_cfg.get('delete_service_msgs') and message_id:
                     delete_telegram_message(chat_id, message_id)
             return
@@ -1763,7 +1786,8 @@ def _process_telegram_update(data):
                     first_name=first_name,
                     is_bot=False,
                 )
-                store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
+                if not is_edited_msg:
+                    store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=True)
                 # Si responde al mensaje de otro miembro humano en el grupo oficial, asegurar también su registro como Cliente
                 rep_obj = msg.get('reply_to_message')
                 if rep_obj and rep_obj.get('from'):
@@ -1845,15 +1869,32 @@ def _process_telegram_update(data):
             if store.is_night_mode_active(mod_cfg) and message_id:
                 delete_telegram_message(chat_id, message_id)
                 return
-            if mod_cfg.get('anti_links') and re.search(r'(https?://|t\.me/|www\.)', text):
-                if message_id:
-                    delete_telegram_message(chat_id, message_id)
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text=f"⚠️ {py_html.escape(first_name)}, los enlaces externos están desactivados en <b>Celestia</b>.",
-                    message_thread_id=message_thread_id,
-                )
-                return
+            if mod_cfg.get('anti_links'):
+                has_hidden_link = False
+                for ent in (msg.get('entities') or []) + (msg.get('caption_entities') or []):
+                    if isinstance(ent, dict) and ent.get('type') in ('url', 'text_link'):
+                        has_hidden_link = True
+                        break
+                if has_hidden_link or re.search(r'(https?://|t\.me/|www\.)', text):
+                    if message_id:
+                        delete_telegram_message(chat_id, message_id)
+                    warn_res = send_telegram_msg_result(
+                        chat_id=chat_id,
+                        text=f"⚠️ {py_html.escape(first_name)}, los enlaces externos están desactivados en <b>Celestia</b>.",
+                        message_thread_id=message_thread_id,
+                    )
+                    warn_mid = (warn_res.get('result') or {}).get('message_id') if isinstance(warn_res, dict) and warn_res.get('ok') else None
+                    if warn_mid:
+                        def _del_link_warn(cid, mid):
+                            import time as _t
+                            _t.sleep(10)
+                            delete_telegram_message(cid, mid)
+                        threading.Thread(target=_del_link_warn, args=(chat_id, warn_mid), daemon=True).start()
+                    return
+
+        # En mensajes editados no se re-ejecutan comandos ni dinámicas (ya pasaron hashtags y filtros arriba)
+        if is_edited_msg:
+            return
 
         if not raw_text:
             return
@@ -3202,6 +3243,64 @@ def _process_telegram_update(data):
         # ==============================================================
         # COMANDOS DE JUEGOS RANDOM Y PAREJA DEL DÍA (/parejadeldia, /juegos, /match, /kmb, /botella, /boda, /duelo, /oraculo)
         # ==============================================================
+        if text.startswith(('/casino', '/jugar')):
+            w_cas = store.get_casino_wallet(user_id, display_name=handle_real)
+            chips_n = int(w_cas.get('chips') or 0)
+            bonus_hint = " · 🎁 <i>Bono diario listo</i>" if w_cas.get('can_daily') else ""
+            if is_group:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"🎰 <b>Casino Celestia (Ocio)</b>\n"
+                        f"🪙 <b>Saldo de {py_html.escape(handle_real)}:</b> <b>{chips_n:,} fichas</b>{bonus_hint}\n"
+                        f"<i>Slots · Blackjack 21 · Ruleta · Dado · Ranking en la Mini App (cero spam).</i>"
+                    ),
+                    button_text="🎰 Abrir Casino Celestia",
+                    button_url=_bot_url("casino"),
+                    message_thread_id=message_thread_id,
+                )
+            else:
+                cas_url = f"{_app_url()}/celestia/casino/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        f"🎰 <b>Casino Celestia (Ocio)</b>\n\n"
+                        f"🪙 <b>Tu saldo actual:</b> <b>{chips_n:,} fichas</b>{bonus_hint}\n"
+                        f"Toca el botón inferior para jugar Tragamonedas, Blackjack 21, Ruleta o Dado:"
+                    ),
+                    button_text="🎰 Entrar al Casino",
+                    button_url=cas_url,
+                )
+            return
+
+        if text.startswith(('/topcasino', '/rankingcasino')):
+            lb_c = store.get_casino_leaderboard(limit=10)
+            if not lb_c:
+                txt_lb = "🎰 <b>Top Casino Celestia</b>\n\nTodavía nadie ha estrenado las mesas. ¡Usa <code>/casino</code> y reclama tus 1,000 fichas gratis!"
+            else:
+                medals = ['🥇', '🥈', '🥉']
+                rows_lb = []
+                for idx_c, r_c in enumerate(lb_c):
+                    mk = medals[idx_c] if idx_c < 3 else f"<b>{idx_c+1}.</b>"
+                    rows_lb.append(
+                        f"{mk} <b>{py_html.escape(r_c['name'])}</b> — <b>{r_c['chips']:,}</b> fichas "
+                        f"<i>(récord +{r_c['biggest_win']:,})</i>"
+                    )
+                txt_lb = (
+                    "🎰 <b>TOP CASINO CELESTIA (OCIO)</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    + "\n".join(rows_lb)
+                )
+            cas_btn_url = _bot_url("casino") if is_group else f"{_app_url()}/celestia/casino/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=txt_lb,
+                button_text="🎰 Abrir Casino Celestia",
+                button_url=cas_btn_url,
+                message_thread_id=message_thread_id,
+            )
+            return
+
         if text.startswith(('/juegos', '/dinamicas', '/dinámicas', '!juegos')):
             cfg_dc = store.get_daily_couple_config()
             hr_lbl = cfg_dc.get('target_hour', '14:00')
@@ -3760,6 +3859,8 @@ def _process_telegram_update(data):
             start_arg = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ''
             if is_group:
                 app_link = _bot_url("entrar")
+            elif start_arg == 'casino':
+                app_link = f"{_app_url()}/celestia/casino/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
             elif start_arg == 'idols':
                 app_link = f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
             elif start_arg in ('debut', 'seridol'):
@@ -3830,8 +3931,8 @@ def _process_telegram_update(data):
                 send_telegram_msg(chat_id=chat_id, text="🔕 Entrevista guiada cancelada. Cuando gustes volver, escribe <code>/entrevista</code>.")
                 return
 
-        # Captura del editor interactivo /midisponible en DM (texto, foto o GIF)
-        if (not is_group) and (raw_text or msg.get('photo') or msg.get('animation')) and not raw_text.startswith('/'):
+        # Captura del editor interactivo /midisponible en DM (texto, foto, GIF o archivo de imagen/GIF)
+        if (not is_group) and (raw_text or msg.get('photo') or msg.get('animation') or msg.get('document')) and not raw_text.startswith('/'):
             ad_wiz = store.get_rp_ad_wizard(user_id)
             if ad_wiz:
                 fld_w = ad_wiz.get('field')
@@ -3851,6 +3952,19 @@ def _process_telegram_update(data):
                         if best_p.get('file_id'):
                             store.save_rp_ad_config(user_id, {'media_type': 'photo', 'media_ref': best_p['file_id']}, stage_name=stg_w)
                             saved_ok = True
+                    elif msg.get('document') and (msg.get('document') or {}).get('file_id'):
+                        doc_obj = msg['document']
+                        doc_mime = (doc_obj.get('mime_type') or '').lower()
+                        doc_name = (doc_obj.get('file_name') or '').lower()
+                        if doc_mime in ('image/gif', 'video/mp4') or doc_name.endswith(('.gif', '.mp4')):
+                            store.save_rp_ad_config(user_id, {'media_type': 'animation', 'media_ref': doc_obj['file_id']}, stage_name=stg_w)
+                            saved_ok = True
+                        elif doc_mime.startswith('image/') or doc_name.endswith(('.jpg', '.jpeg', '.png', '.webp')):
+                            store.save_rp_ad_config(user_id, {'media_type': 'photo', 'media_ref': doc_obj['file_id']}, stage_name=stg_w)
+                            saved_ok = True
+                        else:
+                            send_telegram_msg(chat_id=chat_id, text="⚠️ Ese archivo no es una imagen ni un GIF válido. Envíame una foto, un GIF, una URL HTTPS o escribe <code>borrar</code>.")
+                            return
                     elif clean_v.startswith(('http://', 'https://')):
                         is_gif = clean_v.lower().split('?')[0].endswith(('.gif', '.mp4'))
                         store.save_rp_ad_config(user_id, {'media_type': 'animation' if is_gif else 'photo', 'media_ref': clean_v}, stage_name=stg_w)

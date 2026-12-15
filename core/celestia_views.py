@@ -6,6 +6,7 @@ from urllib.parse import quote as encode_param
 from django.conf import settings
 from django.contrib import messages
 from django.shortcuts import render, redirect
+from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
@@ -1538,6 +1539,16 @@ def staff_panel(request):
             messages.success(request, "Sistema de bienvenida, guía y reglas de Celestia actualizados.")
             return redirect(base_redirect)
 
+        elif action == 'save_casino_settings':
+            cfg_c = store.save_casino_config({
+                'announce_jackpots': request.POST.get('casino_announce_jackpots') == '1',
+                'topic_id': request.POST.get('casino_topic_id', '').strip(),
+                'jackpot_min_win': request.POST.get('casino_jackpot_min_win', '2000').strip(),
+            })
+            st_lbl = "ACTIVOS" if cfg_c['announce_jackpots'] else "SILENCIADOS"
+            messages.success(request, f"🎰 Configuración del Casino guardada (avisos de jackpot {st_lbl}, mínimo +{cfg_c['jackpot_min_win']:,} fichas).")
+            return redirect(base_redirect)
+
         elif action == 'test_welcome':
             preview_role = request.POST.get('preview_role', 'client').strip().lower()
             if preview_role not in ('idol', 'client'):
@@ -2021,6 +2032,7 @@ def staff_panel(request):
         'broadcast_active': KingdomSetting.get_val('broadcast_active', 'false') == 'true',
         'quick_templates': store.list_quick_templates(),
         'bday_config': store.get_birthday_config(),
+        'casino_cfg': store.get_casino_config(),
         'upcoming_birthdays': store.list_upcoming_birthdays()[:12],
         'todays_birthdays': store.get_todays_birthdays(),
         'daily_couple_cfg': store.get_daily_couple_config(),
@@ -2200,6 +2212,128 @@ def interview_view(request):
         'prefill': prefill,
         'reapply': (request.GET.get('reapply') == '1') and (not cooldown_info.get('blocked')),
     })
+
+# ==============================================================================
+# 5. CASINO CELESTIA (MINI APP DE OCIO + API JSON)
+# ==============================================================================
+
+def casino_view(request):
+    import json as _json
+    tg_id = _resolve_tg_id(request)
+    if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
+        return render(request, 'core/access_denied.html', store.get_access_denied_context(tg_id))
+
+    raw_u = (request.GET.get('tg_username') or '').strip()
+    if not UserRole.objects.filter(telegram_id=tg_id).exists():
+        store.ensure_group_member_registered(tg_id, username=raw_u)
+
+    tg_username = _resolve_username(request, tg_id)
+    wallet = store.get_casino_wallet(tg_id, display_name=tg_username)
+    bj_state = store.get_casino_bj_state(tg_id, display_name=tg_username)
+    leaderboard = store.get_casino_leaderboard(limit=15)
+
+    return render(request, 'celestia/casino.html', {
+        'tg_id': tg_id,
+        'tg_username': tg_username,
+        'wallet': wallet,
+        'wallet_json': _json.dumps(wallet),
+        'bj_state_json': _json.dumps(bj_state),
+        'leaderboard_json': _json.dumps(leaderboard),
+        'casino_cfg': store.get_casino_config(),
+    })
+
+
+@csrf_exempt
+def casino_api(request):
+    import json as _json
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'Método no permitido'}, status=405)
+
+    try:
+        body = _json.loads(request.body.decode('utf-8') or '{}')
+    except Exception:
+        body = {}
+
+    raw_tg = body.get('tg_id') or request.GET.get('tg_id') or request.POST.get('tg_id') or ''
+    if not str(raw_tg).isdigit():
+        return JsonResponse({'ok': False, 'error': 'Sesión de Telegram no detectada.'}, status=400)
+    tg_id = int(raw_tg)
+
+    if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
+        return JsonResponse({'ok': False, 'error': 'Acceso exclusivo para miembros del grupo Celestia.'}, status=403)
+
+    display_name = (body.get('tg_username') or request.GET.get('tg_username') or '').strip()
+    if not display_name:
+        prof = UserProfile.objects.filter(telegram_user_id=tg_id).first()
+        display_name = (prof.username if prof and prof.username else f"Miembro_{str(tg_id)[-4:]}")
+
+    action = (body.get('action') or '').strip().lower()
+
+    if action == 'state':
+        w = store.get_casino_wallet(tg_id, display_name=display_name)
+        bj = store.get_casino_bj_state(tg_id, display_name=display_name)
+        lb = store.get_casino_leaderboard(limit=15)
+        return JsonResponse({'ok': True, 'wallet': w, 'bj': bj, 'leaderboard': lb})
+
+    if action == 'daily':
+        res, err = store.claim_casino_daily(tg_id, display_name=display_name)
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, **res})
+
+    if action == 'rescue':
+        res, err = store.claim_casino_rescue(tg_id, display_name=display_name)
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, **res})
+
+    if action == 'slots':
+        res, err = store.play_casino_slots(tg_id, body.get('bet'), display_name=display_name)
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, **res})
+
+    if action == 'roulette':
+        res, err = store.play_casino_roulette(
+            tg_id,
+            body.get('bet'),
+            body.get('bet_type'),
+            bet_number=body.get('bet_number'),
+            display_name=display_name,
+        )
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, **res})
+
+    if action == 'dice':
+        res, err = store.play_casino_dice(
+            tg_id,
+            body.get('bet'),
+            body.get('pick_type'),
+            pick_number=body.get('pick_number'),
+            display_name=display_name,
+        )
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, **res})
+
+    if action == 'bj_deal':
+        res, err = store.play_casino_bj_deal(tg_id, body.get('bet'), display_name=display_name)
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, 'bj': res, 'wallet': res['wallet']})
+
+    if action == 'bj_move':
+        res, err = store.play_casino_bj_action(tg_id, body.get('move'), display_name=display_name)
+        if err:
+            return JsonResponse({'ok': False, 'error': err})
+        return JsonResponse({'ok': True, 'bj': res, 'wallet': res['wallet']})
+
+    if action == 'leaderboard':
+        return JsonResponse({'ok': True, 'leaderboard': store.get_casino_leaderboard(limit=15)})
+
+    return JsonResponse({'ok': False, 'error': 'Acción no reconocida.'}, status=400)
+
 
 def _bot_url(start_param=''):
     from django.conf import settings as _s

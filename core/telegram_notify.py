@@ -416,7 +416,10 @@ def setup_bot_webhook_and_commands(base_url):
     bot_user = (me.get('result') or {}).get('username') or ''
     wh = tg_api_call('setWebhook', {
         'url': webhook_url,
-        'allowed_updates': ['message', 'edited_message', 'channel_post', 'callback_query', 'chat_join_request', 'chat_member'],
+        'allowed_updates': [
+            'message', 'edited_message', 'channel_post',
+            'callback_query', 'chat_join_request', 'chat_member', 'message_reaction',
+        ],
     }, timeout=10)
 
     commands = [
@@ -426,15 +429,21 @@ def setup_bot_webhook_and_commands(base_url):
         {'command': 'libre', 'description': 'Comprobar si una Idol está libre'},
         {'command': 'seridol', 'description': 'Pasar de Cliente a Idol en 1 paso'},
         {'command': 'disponible', 'description': 'Ponerse disponible para rol (solo Idols)'},
+        {'command': 'midisponible', 'description': 'Personalizar tu anuncio de /disponible (Idols)'},
         {'command': 'buscorol', 'description': 'Publicar búsqueda de rol (Clientes)'},
         {'command': 'citas', 'description': 'Ver Idols disponibles y roles activos'},
+        {'command': 'finrol', 'description': 'Finalizar tu sesión de rol activa'},
+        {'command': 'resena', 'description': 'Dejar una reseña corta tras calificar un rol'},
         {'command': 'toprol', 'description': 'Top Idols mejor calificadas (1-10) y horas en rol'},
+        {'command': 'entrevista', 'description': 'Completar entrevista de ingreso a Celestia'},
         {'command': 'perfil', 'description': 'Ver perfil, posts y radar musical'},
         {'command': 'ranking', 'description': 'Ver Top semanal de Idols y chat'},
         {'command': 'hiatus', 'description': 'Activar permiso de ausencia (/hiatus días motivo)'},
         {'command': 'volvi', 'description': 'Quitar mi Hiatus y volver a estado activo'},
         {'command': 'preguntar', 'description': 'Hacer pregunta anónima (Buzón Ask)'},
         {'command': 'confesar', 'description': 'Enviar confesión anónima al grupo'},
+        {'command': 'casino', 'description': 'Abrir Casino Celestia (Slots, 21, Ruleta, Dado)'},
+        {'command': 'topcasino', 'description': 'Ver Top de fichas del Casino Celestia'},
         {'command': 'juegos', 'description': 'Ver juegos y dinámicas del chat'},
         {'command': 'parejadeldia', 'description': 'Ver la Pareja Oficial del Día'},
         {'command': 'dispatch', 'description': 'Lanzar exclusiva o rumor de Dispatch'},
