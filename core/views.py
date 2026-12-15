@@ -108,6 +108,20 @@ def main_menu(request):
         open_tickets_count = sum(1 for t in store.list_tickets() if t.get('status') != 'resolved')
         pending_joins_count = len(store.list_join_requests(only_pending=True)) + len(store.list_interviews(only_pending=True))
 
+    casino_chips = 0
+    try:
+        c_wallet = store.get_casino_wallet(tg_id, display_name=user_profile.username or '')
+        casino_chips = int((c_wallet or {}).get('chips', 0) or 0)
+    except Exception:
+        casino_chips = 0
+
+    available_idols_count = 0
+    try:
+        active_rps = store.list_active_rp_sessions()
+        available_idols_count = sum(1 for s in active_rps if s.get('status') == 'available')
+    except Exception:
+        available_idols_count = 0
+
     return render(request, 'core/menu.html', {
         'tg_id': tg_id,
         'role': role,
@@ -120,6 +134,8 @@ def main_menu(request):
         'guide': guide,
         'open_tickets_count': open_tickets_count,
         'pending_joins_count': pending_joins_count,
+        'casino_chips': casino_chips,
+        'available_idols_count': available_idols_count,
     })
 
 
@@ -952,8 +968,14 @@ def _process_telegram_update(data):
                         topic_id=draft.get('topic_id'),
                         idol_stage_name=chosen.get('stage_name') or '',
                     )
+                    if status_code == 'blocked':
+                        err_b = sess.get('error', 'No puedes abrir disponibilidad ahora.')
+                        answer_callback_query(cb_id, err_b[:190], show_alert=True)
+                        if cb_chat_id and cb_msg_id:
+                            edit_message_text(cb_chat_id, cb_msg_id, f"⚠️ {py_html.escape(err_b)}", inline_keyboard=[])
+                        return
                     if status_code == 'already_open':
-                        answer_callback_query(cb_id, f"Ya tienes una tarjeta abierta (#{sess['id']}).")
+                        answer_callback_query(cb_id, f"Ya tienes una tarjeta abierta (#{sess['id']}).", show_alert=True)
                         if cb_chat_id and cb_msg_id:
                             edit_message_text(cb_chat_id, cb_msg_id, f"ℹ️ Ya tienes una tarjeta de rol activa (#{sess['id']}).", inline_keyboard=[])
                         return
@@ -1049,7 +1071,7 @@ def _process_telegram_update(data):
                 if act_rp == 'rp_req' and len(parts_rp) == 2 and parts_rp[1].isdigit():
                     sess, err = store.request_rp_session(int(parts_rp[1]), cb_uid, cb_actor_rp)
                     if err:
-                        answer_callback_query(cb_id, err[:180])
+                        answer_callback_query(cb_id, err[:190], show_alert=True)
                         return
                     answer_callback_query(cb_id, "📩 ¡Solicitud enviada! Espera a que la Idol acepte.")
                     card_txt, card_kb = _render_rp_card(sess)
@@ -1070,7 +1092,7 @@ def _process_telegram_update(data):
                     accept_flag = (act_rp == 'rp_acc')
                     sess, prev_cli, err = store.respond_rp_request(int(parts_rp[1]), cb_uid, accept=accept_flag, is_staff=is_st_rp)
                     if err:
-                        answer_callback_query(cb_id, err[:180])
+                        answer_callback_query(cb_id, err[:190], show_alert=True)
                         return
                     if accept_flag:
                         answer_callback_query(cb_id, "✅ ¡Rol aceptado! Pulsen ▶️ Iniciar Rol cuando estén listos.")
@@ -1097,7 +1119,7 @@ def _process_telegram_update(data):
                 if act_rp == 'rp_start' and len(parts_rp) == 2 and parts_rp[1].isdigit():
                     sess, err = store.start_rp_session(int(parts_rp[1]), cb_uid, is_staff=is_st_rp)
                     if err:
-                        answer_callback_query(cb_id, err[:180])
+                        answer_callback_query(cb_id, err[:190], show_alert=True)
                         return
                     answer_callback_query(cb_id, "🔴 ¡Rol iniciado! El reloj ya está contando.")
                     card_txt, card_kb = _render_rp_card(sess)
@@ -1108,7 +1130,7 @@ def _process_telegram_update(data):
                 if act_rp == 'rp_end' and len(parts_rp) == 2 and parts_rp[1].isdigit():
                     sess, err = store.finish_rp_session(int(parts_rp[1]), cb_uid, is_staff=is_st_rp)
                     if err:
-                        answer_callback_query(cb_id, err[:180])
+                        answer_callback_query(cb_id, err[:190], show_alert=True)
                         return
                     dur_s = store.format_rp_duration(sess.get('duration_seconds', 0))
                     answer_callback_query(cb_id, f"🏁 ¡Rol finalizado ({dur_s})!")
@@ -1120,7 +1142,7 @@ def _process_telegram_update(data):
                 if act_rp == 'rp_rate' and len(parts_rp) == 3 and parts_rp[1].isdigit() and parts_rp[2].isdigit():
                     sess, updated_st, err = store.rate_rp_session(int(parts_rp[1]), cb_uid, int(parts_rp[2]))
                     if err:
-                        answer_callback_query(cb_id, err[:180])
+                        answer_callback_query(cb_id, err[:190], show_alert=True)
                         return
                     answer_callback_query(cb_id, f"⭐ ¡Gracias! Calificaste con {sess['rating']}/10. Puedes dejar reseña corta en DM o con /resena.")
                     card_txt, card_kb = _render_rp_card(sess, idol_stats_override=updated_st)
@@ -1138,7 +1160,7 @@ def _process_telegram_update(data):
                 if act_rp == 'rp_cancel' and len(parts_rp) == 2 and parts_rp[1].isdigit():
                     sess, kind, err = store.cancel_rp_session(int(parts_rp[1]), cb_uid, is_staff=is_st_rp)
                     if err:
-                        answer_callback_query(cb_id, err[:180])
+                        answer_callback_query(cb_id, err[:190], show_alert=True)
                         return
                     if kind == 'client_retracted':
                         answer_callback_query(cb_id, "↩️ Solicitud retirada. La Idol vuelve a estar disponible.")
@@ -2372,6 +2394,13 @@ def _process_telegram_update(data):
                 topic_id=message_thread_id,
                 idol_stage_name=idol_stage,
             )
+            if status_code == 'blocked':
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"⚠️ {py_html.escape(sess.get('error', 'No puedes abrir disponibilidad en este momento.'))}",
+                    message_thread_id=message_thread_id,
+                )
+                return
             if status_code == 'already_open':
                 send_telegram_msg(
                     chat_id=chat_id,
@@ -2413,6 +2442,13 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 topic_id=message_thread_id,
             )
+            if st_b == 'blocked':
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"⚠️ {py_html.escape(sess_b.get('error', 'No puedes publicar una búsqueda de rol ahora.'))}",
+                    message_thread_id=message_thread_id,
+                )
+                return
             if st_b == 'already_open':
                 send_telegram_msg(
                     chat_id=chat_id,

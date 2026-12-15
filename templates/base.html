@@ -272,24 +272,42 @@
     {% if not hide_bottom_nav %}
     <div class="fixed bottom-0 inset-x-0 z-[99999] pointer-events-none pb-[max(0.6rem,env(safe-area-inset-bottom))] px-3 pt-1.5">
         <nav class="max-w-md mx-auto pointer-events-auto bg-[#061326]/95 border border-vip-gold/35 backdrop-blur-xl rounded-2xl p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.95)]">
-            <div class="grid grid-cols-3 gap-1 items-center justify-items-stretch" id="bottom-nav-bar">
+            <div class="grid grid-cols-4 gap-1 items-center justify-items-stretch" id="bottom-nav-bar">
 
                 <button type="button" data-nav="/" onclick="universalNav('/')"
-                        class="nav-tab w-full flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl">
-                    <span class="text-base leading-none">✦</span>
-                    <span class="text-[9px] font-bold uppercase tracking-tight mt-1">Inicio</span>
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl transition-colors">
+                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 10.5 12 3l9 7.5"/>
+                        <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
+                        <path d="M9.5 21v-6.5h5V21"/>
+                    </svg>
+                    <span class="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">Inicio</span>
                 </button>
 
                 <button type="button" data-nav="/celestia/idols/" onclick="universalNav('/celestia/idols/')"
-                        class="nav-tab w-full flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl">
-                    <span class="text-base leading-none">📋</span>
-                    <span class="text-[9px] font-bold uppercase tracking-tight mt-1">Idols</span>
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl transition-colors">
+                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="12 2.5 14.9 8.4 21.4 9.3 16.7 13.9 17.8 20.4 12 17.3 6.2 20.4 7.3 13.9 2.6 9.3 9.1 8.4 12 2.5"/>
+                    </svg>
+                    <span class="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">Idols</span>
+                </button>
+
+                <button type="button" data-nav="/celestia/casino/" onclick="universalNav('/celestia/casino/')"
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl transition-colors">
+                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 2.5 19.5 12 12 21.5 4.5 12 12 2.5Z"/>
+                        <circle cx="12" cy="12" r="2.2"/>
+                    </svg>
+                    <span class="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">Casino</span>
                 </button>
 
                 <button type="button" data-nav="/celestia/portal/" onclick="universalNav('/celestia/portal/')"
-                        class="nav-tab w-full flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-sky-300 select-none rounded-xl">
-                    <span class="text-base leading-none">🧭</span>
-                    <span class="text-[9px] font-bold uppercase tracking-tight mt-1">Portal</span>
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-sky-300 select-none rounded-xl transition-colors">
+                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9"/>
+                        <polygon points="15.8 8.2 13.7 13.7 8.2 15.8 10.3 10.3 15.8 8.2"/>
+                    </svg>
+                    <span class="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">Portal</span>
                 </button>
 
             </div>
@@ -450,10 +468,10 @@
                 }
 
                 if (isActive) {
-                    tab.className = "nav-tab w-full flex flex-col items-center justify-center py-1.5 px-1 text-vip-gold select-none rounded-xl bg-gradient-to-b from-yellow-500/20 via-yellow-500/10 to-transparent border border-vip-gold/40 shadow-[0_0_12px_rgba(212,175,55,0.22)]";
+                    tab.className = "nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-vip-gold select-none rounded-xl bg-gradient-to-b from-yellow-500/20 via-yellow-500/10 to-transparent border border-vip-gold/40 shadow-[0_0_12px_rgba(212,175,55,0.22)]";
                     const label = tab.querySelector('span:last-child');
                     if (label) {
-                        label.className = "text-[9px] font-black uppercase tracking-tight mt-1 text-vip-gold";
+                        label.className = "text-[10px] font-bold tracking-tight mt-1 text-vip-gold whitespace-nowrap";
                     }
                 }
             });

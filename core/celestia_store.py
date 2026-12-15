@@ -5215,6 +5215,76 @@ def format_rp_minutes(total_minutes):
     return f"{hrs}h {rem:02d}m"
 
 
+def _rp_atomic(fn):
+    """Serializa todas las transiciones de citas/rol para evitar colisiones por toques simultáneos."""
+    from functools import wraps as _wraps
+    @_wraps(fn)
+    def _wrapped(*args, **kwargs):
+        with _locked_setting_tx('celestia_rp_sessions_v1'):
+            return fn(*args, **kwargs)
+    return _wrapped
+
+
+def _rp_check_user_eligible(uid, require_not_hiatus=False):
+    """Verifica que el usuario no esté baneado y (opcionalmente) no esté en Hiatus activo."""
+    try:
+        ur = UserRole.objects.filter(telegram_id=int(uid)).first()
+        if ur and ur.is_banned:
+            return False, "Tu cuenta está restringida en Celestia y no puede usar citas de rol."
+    except Exception:
+        pass
+    if require_not_hiatus:
+        try:
+            prof = UserProfile.objects.filter(telegram_user_id=int(uid)).first()
+            if prof and prof.is_shield_active:
+                return False, "Estás en Hiatus activo 🌙. Usa /volvi primero si ya regresaste para rolear."
+        except Exception:
+            pass
+    return True, ''
+
+
+def _rp_find_user_busy_session(sessions, uid, statuses=('requested', 'accepted', 'in_progress'), exclude_sid=None):
+    """Devuelve otra sesión activa donde el usuario ya participa (como Idol o como Cliente)."""
+    uid_i = int(uid)
+    for k, s in sessions.items():
+        if not isinstance(s, dict):
+            continue
+        if exclude_sid is not None and str(s.get('id', k)) == str(exclude_sid):
+            continue
+        if s.get('status') not in statuses:
+            continue
+        if int(s.get('idol_tg_id') or 0) == uid_i or int(s.get('client_tg_id') or 0) == uid_i:
+            return s
+    return None
+
+
+def _rp_req_cooldown_remaining(session_id, uid):
+    from django.core.cache import cache as _rpc
+    import time as _t
+    exp = _rpc.get(f"celestia_rp_req_cd_{session_id}_{int(uid)}")
+    if not exp:
+        return 0
+    rem = int(round(float(exp) - _t.time()))
+    return max(0, rem)
+
+
+def _rp_set_req_cooldown(session_id, uid, seconds=25):
+    from django.core.cache import cache as _rpc
+    import time as _t
+    _rpc.set(f"celestia_rp_req_cd_{session_id}_{int(uid)}", _t.time() + seconds, timeout=seconds + 5)
+
+
+def check_rp_double_tap_confirm(action_tag, session_id, uid, window_sec=12):
+    """Devuelve True si ya hubo un primer toque reciente (confirmado); False si es el primer toque."""
+    from django.core.cache import cache as _rpc
+    key = f"celestia_rp_confirm_{action_tag}_{session_id}_{int(uid)}"
+    if _rpc.get(key):
+        _rpc.delete(key)
+        return True
+    _rpc.set(key, True, timeout=window_sec)
+    return False
+
+
 def _load_rp_sessions():
     raw = _get_json('celestia_rp_sessions_v1', {})
     return raw if isinstance(raw, dict) else {}
@@ -5845,15 +5915,19 @@ def find_active_rp_session_for_user(tg_id, statuses=('in_progress', 'accepted', 
     return None
 
 
+@_rp_atomic
 def create_rp_availability(idol_tg_id, idol_handle, idol_name, note='', chat_id=None, topic_id=None, idol_stage_name=''):
     uid = int(idol_tg_id)
+    ok_el, err_el = _rp_check_user_eligible(uid, require_not_hiatus=True)
+    if not ok_el:
+        return {'error': err_el}, 'blocked'
     sessions = _load_rp_sessions()
     if _expire_stale_rp_sessions(sessions):
         _save_rp_sessions(sessions)
 
-    for s in sessions.values():
-        if isinstance(s, dict) and int(s.get('idol_tg_id') or 0) == uid and s.get('status') in ('available', 'requested', 'accepted', 'in_progress'):
-            return dict(s), 'already_open'
+    busy = _rp_find_user_busy_session(sessions, uid, statuses=('available', 'requested', 'accepted', 'in_progress'))
+    if busy:
+        return dict(busy), 'already_open'
 
     seq = int(_get_json('celestia_rp_seq_v1', 0) or 0) + 1
     _set_json('celestia_rp_seq_v1', seq)
@@ -5902,16 +5976,20 @@ def create_rp_availability(idol_tg_id, idol_handle, idol_name, note='', chat_id=
     return dict(session), 'created'
 
 
+@_rp_atomic
 def create_rp_seek_session(client_tg_id, client_handle, note='', chat_id=None, topic_id=None):
     """Permite a un Cliente publicar una búsqueda de rol (/buscorol) para que una Idol la tome."""
     uid = int(client_tg_id)
+    ok_el, err_el = _rp_check_user_eligible(uid, require_not_hiatus=False)
+    if not ok_el:
+        return {'error': err_el}, 'blocked'
     sessions = _load_rp_sessions()
     if _expire_stale_rp_sessions(sessions):
         _save_rp_sessions(sessions)
 
-    for s in sessions.values():
-        if isinstance(s, dict) and int(s.get('client_tg_id') or 0) == uid and s.get('status') in ('seeking', 'requested', 'accepted', 'in_progress'):
-            return dict(s), 'already_open'
+    busy = _rp_find_user_busy_session(sessions, uid, statuses=('seeking', 'requested', 'accepted', 'in_progress'))
+    if busy:
+        return dict(busy), 'already_open'
 
     seq = int(_get_json('celestia_rp_seq_v1', 0) or 0) + 1
     _set_json('celestia_rp_seq_v1', seq)
@@ -5951,10 +6029,17 @@ def create_rp_seek_session(client_tg_id, client_handle, note='', chat_id=None, t
     return dict(session), 'created'
 
 
+@_rp_atomic
 def claim_rp_seek_session(session_id, idol_tg_id, idol_handle, idol_choices):
     """Una Idol reclama una tarjeta /buscorol pasando la cita a estado 'accepted' lista para iniciar."""
     uid = int(idol_tg_id)
+    ok_el, err_el = _rp_check_user_eligible(uid, require_not_hiatus=True)
+    if not ok_el:
+        return None, err_el
     sessions = _load_rp_sessions()
+    busy_c = _rp_find_user_busy_session(sessions, uid, statuses=('requested', 'accepted', 'in_progress'), exclude_sid=session_id)
+    if busy_c:
+        return None, f"Ya tienes una solicitud o cita activa (#{busy_c['id']}). Termínala antes de tomar otra."
     if _expire_stale_rp_sessions(sessions):
         _save_rp_sessions(sessions)
 
@@ -6060,9 +6145,18 @@ def close_rp_sessions_on_member_leave(tg_id):
     return len(closed_list)
 
 
+@_rp_atomic
 def request_rp_session(session_id, client_tg_id, client_handle):
     uid = int(client_tg_id)
+    ok_el, err_el = _rp_check_user_eligible(uid, require_not_hiatus=False)
+    if not ok_el:
+        return None, err_el
+    cd_rem = _rp_req_cooldown_remaining(session_id, uid)
+    if cd_rem > 0:
+        return None, f"Espera {cd_rem}s antes de volver a solicitar en esta misma tarjeta."
     sessions = _load_rp_sessions()
+    if _expire_stale_rp_sessions(sessions):
+        _save_rp_sessions(sessions)
     s = sessions.get(str(session_id))
     if not isinstance(s, dict):
         return None, "Esta tarjeta de disponibilidad ya no existe."
@@ -6070,6 +6164,9 @@ def request_rp_session(session_id, client_tg_id, client_handle):
         return None, "Esta Idol ya tiene una solicitud o está en rol en este momento."
     if int(s.get('idol_tg_id') or 0) == uid:
         return None, "No puedes solicitarte un rol a ti misma."
+    busy = _rp_find_user_busy_session(sessions, uid, statuses=('requested', 'accepted', 'in_progress'), exclude_sid=session_id)
+    if busy:
+        return None, f"Ya tienes una solicitud o rol activo (#{busy['id']}). Finalízalo o retíralo primero."
 
     s['status'] = 'requested'
     s['client_tg_id'] = uid
@@ -6079,6 +6176,7 @@ def request_rp_session(session_id, client_tg_id, client_handle):
     return dict(s), ''
 
 
+@_rp_atomic
 def respond_rp_request(session_id, actor_tg_id, accept=True, is_staff=False):
     uid = int(actor_tg_id)
     sessions = _load_rp_sessions()
@@ -6098,6 +6196,8 @@ def respond_rp_request(session_id, actor_tg_id, accept=True, is_staff=False):
         s['status'] = 'accepted'
         s['accepted_at'] = _now_iso()
     else:
+        if prev_client.get('tg_id'):
+            _rp_set_req_cooldown(session_id, prev_client['tg_id'], seconds=25)
         s['status'] = 'available'
         s['client_tg_id'] = None
         s['client_handle'] = ''
@@ -6106,6 +6206,7 @@ def respond_rp_request(session_id, actor_tg_id, accept=True, is_staff=False):
     return dict(s), prev_client, ''
 
 
+@_rp_atomic
 def start_rp_session(session_id, actor_tg_id, is_staff=False):
     uid = int(actor_tg_id)
     sessions = _load_rp_sessions()
@@ -6184,6 +6285,7 @@ def _credit_rp_session_stats(s, duration_mins):
         pass
 
 
+@_rp_atomic
 def finish_rp_session(session_id, actor_tg_id, is_staff=False):
     uid = int(actor_tg_id)
     sessions = _load_rp_sessions()
@@ -6204,6 +6306,9 @@ def finish_rp_session(session_id, actor_tg_id, is_staff=False):
     cfg = get_rp_topic_config()
     max_hrs = max(2, int(cfg.get('auto_close_active_hours', 6) or 6))
     duration_secs = max(1, int((now - started_dt).total_seconds()))
+    if duration_secs < 120 and not is_staff:
+        if not check_rp_double_tap_confirm('end', session_id, uid, window_sec=12):
+            return None, "⚠️ Llevan menos de 2 min de rol. Si fue por error, ignóralo; para cerrar de verdad, toca ⏹️ Finalizar Rol otra vez en 12 seg."
     duration_secs = min(duration_secs, max_hrs * 3600)
     duration_mins = max(1, int(round(duration_secs / 60.0))) if duration_secs >= 30 else 0
 
@@ -6221,6 +6326,7 @@ def finish_rp_session(session_id, actor_tg_id, is_staff=False):
     return dict(s), ''
 
 
+@_rp_atomic
 def rate_rp_session(session_id, actor_tg_id, score):
     uid = int(actor_tg_id)
     try:
@@ -6363,6 +6469,7 @@ def add_rp_session_review(session_id, actor_tg_id, review_text):
     return dict(s), ''
 
 
+@_rp_atomic
 def cancel_rp_session(session_id, actor_tg_id, is_staff=False):
     uid = int(actor_tg_id)
     sessions = _load_rp_sessions()
@@ -6393,6 +6500,7 @@ def cancel_rp_session(session_id, actor_tg_id, is_staff=False):
 
     if st == 'requested':
         if uid == client_uid:
+            _rp_set_req_cooldown(session_id, uid, seconds=20)
             s['status'] = 'available'
             s['client_tg_id'] = None
             s['client_handle'] = ''
@@ -6410,6 +6518,8 @@ def cancel_rp_session(session_id, actor_tg_id, is_staff=False):
     if st == 'accepted':
         if uid not in (idol_uid, client_uid) and not is_staff:
             return None, 'error', "Solo la Idol, el Cliente o el Staff pueden cancelar esta cita."
+        if not is_staff and not check_rp_double_tap_confirm('cancel_acc', session_id, uid, window_sec=12):
+            return None, 'confirm', "⚠️ Esta cita ya está confirmada. Toca 🚫 Cancelar cita otra vez en 12 seg para confirmar."
         s['status'] = 'cancelled'
         s['close_reason'] = 'staff_forced' if (is_staff and uid not in (idol_uid, client_uid)) else 'cancelled'
         s['ended_at'] = _now_iso()

@@ -291,11 +291,11 @@ def revoke_chat_invite_link(chat_id, invite_link):
     })
 
 
-def answer_callback_query(callback_query_id, text=''):
+def answer_callback_query(callback_query_id, text='', show_alert=False):
     return tg_api_call('answerCallbackQuery', {
         'callback_query_id': callback_query_id,
-        'text': str(text)[:180],
-        'show_alert': False,
+        'text': str(text)[:195],
+        'show_alert': bool(show_alert),
     })
 
 
