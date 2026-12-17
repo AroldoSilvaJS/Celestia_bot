@@ -208,6 +208,87 @@
             {% endif %}
         </div>
 
+        <!-- SUB-UNIDAD / DÚO OFICIAL -->
+        <div class="pt-2.5 border-t border-white/10 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+                <p class="text-[11px] font-bold text-violet-200">👯‍♀️ Sub-unidad / Dúo Oficial</p>
+                {% if my_subunit %}
+                <span class="px-2 py-0.5 rounded-md bg-violet-500/20 border border-violet-400/40 text-[10px] font-bold text-violet-200">Activa</span>
+                {% endif %}
+            </div>
+
+            {% if my_subunit_invites %}
+            <div class="flex flex-col gap-1.5">
+                {% for inv in my_subunit_invites %}
+                <div class="p-2.5 rounded-xl bg-violet-950/45 border border-violet-400/45 flex flex-col gap-2 text-xs">
+                    <p class="text-[11px] text-violet-100 leading-snug">
+                        💌 <strong>{{ inv.from_stage }}</strong> te invita al Dúo <strong>«{{ inv.unit_name }}»</strong>
+                    </p>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="action" value="respond_subunit">
+                            <input type="hidden" name="invite_id" value="{{ inv.id }}">
+                            <input type="hidden" name="decision" value="accept">
+                            <button type="submit" class="w-full min-h-[34px] rounded-lg bg-emerald-400 text-slate-950 font-bold text-[11px]">✅ Aceptar Dúo</button>
+                        </form>
+                        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="action" value="respond_subunit">
+                            <input type="hidden" name="invite_id" value="{{ inv.id }}">
+                            <input type="hidden" name="decision" value="reject">
+                            <button type="submit" class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 text-slate-300 font-semibold text-[11px]">❌ Rechazar</button>
+                        </form>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if my_subunit %}
+            <div class="p-2.5 rounded-xl bg-violet-950/35 border border-violet-400/35 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <p class="text-xs font-extrabold text-white truncate">✨ {{ my_subunit.name }}</p>
+                    <p class="text-[10.5px] text-violet-200 truncate">Con {{ my_subunit_partner_stage }} · {{ my_subunit.colabs_count|default:0 }} colabs · usa <code>/disponible duo</code></p>
+                </div>
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                      onsubmit="return confirm('¿Salir de la Sub-unidad {{ my_subunit.name|escapejs }}?')">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="dissolve_subunit">
+                    <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-rose-950/60 border border-rose-500/35 text-[10.5px] font-semibold text-rose-200 shrink-0">Salir</button>
+                </form>
+            </div>
+            {% elif my_idol_cards and subunit_candidates %}
+            <details class="rounded-xl bg-slate-950/75 border border-white/10 overflow-hidden">
+                <summary class="px-3 py-2 text-[11px] font-semibold text-violet-200 cursor-pointer select-none flex items-center justify-between">
+                    <span>🤝 Invitar a otra Idol a formar Dúo</span>
+                    <span class="text-slate-400">▾</span>
+                </summary>
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="p-3 pt-2 border-t border-white/10 flex flex-col gap-2 text-xs">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="invite_subunit">
+                    <select name="partner_tg_id" required class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                        <option value="">Elige compañera libre de dúo...</option>
+                        {% for cand in subunit_candidates %}
+                        <option value="{{ cand.tg_id }}">{{ cand.stage_name }} ({{ cand.group_label }}) · {{ cand.owner }}</option>
+                        {% endfor %}
+                    </select>
+                    <input type="text" name="unit_name" maxlength="50" placeholder="Nombre del Dúo (opcional, ej: Velvet Twinz)"
+                           class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-white/15 px-3 text-xs text-white placeholder-slate-500">
+                    <button type="submit" class="w-full min-h-[38px] rounded-xl bg-violet-400 text-slate-950 font-extrabold text-xs">📩 Enviar Invitación de Dúo</button>
+                </form>
+            </details>
+            {% endif %}
+        </div>
+
         {% if is_idol_role and not my_idol_cards %}
         <div class="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
             <p class="text-[10.5px] text-slate-400">¿Prefieres dejar de ser Idol por ahora?</p>
@@ -648,6 +729,140 @@
         {% endif %}
     </div>
 
+    <!-- 🎬 CARTELERA DE TRAMAS ESPECÍFICAS (IDOLS BUSCAN PERSONAJE / TRAMA) -->
+    <details {% if open_plots %}open{% endif %} class="rounded-2xl bg-[#0b1930] border border-fuchsia-400/35 overflow-hidden shadow-lg">
+        <summary class="px-4 py-3 cursor-pointer select-none flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="text-sm font-extrabold text-fuchsia-200 truncate">🎬 Cartelera: Idols Buscan Trama</span>
+                <span class="px-2 py-0.5 rounded-md bg-fuchsia-500/20 border border-fuchsia-400/35 text-[10px] font-mono font-bold text-fuchsia-200 shrink-0">{{ open_plots|length }}</span>
+            </div>
+            <span class="text-slate-400 text-xs shrink-0">▾</span>
+        </summary>
+        <div class="px-3.5 pb-3.5 pt-2 border-t border-white/10 flex flex-col gap-3">
+            {% if my_idol_cards %}
+            <details class="rounded-xl bg-slate-950/85 border border-fuchsia-400/30 overflow-hidden">
+                <summary class="px-3 py-2.5 text-xs font-bold text-fuchsia-200 cursor-pointer select-none flex items-center justify-between">
+                    <span>+ Publicar nueva búsqueda de trama</span>
+                    <span class="text-[10px] text-slate-400">Máx. 3 abiertas</span>
+                </summary>
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="p-3 pt-2 border-t border-white/10 flex flex-col gap-2 text-xs">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="create_plot">
+                    {% if my_idol_cards|length > 1 %}
+                    <select name="stage_name" class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                        {% for mi in my_idol_cards %}
+                        <option value="{{ mi.stage_name }}">Publicar como: {{ mi.stage_name }}</option>
+                        {% endfor %}
+                    </select>
+                    {% endif %}
+                    <input type="text" name="title" required maxlength="80" placeholder="Título corto (ej: Idol rebelde busca mánager estricto)"
+                           class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-white/15 px-3 text-xs text-white placeholder-slate-500">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input type="text" name="looking_for" maxlength="80" placeholder="Personaje que buscas (ej: Mánager, Rival...)"
+                               class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-white/15 px-3 text-xs text-white placeholder-slate-500">
+                        <input type="text" name="genres" maxlength="80" placeholder="Temática (ej: Drama, Romance, +18)"
+                               class="w-full min-h-[38px] rounded-xl bg-slate-900 border border-white/15 px-3 text-xs text-white placeholder-slate-500">
+                    </div>
+                    <textarea name="description" rows="2" maxlength="280" placeholder="Describe brevemente la idea o dinámica que buscas..."
+                              class="w-full rounded-xl bg-slate-900 border border-white/15 p-2.5 text-xs text-white placeholder-slate-500"></textarea>
+                    {% if my_subunit %}
+                    <label class="flex items-center gap-2 text-[11px] text-violet-200 px-1">
+                        <input type="checkbox" name="is_duo" value="1" class="w-4 h-4 accent-violet-400">
+                        <span>👯‍♀️ Es una trama en Dúo con {{ my_subunit_partner_stage }}</span>
+                    </label>
+                    {% endif %}
+                    <button type="submit" class="w-full min-h-[38px] rounded-xl bg-fuchsia-400 text-slate-950 font-extrabold text-xs">
+                        🎬 Publicar en Cartelera
+                    </button>
+                </form>
+            </details>
+            {% endif %}
+
+            {% for pl in open_plots %}
+            <div class="p-3 rounded-xl bg-slate-950/85 border {% if pl.is_mine %}border-fuchsia-400/50{% else %}border-white/10{% endif %} flex flex-col gap-2">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-[10px] font-mono text-slate-400">#{{ pl.id }}</span>
+                            <span class="text-xs font-extrabold text-white">{{ pl.stage_name }}</span>
+                            {% if pl.is_duo %}
+                            <span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-[9.5px] font-bold text-violet-200">👯‍♀️ Dúo</span>
+                            {% endif %}
+                            {% if pl.genres %}
+                            <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-white/10 text-[9.5px] text-slate-300">{{ pl.genres }}</span>
+                            {% endif %}
+                        </div>
+                        <p class="text-xs font-bold text-fuchsia-200 mt-1">{{ pl.title }}</p>
+                    </div>
+                    {% if pl.can_close %}
+                    <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="action" value="close_plot">
+                        <input type="hidden" name="plot_id" value="{{ pl.id }}">
+                        <button type="submit" class="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-[10px] text-slate-300 shrink-0">🔕 Cerrar</button>
+                    </form>
+                    {% endif %}
+                </div>
+
+                {% if pl.looking_for %}
+                <p class="text-[11px] text-amber-200">🎭 Busca: <strong>{{ pl.looking_for }}</strong></p>
+                {% endif %}
+                {% if pl.description and pl.description != pl.title %}
+                <p class="text-[11px] text-slate-300 leading-relaxed">{{ pl.description }}</p>
+                {% endif %}
+
+                {% if pl.is_mine %}
+                <div class="pt-1.5 border-t border-white/10 flex flex-col gap-1.5">
+                    <p class="text-[10.5px] font-bold text-slate-300">🙋 Postulantes ({{ pl.applicants|length }})</p>
+                    {% for app in pl.applicants %}
+                    <div class="p-2 rounded-lg bg-slate-900/90 border border-white/10 flex items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0">
+                            <p class="font-bold text-white truncate">{{ app.handle }}</p>
+                            {% if app.note %}<p class="text-[10.5px] text-slate-400 truncate">«{{ app.note }}»</p>{% endif %}
+                        </div>
+                        <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="action" value="accept_plot_applicant">
+                            <input type="hidden" name="plot_id" value="{{ pl.id }}">
+                            <input type="hidden" name="client_tg_id" value="{{ app.uid }}">
+                            <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-emerald-400 text-slate-950 font-extrabold text-[10.5px] shrink-0">✅ Abrir Cita</button>
+                        </form>
+                    </div>
+                    {% empty %}
+                    <p class="text-[10.5px] text-slate-400 italic">Aún no hay postulaciones. También puedes compartir <code>/buscotrama</code> en el grupo.</p>
+                    {% endfor %}
+                </div>
+                {% else %}
+                    {% if pl.already_applied %}
+                    <div class="px-3 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-400/35 text-[11px] font-bold text-emerald-200 text-center">
+                        ✅ Ya te postulaste · Esperando respuesta de {{ pl.stage_name }}
+                    </div>
+                    {% else %}
+                    <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex gap-1.5 pt-1">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="action" value="apply_plot">
+                        <input type="hidden" name="plot_id" value="{{ pl.id }}">
+                        <input type="text" name="note" maxlength="140" placeholder="Nota opcional (ej: Puedo hacer de mánager)"
+                               class="flex-1 min-w-0 min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-[11px] text-white placeholder-slate-500">
+                        <button type="submit" class="min-h-[34px] px-3 rounded-lg bg-fuchsia-400 text-slate-950 font-extrabold text-[11px] shrink-0">🙋 Me postulo</button>
+                    </form>
+                    {% endif %}
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="text-xs text-slate-400 text-center py-2">No hay búsquedas específicas abiertas ahora. Las Idols pueden publicar con el botón superior o usando <code>/buscotrama</code>.</p>
+            {% endfor %}
+        </div>
+    </details>
+
     <!-- ⭐ IDOLS DESTACADAS (Canjeadas con Estrellas) -->
     {% if featured_idols %}
     <div class="p-3.5 rounded-2xl bg-gradient-to-br from-amber-500/20 via-[#151e36] to-[#0b1930] border border-amber-400/55 shadow-lg flex flex-col gap-2.5">
@@ -711,7 +926,7 @@
                 <div class="idol-row p-3 rounded-xl bg-slate-950/75 border {% if item.is_featured %}border-amber-400/75 shadow-md{% elif item.activity_status == 'inactive' %}border-rose-500/35{% elif item.activity_status == 'warning' %}border-amber-400/35{% elif item.is_mine %}border-amber-400/50{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
                      data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
                      data-status="{{ item.activity_status }}"
-                     data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }}">
+                     data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }} {{ item.subunit_label|lower }}">
 
                     <div class="flex items-center gap-3">
                         <!-- Avatar con aro de estado en vivo -->
@@ -740,6 +955,17 @@
 
                             <p class="text-[11.5px] text-slate-300 font-medium truncate mt-0.5">{{ item.owner }}</p>
 
+                            {% if item.subunit_label or item.medals %}
+                            <div class="flex flex-wrap items-center gap-1 mt-1">
+                                {% if item.subunit_label %}
+                                <span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-[9.5px] font-bold text-violet-200">👯‍♀️ {{ item.subunit_label }}</span>
+                                {% endif %}
+                                {% for md in item.medals %}
+                                <span class="px-1.5 py-0.5 rounded text-[9.5px] font-bold border {% if md.tone == 'amber' %}bg-amber-400/15 border-amber-400/35 text-amber-200{% elif md.tone == 'emerald' %}bg-emerald-500/15 border-emerald-400/35 text-emerald-200{% elif md.tone == 'sky' %}bg-sky-500/15 border-sky-400/35 text-sky-200{% elif md.tone == 'violet' %}bg-violet-500/15 border-violet-400/35 text-violet-200{% elif md.tone == 'rose' %}bg-rose-500/15 border-rose-400/35 text-rose-200{% else %}bg-fuchsia-500/15 border-fuchsia-400/35 text-fuchsia-200{% endif %}">{{ md.icon }} {{ md.label }}</span>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+
                             <!-- Mini métricas en vivo -->
                             <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-400 font-mono mt-1">
                                 <span>💬 {{ item.msg_week }} msgs/sem</span>
@@ -755,6 +981,31 @@
                         </div>
                     </div>
 
+                    {% if item.pinned_reviews %}
+                    <div class="flex flex-col gap-1">
+                        {% for prv in item.pinned_reviews %}
+                        <div class="px-2.5 py-1.5 rounded-xl bg-amber-400/10 border border-amber-400/35 text-[10.5px] leading-snug flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="text-amber-300 font-bold">📌 ⭐ {{ prv.score }}/10</span>
+                                <span class="text-white italic">«{{ prv.text }}»</span>
+                                <span class="text-amber-200/80 text-[9.5px]">— {{ prv.client_handle }}{% if prv.date %} · {{ prv.date }}{% endif %}</span>
+                            </div>
+                            {% if item.is_mine %}
+                            <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="shrink-0">
+                                {% csrf_token %}
+                                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                                <input type="hidden" name="action" value="toggle_pin_review">
+                                <input type="hidden" name="stage_name" value="{{ item.stage_name }}">
+                                <input type="hidden" name="session_id" value="{{ prv.session_id }}">
+                                <button type="submit" class="px-1.5 py-0.5 rounded bg-slate-900/80 border border-white/15 text-[9.5px] text-slate-300">Quitar</button>
+                            </form>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
                     {% if item.rp_reviews %}
                     <details class="px-2.5 py-1.5 rounded-xl bg-fuchsia-950/25 border border-fuchsia-400/20 text-[10.5px] text-slate-200">
                         <summary class="cursor-pointer font-semibold text-fuchsia-200 flex items-center justify-between">
@@ -763,10 +1014,25 @@
                         </summary>
                         <div class="mt-1.5 flex flex-col gap-1.5 pt-1 border-t border-white/10">
                             {% for rev in item.rp_reviews %}
-                            <div class="text-[10.5px] leading-snug">
-                                <span class="text-amber-300 font-bold">⭐ {{ rev.score }}/10</span>
-                                <span class="text-slate-200 italic">«{{ rev.text }}»</span>
-                                <span class="text-slate-400 text-[9.5px]">— {{ rev.client_handle }}{% if rev.date %} · {{ rev.date }}{% endif %}</span>
+                            <div class="text-[10.5px] leading-snug flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="text-amber-300 font-bold">⭐ {{ rev.score }}/10</span>
+                                    <span class="text-slate-200 italic">«{{ rev.text }}»</span>
+                                    <span class="text-slate-400 text-[9.5px]">— {{ rev.client_handle }}{% if rev.date %} · {{ rev.date }}{% endif %}</span>
+                                </div>
+                                {% if item.is_mine and rev.session_id %}
+                                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="shrink-0">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                                    <input type="hidden" name="action" value="toggle_pin_review">
+                                    <input type="hidden" name="stage_name" value="{{ item.stage_name }}">
+                                    <input type="hidden" name="session_id" value="{{ rev.session_id }}">
+                                    <button type="submit" class="px-1.5 py-0.5 rounded {% if rev.is_pinned %}bg-amber-400/20 border-amber-400/40 text-amber-200{% else %}bg-slate-900 border-white/15 text-slate-300{% endif %} border text-[9.5px] font-semibold">
+                                        {% if rev.is_pinned %}📌 Fija{% else %}📌 Fijar{% endif %}
+                                    </button>
+                                </form>
+                                {% endif %}
                             </div>
                             {% endfor %}
                         </div>

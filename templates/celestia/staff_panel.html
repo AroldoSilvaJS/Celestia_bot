@@ -2067,6 +2067,17 @@
                                 <input type="number" name="welcome_daily_cap" value="{{ stars_cfg.rules.welcome_daily_cap }}" min="0" max="30" title="Tope diario" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
                             </div>
                         </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">🤝 ⭐ #Colab (c/u) / Tope</label>
+                            <div class="grid grid-cols-2 gap-1">
+                                <input type="number" name="stars_colab" value="{{ stars_cfg.rules.stars_colab }}" min="0" max="1000" title="Estrellas por #Colab para ambas Idols" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2 text-emerald-300 font-bold">
+                                <input type="number" name="colab_daily_cap" value="{{ stars_cfg.rules.colab_daily_cap }}" min="0" max="20" title="Tope #Colab/día" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2 text-white">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-[10.5px] text-slate-400 mb-0.5">Cooldown mismo dúo #Colab (min)</label>
+                            <input type="number" name="colab_pair_cooldown_min" value="{{ stars_cfg.rules.colab_pair_cooldown_min }}" min="0" max="1440" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-white">
+                        </div>
                     </div>
 
                     <button type="submit" class="w-full min-h-[40px] rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs">

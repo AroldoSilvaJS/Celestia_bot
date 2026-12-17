@@ -2753,6 +2753,78 @@ def extract_post_hashtags(raw_text):
     return found
 
 
+_COLAB_HASHTAG_RE = _re.compile(r'(?<![\w#])#(colab|collab|antojocolab|colaboraci[oó]n)\b', _re.IGNORECASE)
+
+
+def extract_colab_hashtag_flag(raw_text):
+    """Devuelve True si el texto contiene #Colab / #AntojoColab / #Colaboracion."""
+    if not raw_text:
+        return False
+    return bool(_COLAB_HASHTAG_RE.search(str(raw_text)))
+
+
+def resolve_colab_partner_from_message(msg, author_uid):
+    """Resuelve (partner_uid, partner_label) de otra Idol mencionada (@usuario o reply) en el mensaje."""
+    if not isinstance(msg, dict) or not author_uid:
+        return 0, ''
+    uid_a = int(author_uid)
+    raw_txt = str(msg.get('text') or msg.get('caption') or '')
+    ents = (msg.get('entities') or []) + (msg.get('caption_entities') or [])
+    candidates = []
+    mentioned_usernames = []
+    for ent in ents:
+        if not isinstance(ent, dict):
+            continue
+        et = ent.get('type')
+        if et == 'text_mention' and isinstance(ent.get('user'), dict):
+            u = ent['user']
+            if not u.get('is_bot') and u.get('id'):
+                lbl = f"@{u['username']}" if u.get('username') else (u.get('first_name') or f"Idol_{u['id']}")
+                candidates.append((int(u['id']), lbl))
+        elif et == 'mention':
+            try:
+                off = int(ent.get('offset', 0))
+                ln = int(ent.get('length', 0))
+                uname = raw_txt[off:off + ln].lstrip('@').strip().lower()
+                if uname:
+                    mentioned_usernames.append(uname)
+            except Exception:
+                pass
+    for m in _re.findall(r'@([A-Za-z0-9_]{3,64})', raw_txt):
+        if m.lower() not in mentioned_usernames:
+            mentioned_usernames.append(m.lower())
+
+    if mentioned_usernames:
+        from idols.models import IdolProfile
+        all_idols = list(IdolProfile.objects.all())
+        uname_to_uid = {}
+        for idl in all_idols:
+            ou = (getattr(idl, 'owner_username', '') or '').strip().lstrip('@').lower()
+            if ou:
+                uname_to_uid[ou] = (int(idl.telegram_user_id), f"@{ou}")
+        for up in UserProfile.objects.all():
+            un = (getattr(up, 'username', '') or '').strip().lstrip('@').lower()
+            if un and un not in uname_to_uid:
+                uname_to_uid[un] = (int(up.telegram_user_id), f"@{un}")
+        for uname in mentioned_usernames:
+            if uname in uname_to_uid:
+                candidates.append(uname_to_uid[uname])
+
+    # Fallback: si responde directamente al mensaje de otra Idol
+    rep = msg.get('reply_to_message')
+    if isinstance(rep, dict) and isinstance(rep.get('from'), dict):
+        ru = rep['from']
+        if not ru.get('is_bot') and ru.get('id'):
+            rlbl = f"@{ru['username']}" if ru.get('username') else (ru.get('first_name') or f"Idol_{ru['id']}")
+            candidates.append((int(ru['id']), rlbl))
+
+    from core import stars_store as _ss
+    for cid, clbl in candidates:
+        if cid and cid != uid_a and _ss.is_eligible_idol(cid):
+            return cid, clbl
+    return 0, ''
+
+
 def record_hashtag_posts(tg_id, raw_text, media_group_id='', msg_id=None, username='', first_name=''):
     """Cuenta posts por hashtag (#Ig, #Of, #Hot, #Antojo). Los álbumes (media_group_id) cuentan como 1."""
     if not tg_id or not raw_text:
@@ -5872,11 +5944,17 @@ def render_rp_card_payload(session, idol_stats_override=None):
 
         meta_block = ("\n\n" + "\n".join(meta_extra)) if meta_extra else ""
         quote_block = ("\n\n<blockquote>" + "\n".join(quote_lines) + "</blockquote>") if quote_lines else ""
+        duo_line = ""
+        if session.get('duo_partner_uid'):
+            dp_h = py_html.escape(session.get('duo_partner_handle') or 'Compañera')
+            du_n = py_html.escape(session.get('duo_unit_name') or 'Dúo Oficial')
+            duo_line = f"👯‍♀️ <b>Sub-unidad ({du_n}):</b> con {dp_h}\n"
         sep_line = st_meta['sep']
         txt = (
             f"{header_line}\n"
             f"{sep_line}\n\n"
             f"{st_meta['icon']} <b>Idol:</b> {idol_name} ({idol_handle})\n"
+            f"{duo_line}"
             f"📊 {rating_line}"
             f"{meta_block}"
             f"{quote_block}\n\n"
@@ -6307,7 +6385,7 @@ def find_active_rp_session_for_user(tg_id, statuses=('in_progress', 'accepted', 
 
 
 @_rp_atomic
-def create_rp_availability(idol_tg_id, idol_handle, idol_name, note='', chat_id=None, topic_id=None, idol_stage_name=''):
+def create_rp_availability(idol_tg_id, idol_handle, idol_name, note='', chat_id=None, topic_id=None, idol_stage_name='', duo_partner_uid=0, duo_partner_handle='', duo_unit_name=''):
     uid = int(idol_tg_id)
     ok_el, err_el = _rp_check_user_eligible(uid, require_not_hiatus=True)
     if not ok_el:
@@ -6333,6 +6411,9 @@ def create_rp_availability(idol_tg_id, idol_handle, idol_name, note='', chat_id=
         'idol_name': str(idol_name or idol_handle or 'Idol')[:100],
         'idol_stage_name': str(idol_stage_name or '').strip()[:60],
         'idol_alt_choices': [],
+        'duo_partner_uid': int(duo_partner_uid or 0),
+        'duo_partner_handle': str(duo_partner_handle or '')[:80],
+        'duo_unit_name': str(duo_unit_name or '')[:60],
         'note': (note or '').strip()[:160],
         'ad_style': ad_cfg.get('style', 'classic'),
         'ad_title': ad_cfg.get('title', ''),
@@ -9221,3 +9302,484 @@ def get_casino_leaderboard(limit=10):
         })
     rows.sort(key=lambda r: (-r['chips'], -r['biggest_win'], -r['games_played']))
     return rows[:limit]
+
+
+
+# ==============================================================================
+# 10. SUB-UNIDADES / DÚOS, MEDALLAS, RESEÑAS FIJADAS Y CARTELERA DE TRAMAS
+# ==============================================================================
+SUBUNITS_KEY = 'celestia_idol_subunits_v1'
+PINNED_REVIEWS_KEY = 'celestia_idol_pinned_reviews_v1'
+IDOL_PLOTS_KEY = 'celestia_idol_plots_v1'
+
+
+def _load_subunits_data():
+    raw = _get_json(SUBUNITS_KEY, {'units': [], 'invites': [], 'seq': 1})
+    if not isinstance(raw, dict):
+        return {'units': [], 'invites': [], 'seq': 1}
+    return {
+        'units': list(raw.get('units') or []),
+        'invites': list(raw.get('invites') or []),
+        'seq': int(raw.get('seq') or 1),
+    }
+
+
+def _save_subunits_data(data):
+    _set_json(SUBUNITS_KEY, data)
+
+
+def get_all_idol_subunits_map():
+    """Devuelve {tg_id: unit_dict} para todas las Idols con Sub-unidad activa."""
+    data = _load_subunits_data()
+    out = {}
+    for u in data['units']:
+        if not isinstance(u, dict):
+            continue
+        ua = int(u.get('idol_a_uid') or 0)
+        ub = int(u.get('idol_b_uid') or 0)
+        if ua:
+            out[ua] = dict(u)
+        if ub:
+            out[ub] = dict(u)
+    return out
+
+
+def get_idol_subunit(tg_id):
+    return get_all_idol_subunits_map().get(int(tg_id))
+
+
+def list_pending_subunit_invites_for_user(tg_id):
+    uid = int(tg_id)
+    data = _load_subunits_data()
+    now = timezone.now()
+    res = []
+    for inv in data['invites']:
+        if not isinstance(inv, dict):
+            continue
+        exp = _parse_iso(inv.get('expires_at'))
+        if exp and now > exp:
+            continue
+        if int(inv.get('to_uid') or 0) == uid or int(inv.get('from_uid') or 0) == uid:
+            res.append(dict(inv))
+    return res
+
+
+def create_subunit_invite(from_uid, to_uid, unit_name='', from_stage='', to_stage=''):
+    """Crea una invitación de Sub-unidad / Dúo entre dos Idols."""
+    uid_a = int(from_uid)
+    uid_b = int(to_uid)
+    if uid_a == uid_b:
+        return None, "No puedes formar una Sub-unidad contigo misma."
+    from idols.models import IdolProfile
+    has_a = IdolProfile.objects.filter(telegram_user_id=uid_a).exists()
+    has_b = IdolProfile.objects.filter(telegram_user_id=uid_b).exists()
+    if not has_a:
+        return None, "Debes tener al menos una Idol registrada para crear un Dúo."
+    if not has_b:
+        return None, "La persona elegida no tiene una Idol registrada en Celestia."
+
+    clean_name = ' '.join((unit_name or '').strip().split())[:50]
+    with _locked_setting_tx(SUBUNITS_KEY):
+        data = _load_subunits_data()
+        for u in data['units']:
+            if uid_a in (int(u.get('idol_a_uid') or 0), int(u.get('idol_b_uid') or 0)):
+                return None, "Ya formas parte de una Sub-unidad activa. Disuélvela primero si quieres cambiar."
+            if uid_b in (int(u.get('idol_a_uid') or 0), int(u.get('idol_b_uid') or 0)):
+                return None, "Esa Idol ya forma parte de otra Sub-unidad activa."
+
+        if not from_stage:
+            i_a = IdolProfile.objects.filter(telegram_user_id=uid_a).first()
+            from_stage = i_a.stage_name if i_a else f"Idol_{str(uid_a)[-4:]}"
+        if not to_stage:
+            i_b = IdolProfile.objects.filter(telegram_user_id=uid_b).first()
+            to_stage = i_b.stage_name if i_b else f"Idol_{str(uid_b)[-4:]}"
+        if not clean_name:
+            clean_name = f"{from_stage} × {to_stage}"[:50]
+
+        now = timezone.now()
+        # Limpiar invitaciones previas del mismo par o expiradas
+        kept_invs = []
+        for inv in data['invites']:
+            if not isinstance(inv, dict):
+                continue
+            exp = _parse_iso(inv.get('expires_at'))
+            if exp and now > exp:
+                continue
+            if int(inv.get('from_uid') or 0) == uid_a and int(inv.get('to_uid') or 0) == uid_b:
+                continue
+            kept_invs.append(inv)
+
+        inv_id = int(data.get('seq') or 1)
+        data['seq'] = inv_id + 1
+        inv_obj = {
+            'id': inv_id,
+            'from_uid': uid_a,
+            'to_uid': uid_b,
+            'from_stage': from_stage[:60],
+            'to_stage': to_stage[:60],
+            'unit_name': clean_name,
+            'created_at': now.isoformat(),
+            'expires_at': (now + timedelta(hours=72)).isoformat(),
+        }
+        kept_invs.append(inv_obj)
+        data['invites'] = kept_invs[-40:]
+        _save_subunits_data(data)
+    return inv_obj, ''
+
+
+def respond_subunit_invite(invite_id, actor_tg_id, accept=True):
+    uid = int(actor_tg_id)
+    with _locked_setting_tx(SUBUNITS_KEY):
+        data = _load_subunits_data()
+        target = None
+        rest_invs = []
+        for inv in data['invites']:
+            if isinstance(inv, dict) and str(inv.get('id')) == str(invite_id):
+                target = inv
+            else:
+                rest_invs.append(inv)
+        if not target:
+            return None, "Esta invitación de Dúo ya expiró o fue atendida."
+        if int(target.get('to_uid') or 0) != uid:
+            return None, "Solo la Idol invitada puede aceptar o rechazar este Dúo."
+        data['invites'] = rest_invs
+        if not accept:
+            _save_subunits_data(data)
+            return dict(target), 'rejected'
+
+        ua = int(target['from_uid'])
+        ub = int(target['to_uid'])
+        for u in data['units']:
+            if ua in (int(u.get('idol_a_uid') or 0), int(u.get('idol_b_uid') or 0)) or ub in (int(u.get('idol_a_uid') or 0), int(u.get('idol_b_uid') or 0)):
+                _save_subunits_data(data)
+                return None, "Una de las dos Idols ya está en otra Sub-unidad activa."
+
+        unit_id = int(data.get('seq') or 1)
+        data['seq'] = unit_id + 1
+        unit_obj = {
+            'id': unit_id,
+            'name': target.get('unit_name') or f"{target.get('from_stage')} × {target.get('to_stage')}",
+            'idol_a_uid': ua,
+            'idol_b_uid': ub,
+            'idol_a_stage': target.get('from_stage') or 'Idol A',
+            'idol_b_stage': target.get('to_stage') or 'Idol B',
+            'colabs_count': 0,
+            'created_at': _now_iso(),
+        }
+        data['units'].append(unit_obj)
+        # Limpiar cualquier otra invitación pendiente de ambas
+        data['invites'] = [
+            x for x in data['invites']
+            if int(x.get('to_uid') or 0) not in (ua, ub) and int(x.get('from_uid') or 0) not in (ua, ub)
+        ]
+        _save_subunits_data(data)
+    invalidate_directory_cache()
+    return unit_obj, 'accepted'
+
+
+def dissolve_idol_subunit(tg_id):
+    uid = int(tg_id)
+    with _locked_setting_tx(SUBUNITS_KEY):
+        data = _load_subunits_data()
+        removed = None
+        kept = []
+        for u in data['units']:
+            if isinstance(u, dict) and uid in (int(u.get('idol_a_uid') or 0), int(u.get('idol_b_uid') or 0)):
+                removed = u
+            else:
+                kept.append(u)
+        if not removed:
+            return None, "No perteneces a ninguna Sub-unidad activa."
+        data['units'] = kept
+        _save_subunits_data(data)
+    invalidate_directory_cache()
+    return removed, ''
+
+
+def increment_subunit_colab_if_pair(uid_a, uid_b):
+    ua, ub = int(uid_a), int(uid_b)
+    with _locked_setting_tx(SUBUNITS_KEY):
+        data = _load_subunits_data()
+        changed = False
+        for u in data['units']:
+            if not isinstance(u, dict):
+                continue
+            pair = {int(u.get('idol_a_uid') or 0), int(u.get('idol_b_uid') or 0)}
+            if pair == {ua, ub}:
+                u['colabs_count'] = int(u.get('colabs_count', 0)) + 1
+                changed = True
+                break
+        if changed:
+            _save_subunits_data(data)
+
+
+# --- MEDALLAS AUTOMÁTICAS + RESEÑAS FIJADAS ---
+def compute_idol_medals(rp_stat=None, rank_info=None, colab_count=0, subunit=None, posts_total=0):
+    """Calcula medallas automáticas verificadas para la tarjeta de una Idol."""
+    medals = []
+    rs = rp_stat if isinstance(rp_stat, dict) else {}
+    sessions = int(rs.get('sessions', rs.get('idol_sessions', 0)) or 0)
+    rcount = int(rs.get('ratings_count', 0) or 0)
+    avg_r = rs.get('avg_rating')
+    if sessions >= 10:
+        medals.append({'id': 'vet_rp', 'icon': '🎬', 'label': '+10 Roles', 'tone': 'fuchsia'})
+    elif sessions >= 3:
+        medals.append({'id': 'act_rp', 'icon': '🎭', 'label': 'Rol Activo', 'tone': 'fuchsia'})
+    if rcount >= 3 and avg_r is not None and float(avg_r) >= 9.0:
+        medals.append({'id': 'top_rate', 'icon': '⭐', 'label': 'Nota 9+', 'tone': 'amber'})
+    if rcount >= 5:
+        medals.append({'id': 'rev_magnet', 'icon': '💬', 'label': '+5 Reseñas', 'tone': 'sky'})
+    if int(colab_count or 0) >= 2:
+        medals.append({'id': 'colab_queen', 'icon': '🤝', 'label': f'{int(colab_count)} Colabs', 'tone': 'emerald'})
+    if subunit:
+        medals.append({'id': 'duo_unit', 'icon': '👯‍♀️', 'label': 'En Dúo', 'tone': 'violet'})
+    if int(posts_total or 0) >= 10:
+        medals.append({'id': 'feed_star', 'icon': '📸', 'label': 'Feed Activo', 'tone': 'rose'})
+    return medals[:4]
+
+
+def get_all_pinned_reviews_map():
+    raw = _get_json(PINNED_REVIEWS_KEY, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def toggle_pin_idol_review(tg_id, stage_name, session_id):
+    """Fija o desfija una reseña real en la tarjeta de la Idol (máx 2 fijadas por personaje)."""
+    uid = int(tg_id)
+    sid = int(session_id)
+    key = f"{uid}:{(stage_name or '').strip().lower()}"
+    rp_st = get_rp_user_stats(uid)
+    stage_k = (stage_name or '').strip().lower()
+    pool = []
+    if stage_k and stage_k in (rp_st.get('by_idol') or {}):
+        pool = list((rp_st['by_idol'][stage_k] or {}).get('recent_reviews') or [])
+    if not pool:
+        pool = list(rp_st.get('recent_reviews') or [])
+    match_rev = None
+    for rv in pool:
+        if isinstance(rv, dict) and int(rv.get('session_id') or 0) == sid:
+            match_rev = dict(rv)
+            break
+
+    with _locked_setting_tx(PINNED_REVIEWS_KEY):
+        store_map = get_all_pinned_reviews_map()
+        cur = [x for x in (store_map.get(key) or []) if isinstance(x, dict)]
+        exists_idx = next((idx for idx, x in enumerate(cur) if int(x.get('session_id') or 0) == sid), -1)
+        if exists_idx >= 0:
+            cur.pop(exists_idx)
+            store_map[key] = cur
+            _set_json(PINNED_REVIEWS_KEY, store_map)
+            invalidate_directory_cache()
+            return False, "Reseña quitada de tus destacadas."
+        if not match_rev:
+            return None, "Solo puedes fijar reseñas reales registradas en tu ficha."
+        if len(cur) >= 2:
+            cur = cur[:1]  # mantener máx 2 fijadas reemplazando la más antigua
+        cur.insert(0, match_rev)
+        store_map[key] = cur[:2]
+        _set_json(PINNED_REVIEWS_KEY, store_map)
+    invalidate_directory_cache()
+    return True, "📌 Reseña fijada en lo más alto de tu ficha."
+
+
+# --- CARTELERA DE TRAMAS ESPECÍFICAS ("BUSCO PERSONAJE / TRAMA") ---
+def _load_plots_data():
+    raw = _get_json(IDOL_PLOTS_KEY, {'items': [], 'seq': 1})
+    if not isinstance(raw, dict):
+        return {'items': [], 'seq': 1}
+    return {'items': list(raw.get('items') or []), 'seq': int(raw.get('seq') or 1)}
+
+
+def _save_plots_data(data):
+    _set_json(IDOL_PLOTS_KEY, data)
+
+
+def list_idol_plots(only_open=True):
+    data = _load_plots_data()
+    now = timezone.now()
+    items = []
+    for it in data['items']:
+        if not isinstance(it, dict):
+            continue
+        if only_open and it.get('status') != 'open':
+            continue
+        cr = _parse_iso(it.get('created_at'))
+        if it.get('status') == 'closed' and cr and (now - cr).days > 14:
+            continue
+        items.append(dict(it))
+    items.sort(key=lambda x: int(x.get('id') or 0), reverse=True)
+    return items
+
+
+def get_idol_plot(plot_id):
+    for it in _load_plots_data()['items']:
+        if isinstance(it, dict) and str(it.get('id')) == str(plot_id):
+            return dict(it)
+    return None
+
+
+def create_idol_plot(tg_id, idol_handle, stage_name, title, looking_for, description='', genres='', is_duo=False):
+    uid = int(tg_id)
+    ok_el, err_el = _rp_check_user_eligible(uid, require_not_hiatus=True)
+    if not ok_el:
+        return None, err_el
+    from idols.models import IdolProfile
+    if not IdolProfile.objects.filter(telegram_user_id=uid).exists():
+        return None, "Solo las Idols registradas pueden publicar búsquedas de trama específica."
+    clean_title = ' '.join((title or '').strip().split())[:80]
+    clean_look = ' '.join((looking_for or '').strip().split())[:80]
+    clean_desc = ' '.join((description or '').strip().split())[:280]
+    clean_gen = ' '.join((genres or '').strip().split())[:80]
+    if not clean_title and not clean_look and not clean_desc:
+        return None, "Describe qué personaje o trama estás buscando."
+    if not clean_title:
+        clean_title = (clean_look or clean_desc)[:60]
+
+    with _locked_setting_tx(IDOL_PLOTS_KEY):
+        data = _load_plots_data()
+        open_mine = [x for x in data['items'] if isinstance(x, dict) and int(x.get('idol_tg_id') or 0) == uid and x.get('status') == 'open']
+        if len(open_mine) >= 3:
+            return None, "Ya tienes 3 búsquedas abiertas en la cartelera. Cierra una antes de publicar otra."
+        pid = int(data.get('seq') or 1)
+        data['seq'] = pid + 1
+        plot_obj = {
+            'id': pid,
+            'idol_tg_id': uid,
+            'idol_handle': str(idol_handle or f"Idol_{str(uid)[-4:]}")[:80],
+            'stage_name': str(stage_name or idol_handle or 'Idol')[:60],
+            'title': clean_title,
+            'looking_for': clean_look,
+            'description': clean_desc,
+            'genres': clean_gen,
+            'is_duo': bool(is_duo),
+            'status': 'open',
+            'applicants': [],
+            'created_at': _now_iso(),
+        }
+        data['items'].insert(0, plot_obj)
+        data['items'] = data['items'][:60]
+        _save_plots_data(data)
+    return plot_obj, ''
+
+
+def close_idol_plot(plot_id, actor_tg_id, is_staff=False):
+    uid = int(actor_tg_id)
+    with _locked_setting_tx(IDOL_PLOTS_KEY):
+        data = _load_plots_data()
+        target = None
+        for it in data['items']:
+            if isinstance(it, dict) and str(it.get('id')) == str(plot_id):
+                target = it
+                break
+        if not target:
+            return False, "Esta búsqueda ya no existe."
+        if int(target.get('idol_tg_id') or 0) != uid and not is_staff:
+            return False, "Solo la Idol dueña o el Staff puede cerrar este anuncio."
+        target['status'] = 'closed'
+        _save_plots_data(data)
+    return True, "Anuncio de trama cerrado."
+
+
+def apply_to_idol_plot(plot_id, applicant_tg_id, applicant_handle, note=''):
+    uid = int(applicant_tg_id)
+    ok_el, err_el = _rp_check_user_eligible(uid, require_not_hiatus=False)
+    if not ok_el:
+        return None, err_el
+    clean_note = ' '.join((note or '').strip().split())[:160]
+    with _locked_setting_tx(IDOL_PLOTS_KEY):
+        data = _load_plots_data()
+        target = None
+        for it in data['items']:
+            if isinstance(it, dict) and str(it.get('id')) == str(plot_id):
+                target = it
+                break
+        if not target or target.get('status') != 'open':
+            return None, "Esta búsqueda de trama ya cerró o no existe."
+        if int(target.get('idol_tg_id') or 0) == uid:
+            return None, "No puedes postularte a tu propio anuncio."
+        apps = [a for a in (target.get('applicants') or []) if isinstance(a, dict)]
+        if any(int(a.get('uid') or 0) == uid for a in apps):
+            return None, "Ya enviaste tu postulación para esta trama."
+        apps.insert(0, {
+            'uid': uid,
+            'handle': str(applicant_handle or f"Miembro_{str(uid)[-4:]}")[:60],
+            'note': clean_note,
+            'applied_at': _now_iso(),
+        })
+        target['applicants'] = apps[:15]
+        _save_plots_data(data)
+    return dict(target), ''
+
+
+@_rp_atomic
+def accept_idol_plot_applicant(plot_id, idol_tg_id, client_tg_id):
+    """La Idol acepta a un postulante y abre automáticamente una cita de rol ('accepted')."""
+    uid_i = int(idol_tg_id)
+    uid_c = int(client_tg_id)
+    plot = get_idol_plot(plot_id)
+    if not plot:
+        return None, None, "Este anuncio ya no existe."
+    if int(plot.get('idol_tg_id') or 0) != uid_i:
+        return None, None, "Solo la Idol dueña de este anuncio puede aceptar postulantes."
+    app_row = next((a for a in (plot.get('applicants') or []) if int(a.get('uid') or 0) == uid_c), None)
+    if not app_row:
+        return None, None, "No se encontró esa postulación."
+
+    sessions = _load_rp_sessions()
+    busy_i = _rp_find_user_busy_session(sessions, uid_i, statuses=('requested', 'accepted', 'in_progress'))
+    if busy_i:
+        return None, None, f"Ya tienes un rol activo (#{busy_i['id']}). Finalízalo antes de aceptar."
+    busy_c = _rp_find_user_busy_session(sessions, uid_c, statuses=('requested', 'accepted', 'in_progress'))
+    if busy_c:
+        return None, None, f"El miembro ya está en otro rol (#{busy_c['id']})."
+
+    rp_cfg = get_rp_topic_config()
+    seq = int(_get_json('celestia_rp_seq_v1', 0) or 0) + 1
+    _set_json('celestia_rp_seq_v1', seq)
+    sub = get_idol_subunit(uid_i) if plot.get('is_duo') else None
+    duo_p_uid = 0
+    duo_p_handle = ''
+    duo_u_name = ''
+    if sub:
+        duo_p_uid = int(sub['idol_b_uid']) if int(sub['idol_a_uid']) == uid_i else int(sub['idol_a_uid'])
+        duo_p_handle = sub['idol_b_stage'] if int(sub['idol_a_uid']) == uid_i else sub['idol_a_stage']
+        duo_u_name = sub.get('name') or 'Dúo'
+
+    note_txt = f"Trama #{plot['id']}: {plot['title']}"[:160]
+    session = {
+        'id': seq,
+        'origin': 'plot',
+        'status': 'accepted',
+        'idol_tg_id': uid_i,
+        'idol_handle': plot.get('idol_handle') or f"Idol_{str(uid_i)[-4:]}",
+        'idol_name': plot.get('stage_name') or plot.get('idol_handle') or 'Idol',
+        'idol_stage_name': plot.get('stage_name') or '',
+        'idol_alt_choices': [],
+        'duo_partner_uid': duo_p_uid,
+        'duo_partner_handle': duo_p_handle,
+        'duo_unit_name': duo_u_name,
+        'note': note_txt,
+        'client_tg_id': uid_c,
+        'client_handle': app_row.get('handle') or f"Miembro_{str(uid_c)[-4:]}",
+        'chat_id': rp_cfg.get('chat_id') or None,
+        'topic_id': rp_cfg.get('topic_id') or None,
+        'message_id': None,
+        'created_at': _now_iso(),
+        'requested_at': _now_iso(),
+        'accepted_at': _now_iso(),
+        'started_at': None,
+        'ended_at': None,
+        'reminded_at': None,
+        'close_reason': '',
+        'closed_by': '',
+        'duration_seconds': 0,
+        'rating': None,
+        'rated_at': None,
+        'review_text': '',
+        'reviewed_at': None,
+        'can_rate': False,
+    }
+    sessions[str(seq)] = session
+    _save_rp_sessions(sessions)
+    close_idol_plot(plot_id, uid_i, is_staff=False)
+    return dict(session), plot, ''

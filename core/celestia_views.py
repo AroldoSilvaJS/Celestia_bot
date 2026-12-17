@@ -916,12 +916,201 @@ def idols_directory(request):
                 messages.error(request, "No pude enviarte la vista previa por DM. Inicia primero @CelestiaKpop_bot en privado.")
             return redirect(redir_idols)
 
+        elif action == 'invite_subunit':
+            partner_uid_raw = request.POST.get('partner_tg_id', '').strip()
+            unit_name = request.POST.get('unit_name', '').strip()[:50]
+            if not IdolProfile.objects.filter(telegram_user_id=tg_id).exists():
+                messages.error(request, "Debes tener al menos una Idol registrada para formar una Sub-unidad.")
+                return redirect(redir_idols)
+            if not partner_uid_raw.isdigit():
+                messages.error(request, "Selecciona a una compañera válida para invitar.")
+                return redirect(redir_idols)
+            partner_uid = int(partner_uid_raw)
+            inv_obj, err_inv = store.create_subunit_invite(tg_id, partner_uid, unit_name=unit_name)
+            if err_inv:
+                messages.error(request, err_inv)
+                return redirect(redir_idols)
+            send_telegram_msg(
+                chat_id=partner_uid,
+                text=(
+                    f"👯‍♀️ <b>¡Invitación de Sub-unidad / Dúo!</b>\n\n"
+                    f"🎀 <b>{py_html.escape(inv_obj['from_stage'])}</b> ({py_html.escape(tg_username)}) te invita a formar el Dúo:\n"
+                    f"✨ <b>{py_html.escape(inv_obj['unit_name'])}</b>\n\n"
+                    f"Aparecerán conectadas en el Catálogo y podrán abrir roles juntas."
+                ),
+                inline_keyboard=[[
+                    {'text': '✅ Aceptar Dúo', 'callback_data': f"subunit_acc:{inv_obj['id']}"},
+                    {'text': '❌ Rechazar', 'callback_data': f"subunit_rej:{inv_obj['id']}"},
+                ]],
+            )
+            messages.success(request, f"📩 Invitación enviada a {inv_obj['to_stage']} para formar «{inv_obj['unit_name']}».")
+            return redirect(redir_idols)
+
+        elif action == 'respond_subunit':
+            invite_id = request.POST.get('invite_id', '').strip()
+            decision = request.POST.get('decision', '').strip().lower()
+            accept_f = (decision == 'accept')
+            res_u, status_u = store.respond_subunit_invite(invite_id, tg_id, accept=accept_f)
+            if not res_u:
+                messages.error(request, status_u)
+                return redirect(redir_idols)
+            if status_u == 'accepted':
+                other_uid = int(res_u['idol_a_uid']) if int(res_u['idol_b_uid']) == tg_id else int(res_u['idol_b_uid'])
+                other_st = res_u['idol_a_stage'] if int(res_u['idol_b_uid']) == tg_id else res_u['idol_b_stage']
+                my_st = res_u['idol_b_stage'] if int(res_u['idol_b_uid']) == tg_id else res_u['idol_a_stage']
+                send_telegram_msg(
+                    chat_id=other_uid,
+                    text=(
+                        f"👯‍♀️ <b>¡Sub-unidad Oficial Formada!</b>\n"
+                        f"<b>{py_html.escape(my_st)}</b> aceptó formar <b>{py_html.escape(res_u['name'])}</b> contigo.\n"
+                        f"Ya pueden usar <code>/disponible duo</code> para abrir roles juntas."
+                    ),
+                )
+                messages.success(request, f"👯‍♀️ ¡Sub-unidad «{res_u['name']}» formada con {other_st}!")
+            else:
+                from_uid_rej = int(res_u.get('from_uid') or 0)
+                if from_uid_rej:
+                    send_telegram_msg(
+                        chat_id=from_uid_rej,
+                        text=f"ℹ️ <b>{py_html.escape(res_u.get('to_stage') or 'Tu compañera')}</b> rechazó la invitación del Dúo «{py_html.escape(res_u.get('unit_name') or 'Dúo')}».",
+                    )
+                messages.info(request, "Invitación de Sub-unidad rechazada.")
+            return redirect(redir_idols)
+
+        elif action == 'dissolve_subunit':
+            rem_u, err_d = store.dissolve_idol_subunit(tg_id)
+            if err_d:
+                messages.error(request, err_d)
+                return redirect(redir_idols)
+            other_uid = int(rem_u['idol_a_uid']) if int(rem_u['idol_b_uid']) == tg_id else int(rem_u['idol_b_uid'])
+            my_st = rem_u['idol_b_stage'] if int(rem_u['idol_b_uid']) == tg_id else rem_u['idol_a_stage']
+            send_telegram_msg(
+                chat_id=other_uid,
+                text=f"ℹ️ <b>{py_html.escape(my_st)}</b> ha disuelto la Sub-unidad <b>{py_html.escape(rem_u.get('name') or 'Dúo')}</b>.",
+            )
+            messages.info(request, f"Has salido de la Sub-unidad «{rem_u.get('name') or 'Dúo'}».")
+            return redirect(redir_idols)
+
+        elif action == 'toggle_pin_review':
+            stage_n = request.POST.get('stage_name', '').strip()[:60]
+            sid_raw = request.POST.get('session_id', '').strip()
+            owns_idol = IdolProfile.objects.filter(telegram_user_id=tg_id).exists()
+            if not owns_idol or not sid_raw.isdigit():
+                messages.error(request, "No se pudo fijar esa reseña.")
+                return redirect(redir_idols)
+            pinned_res, pin_msg = store.toggle_pin_idol_review(tg_id, stage_n, int(sid_raw))
+            if pinned_res is None:
+                messages.error(request, pin_msg)
+            elif pinned_res:
+                messages.success(request, pin_msg)
+            else:
+                messages.info(request, pin_msg)
+            return redirect(redir_idols)
+
+        elif action == 'create_plot':
+            title_pl = request.POST.get('title', '').strip()
+            looking_pl = request.POST.get('looking_for', '').strip()
+            desc_pl = request.POST.get('description', '').strip()
+            genres_pl = request.POST.get('genres', '').strip()
+            is_duo_pl = request.POST.get('is_duo') == '1'
+            stage_n_pl = request.POST.get('stage_name', '').strip()[:60]
+            idl_pl = (
+                IdolProfile.objects.filter(telegram_user_id=tg_id, stage_name__iexact=stage_n_pl).first()
+                if stage_n_pl else IdolProfile.objects.filter(telegram_user_id=tg_id).order_by('stage_name').first()
+            )
+            st_pl = idl_pl.stage_name if idl_pl else stage_n_pl
+            pl_obj, err_pl = store.create_idol_plot(
+                tg_id=tg_id,
+                idol_handle=tg_username,
+                stage_name=st_pl,
+                title=title_pl,
+                looking_for=looking_pl,
+                description=desc_pl,
+                genres=genres_pl,
+                is_duo=is_duo_pl,
+            )
+            if err_pl:
+                messages.error(request, err_pl)
+            else:
+                messages.success(request, f"🎬 Búsqueda de trama #{pl_obj['id']} publicada en la cartelera.")
+            return redirect(redir_idols)
+
+        elif action == 'apply_plot':
+            plot_id_a = request.POST.get('plot_id', '').strip()
+            note_a = request.POST.get('note', '').strip()
+            pl_res, err_ap = store.apply_to_idol_plot(plot_id_a, tg_id, tg_username, note=note_a)
+            if err_ap:
+                messages.error(request, err_ap)
+                return redirect(redir_idols)
+            note_line = f"\n📝 <i>«{py_html.escape(note_a)}»</i>" if note_a else ""
+            send_telegram_msg(
+                chat_id=int(pl_res['idol_tg_id']),
+                text=(
+                    f"🙋 <b>¡Nueva postulación para tu trama #{pl_res['id']}!</b>\n\n"
+                    f"🎬 <b>Trama:</b> {py_html.escape(pl_res['title'])}\n"
+                    f"👤 <b>Postulante:</b> {py_html.escape(tg_username)}{note_line}\n\n"
+                    f"¿Quieres abrir una cita de rol con esta persona ahora?"
+                ),
+                inline_keyboard=[[
+                    {'text': '✅ Aceptar y Abrir Cita', 'callback_data': f"plot_accept:{pl_res['id']}:{tg_id}"},
+                ]],
+            )
+            messages.success(request, f"🙋 ¡Te postulaste a la trama #{pl_res['id']} de {pl_res['stage_name']}! Le avisamos por privado.")
+            return redirect(redir_idols)
+
+        elif action == 'accept_plot_applicant':
+            plot_id_pa = request.POST.get('plot_id', '').strip()
+            client_uid_raw = request.POST.get('client_tg_id', '').strip()
+            if not client_uid_raw.isdigit():
+                messages.error(request, "Postulante inválido.")
+                return redirect(redir_idols)
+            cli_uid = int(client_uid_raw)
+            sess_pa, plot_pa, err_pa = store.accept_idol_plot_applicant(plot_id_pa, tg_id, cli_uid)
+            if err_pa:
+                messages.error(request, err_pa)
+                return redirect(redir_idols)
+            target_cid = sess_pa.get('chat_id')
+            if target_cid:
+                res_pc, used_m = store.send_rp_availability_card(
+                    chat_id=target_cid,
+                    session=sess_pa,
+                    message_thread_id=sess_pa.get('topic_id'),
+                )
+                pm_id = (res_pc.get('result') or {}).get('message_id') if isinstance(res_pc, dict) and res_pc.get('ok') else None
+                if pm_id:
+                    store.attach_rp_session_message(sess_pa['id'], pm_id, has_media=used_m)
+            send_telegram_msg(
+                chat_id=cli_uid,
+                text=(
+                    f"🎉 <b>¡Te aceptaron en la trama #{plot_pa['id']}!</b>\n"
+                    f"🎀 <b>Idol:</b> {py_html.escape(plot_pa['stage_name'])} ({py_html.escape(plot_pa['idol_handle'])})\n"
+                    f"🎬 <b>Trama:</b> {py_html.escape(plot_pa['title'])}\n"
+                    f"Tu cita <code>#{sess_pa['id']}</code> ya está confirmada y lista para iniciar."
+                ),
+            )
+            messages.success(request, f"🎉 ¡Postulante aceptado! Cita #{sess_pa['id']} abierta para «{plot_pa['title']}».")
+            return redirect(redir_idols)
+
+        elif action == 'close_plot':
+            plot_id_c = request.POST.get('plot_id', '').strip()
+            ok_c, msg_c = store.close_idol_plot(plot_id_c, tg_id, is_staff=is_mod)
+            if ok_c:
+                messages.info(request, msg_c)
+            else:
+                messages.error(request, msg_c)
+            return redirect(redir_idols)
+
     all_idols = list(IdolProfile.objects.all().order_by('group', 'stage_name'))
     try:
         from core import stars_store as _st_dir
         idol_ranks_map = _st_dir.get_all_idol_ranks_map()
+        idol_colab_counts = _st_dir.get_all_idol_colab_counts()
     except Exception:
         idol_ranks_map = {}
+        idol_colab_counts = {}
+    subunits_map = store.get_all_idol_subunits_map()
+    pinned_reviews_map = store.get_all_pinned_reviews_map()
+    open_plots_raw = store.list_idol_plots(only_open=True)
     idols_by_tg_pre = defaultdict(list)
     for _i in all_idols:
         idols_by_tg_pre[_i.telegram_user_id].append(_i.stage_name)
@@ -963,6 +1152,31 @@ def idols_directory(request):
             days_in_lbl = f'hace {days_in}d'
 
         last_notice = notices_map.get(str(idol.telegram_user_id))
+        stage_low = (idol.stage_name or '').strip().lower()
+        rp_owner_row = rp_stats_bulk.get(idol.telegram_user_id) or {}
+        rp_stage_row = (rp_owner_row.get('by_idol') or {}).get(stage_low) or {}
+        rp_avg_val = rp_stage_row.get('avg_rating') if rp_stage_row.get('ratings_count', 0) > 0 else rp_owner_row.get('avg_rating')
+        rp_sess_val = int(rp_stage_row.get('sessions') or rp_owner_row.get('idol_sessions', 0))
+        rp_rcnt_val = int(rp_stage_row.get('ratings_count') or rp_owner_row.get('ratings_count', 0))
+        sub_info = subunits_map.get(idol.telegram_user_id)
+        subunit_label = ''
+        if sub_info:
+            partner_st = sub_info.get('idol_b_stage') if int(sub_info.get('idol_a_uid') or 0) == idol.telegram_user_id else sub_info.get('idol_a_stage')
+            subunit_label = f"{sub_info.get('name') or 'Dúo'} · con {partner_st}"
+        colab_cnt = int(idol_colab_counts.get(idol.telegram_user_id, 0) or 0)
+        medals_list = store.compute_idol_medals(
+            rp_stat={'sessions': rp_sess_val, 'ratings_count': rp_rcnt_val, 'avg_rating': rp_avg_val},
+            rank_info=idol_ranks_map.get(idol.telegram_user_id),
+            colab_count=colab_cnt,
+            subunit=sub_info,
+            posts_total=posts_total_cnt,
+        )
+        pin_key = f"{idol.telegram_user_id}:{stage_low}"
+        pinned_revs = [dict(x) for x in (pinned_reviews_map.get(pin_key) or []) if isinstance(x, dict)][:2]
+        pinned_sids = {int(x.get('session_id') or 0) for x in pinned_revs}
+        raw_revs_list = (rp_stage_row.get('recent_reviews') or rp_owner_row.get('recent_reviews') or [])[:6]
+        tagged_revs = [{**rv, 'is_pinned': int(rv.get('session_id') or 0) in pinned_sids} for rv in raw_revs_list if isinstance(rv, dict)]
+
         item_dict = {
             'id': idol.id,
             'stage_name': idol.stage_name,
@@ -1006,11 +1220,11 @@ def idols_directory(request):
                 ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('sessions')
                 or (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_sessions', 0)
             ),
-            'rp_reviews': (
-                ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('recent_reviews')
-                or (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('recent_reviews')
-                or []
-            )[:4],
+            'rp_reviews': tagged_revs,
+            'pinned_reviews': pinned_revs,
+            'medals': medals_list,
+            'subunit_label': subunit_label,
+            'colab_count': colab_cnt,
             'is_featured': bool(idol.is_featured),
             'featured_until_str': (
                 timezone.localtime(idol.is_featured_until).strftime('%d/%m %H:%M')
@@ -1098,6 +1312,38 @@ def idols_directory(request):
     rp_ad_style_choices = store.get_rp_ad_style_choices_for_user(tg_id, is_staff=is_mod)
     featured_idols = [it for it in flat_idols_list if it.get('is_featured')]
 
+    my_subunit = subunits_map.get(tg_id)
+    my_subunit_partner_stage = ''
+    if my_subunit:
+        my_subunit_partner_stage = (
+            my_subunit.get('idol_b_stage')
+            if int(my_subunit.get('idol_a_uid') or 0) == tg_id
+            else my_subunit.get('idol_a_stage')
+        )
+    my_subunit_invites = store.list_pending_subunit_invites_for_user(tg_id)
+    seen_sub_uids = set()
+    subunit_candidates = []
+    for _ci in all_idols:
+        cuid = int(_ci.telegram_user_id)
+        if cuid == tg_id or cuid in subunits_map or cuid in seen_sub_uids:
+            continue
+        seen_sub_uids.add(cuid)
+        subunit_candidates.append({
+            'tg_id': cuid,
+            'stage_name': _ci.stage_name,
+            'group_label': (_ci.group or '').strip() or 'Solista',
+            'owner': _ci.get_display_owner(),
+        })
+    subunit_candidates.sort(key=lambda x: x['stage_name'].lower())
+
+    open_plots = []
+    for pl in open_plots_raw:
+        p_copy = dict(pl)
+        p_copy['is_mine'] = (int(pl.get('idol_tg_id') or 0) == tg_id)
+        p_copy['can_close'] = p_copy['is_mine'] or is_mod
+        p_copy['already_applied'] = any(int(a.get('uid') or 0) == tg_id for a in (pl.get('applicants') or []))
+        open_plots.append(p_copy)
+
     return render(request, 'celestia/idols_directory.html', {
         'tg_id': tg_id,
         'tg_username': tg_username,
@@ -1113,6 +1359,11 @@ def idols_directory(request):
         'my_rp_ads_json': _safe_json_for_script(my_rp_ads_map),
         'rp_ad_style_choices': rp_ad_style_choices,
         'featured_idols': featured_idols,
+        'my_subunit': my_subunit,
+        'my_subunit_partner_stage': my_subunit_partner_stage,
+        'my_subunit_invites': my_subunit_invites,
+        'subunit_candidates': subunit_candidates,
+        'open_plots': open_plots,
         'empty_slot_numbers': empty_slot_numbers,
         'can_register_more': can_register_more,
         'can_change_now': can_change_now,
@@ -2003,6 +2254,9 @@ def staff_panel(request):
                 'post_daily_cap': request.POST.get('post_daily_cap', 2),
                 'stars_welcome': request.POST.get('stars_welcome', 5),
                 'welcome_daily_cap': request.POST.get('welcome_daily_cap', 3),
+                'stars_colab': request.POST.get('stars_colab', 25),
+                'colab_daily_cap': request.POST.get('colab_daily_cap', 2),
+                'colab_pair_cooldown_min': request.POST.get('colab_pair_cooldown_min', 120),
             })
             messages.success(request, "⭐ Reglas y valores de Estrellas guardados correctamente.")
             return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")

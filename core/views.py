@@ -763,9 +763,12 @@ def _process_telegram_update(data):
                     "• <code>/idols</code> o <code>/ocupadas</code> — Ver lista oficial de Idols\n"
                     "• <code>/libre Nombre</code> — Comprobar si una Idol está libre\n"
                     "• <code>/seridol</code> — Pasar de Cliente a Idol en 1 paso\n"
-                    "• <code>/disponible [nota]</code> — Ponerse disponible para rol (Idols)\n"
+                    "• <code>/disponible [nota]</code> o <code>/disponible duo</code> — Ponerse disponible para rol (Idols)\n"
                     "• <code>/midisponible</code> — Personalizar tu anuncio de /disponible (estilo, frase, foto/GIF)\n"
+                    "• <code>/duo @idol [nombre]</code> — Formar Sub-unidad / Dúo oficial entre 2 Idols\n"
+                    "• <code>/buscotrama [trama]</code> — Publicar búsqueda de personaje o trama (Idols)\n"
                     "• <code>/buscorol [trama]</code> — Publicar búsqueda de rol (Clientes)\n"
+                    "• <code>#Colab @idol</code> — Antojos/posts colaborativos con bono de Estrellas para ambas\n"
                     "• <code>/citas</code> · <code>/finrol</code> · <code>/resena</code> · <code>/toprol</code> — Citas, reseñas y Top 1-10\n"
                     "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot), notas y música\n"
                     "• <code>/top</code> · <code>/topsemana</code> · <code>/topmes</code> · <code>/topgeneral</code> — Tops de mensajes y posts\n"
@@ -1680,6 +1683,107 @@ def _process_telegram_update(data):
                     )
                 return
 
+            if cb_data.startswith(('subunit_acc:', 'subunit_rej:')):
+                inv_id = cb_data.split(':', 1)[1].strip()
+                accept_f = cb_data.startswith('subunit_acc:')
+                res_obj, res_code = store.respond_subunit_invite(inv_id, cb_uid, accept=accept_f)
+                if not res_obj:
+                    answer_callback_query(cb_id, res_code[:180], show_alert=True)
+                    return
+                if accept_f:
+                    answer_callback_query(cb_id, f"👯‍♀️ ¡Dúo «{res_obj['name']}» activado!")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(
+                            cb_chat_id,
+                            cb_msg_id,
+                            f"👯‍♀️ <b>¡Sub-unidad activada!</b>\n\n"
+                            f"✨ <b>{py_html.escape(res_obj['name'])}</b>\n"
+                            f"Ahora ambas aparecen enlazadas en el Catálogo y pueden usar <code>/disponible duo</code>.",
+                            inline_keyboard=[],
+                        )
+                    other_u = res_obj['idol_a_uid'] if int(res_obj['idol_b_uid']) == cb_uid else res_obj['idol_b_uid']
+                    send_telegram_msg(
+                        chat_id=other_u,
+                        text=(
+                            f"👯‍♀️ <b>¡Tu invitación de Sub-unidad fue aceptada!</b>\n"
+                            f"✨ Unidad activa: <b>{py_html.escape(res_obj['name'])}</b>\n"
+                            f"Ya pueden abrir rol juntas con <code>/disponible duo</code>."
+                        ),
+                    )
+                else:
+                    answer_callback_query(cb_id, "Invitación rechazada.")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, "❌ Invitación de Sub-unidad rechazada.", inline_keyboard=[])
+                return
+            if cb_data.startswith('plot_apply:'):
+                pid = cb_data.split(':', 1)[1].strip()
+                cb_actor = f"@{cb_from.get('username')}" if cb_from.get('username') else (cb_from.get('first_name') or f"Miembro_{str(cb_uid)[-4:]}")
+                plot_obj, err_p = store.apply_to_idol_plot(pid, cb_uid, cb_actor)
+                if err_p:
+                    answer_callback_query(cb_id, err_p[:180], show_alert=True)
+                    return
+                answer_callback_query(cb_id, "🙋 ¡Postulación enviada a la Idol por privado!")
+                send_telegram_msg(
+                    chat_id=plot_obj['idol_tg_id'],
+                    text=(
+                        f"🙋 <b>¡Nueva postulación a tu trama #{plot_obj['id']}!</b>\n\n"
+                        f"🎬 <b>Trama:</b> {py_html.escape(plot_obj['title'])}\n"
+                        f"🥂 <b>Postulante:</b> {py_html.escape(cb_actor)}\n\n"
+                        f"Si te interesa rolearla, toca aceptar para abrir su cita al instante:"
+                    ),
+                    inline_keyboard=[[
+                        {'text': '✅ Aceptar y Abrir Cita', 'callback_data': f"plot_accept:{plot_obj['id']}:{cb_uid}"},
+                    ]],
+                )
+                return
+            if cb_data.startswith('plot_accept:'):
+                parts_pa = cb_data.split(':')
+                if len(parts_pa) != 3 or not parts_pa[2].isdigit():
+                    answer_callback_query(cb_id, "Datos inválidos.", show_alert=True)
+                    return
+                pid_a, cli_uid = parts_pa[1], int(parts_pa[2])
+                sess_pa, plot_pa, err_pa = store.accept_idol_plot_applicant(pid_a, cb_uid, cli_uid)
+                if err_pa:
+                    answer_callback_query(cb_id, err_pa[:180], show_alert=True)
+                    return
+                answer_callback_query(cb_id, f"✅ ¡Cita #{sess_pa['id']} abierta para la trama!")
+                if cb_chat_id and cb_msg_id:
+                    edit_message_text(
+                        cb_chat_id,
+                        cb_msg_id,
+                        f"✅ <b>¡Postulación aceptada!</b> Cita <code>#{sess_pa['id']}</code> abierta para <i>{py_html.escape(plot_pa['title'])}</i>.",
+                        inline_keyboard=[],
+                    )
+                card_txt, card_kb = _render_rp_card(sess_pa)
+                target_cid = sess_pa.get('chat_id')
+                if target_cid:
+                    res_pc = send_telegram_msg_result(
+                        chat_id=target_cid,
+                        text=card_txt,
+                        inline_keyboard=card_kb,
+                        message_thread_id=sess_pa.get('topic_id'),
+                    )
+                    pm_id = (res_pc.get('result') or {}).get('message_id') if isinstance(res_pc, dict) and res_pc.get('ok') else None
+                    if pm_id:
+                        store.attach_rp_session_message(sess_pa['id'], pm_id, has_media=False)
+                send_telegram_msg(
+                    chat_id=cli_uid,
+                    text=(
+                        f"🎉 <b>¡Te aceptaron en la trama #{plot_pa['id']}!</b>\n"
+                        f"🎀 <b>Idol:</b> {py_html.escape(plot_pa['stage_name'])} ({py_html.escape(plot_pa['idol_handle'])})\n"
+                        f"🎬 <b>Trama:</b> {py_html.escape(plot_pa['title'])}\n"
+                        f"Tu cita <code>#{sess_pa['id']}</code> ya está confirmada y lista para iniciar."
+                    ),
+                )
+                return
+            if cb_data.startswith('plot_close:'):
+                pid_c = cb_data.split(':', 1)[1].strip()
+                ok_c, msg_c = store.close_idol_plot(pid_c, cb_uid, is_staff=_is_staff_id(cb_uid))
+                answer_callback_query(cb_id, msg_c[:180], show_alert=not ok_c)
+                if ok_c and cb_chat_id and cb_msg_id:
+                    edit_message_text(cb_chat_id, cb_msg_id, "🔕 Búsqueda de trama cerrada.", inline_keyboard=[])
+                return
+
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
 
         # 1a-bis. EVENTO message_reaction en el Grupo Oficial: auto-registrar como Cliente a quien reaccione a un mensaje
@@ -1941,8 +2045,27 @@ def _process_telegram_update(data):
                 msg.get('photo') or msg.get('video') or msg.get('animation') or msg.get('document') or msg.get('video_note')
             )
             detected_tags = store.extract_post_hashtags(raw_text)
+            has_colab_tag = store.extract_colab_hashtag_flag(raw_text)
             is_rule_or_announcement = (len(detected_tags) >= 3) or ('COMUNICADO OFICIAL' in raw_text.upper())
-            if detected_tags and not is_rule_or_announcement:
+            if (detected_tags or has_colab_tag) and not is_rule_or_announcement:
+                colab_handled = False
+                if has_colab_tag:
+                    try:
+                        partner_uid, partner_lbl = store.resolve_colab_partner_from_message(msg, user_id)
+                        if partner_uid:
+                            from core import stars_store
+                            colab_handled, _sa, _sb = stars_store.award_colab_post_stars(
+                                user_id,
+                                partner_uid,
+                                raw_text=raw_text,
+                                has_media=has_media_attachment,
+                                media_group_id=msg.get('media_group_id') or '',
+                                msg_id=message_id,
+                                author_label=handle_real,
+                                partner_label=partner_lbl,
+                            )
+                    except Exception as _ce:
+                        print(f"⚠️ Error procesando #Colab: {_ce}")
                 valid_tags_for_msg = [
                     t for t in detected_tags
                     if has_media_attachment or t == 'antojo'
@@ -1958,7 +2081,7 @@ def _process_telegram_update(data):
                             username=username or '',
                             first_name=first_name,
                         )
-                        if _counted_tags:
+                        if _counted_tags and not colab_handled:
                             from core import stars_store
                             stars_store.award_hashtag_post_stars(
                                 user_id,
@@ -2413,9 +2536,22 @@ def _process_telegram_update(data):
 
             parts_d = raw_text.split(None, 1)
             note_d = parts_d[1].strip()[:160] if len(parts_d) > 1 else ''
+            duo_mode = False
+            duo_sub = None
+            if note_d.lower() == 'duo' or note_d.lower().startswith('duo ') or note_d.lower() == 'dúo' or note_d.lower().startswith('dúo '):
+                duo_sub = store.get_idol_subunit(user_id)
+                if not duo_sub:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="👯‍♀️ Aún no formas parte de ninguna Sub-unidad activa. Usa <code>/duo @compañera [Nombre]</code> o créala en el Catálogo web.",
+                        message_thread_id=message_thread_id,
+                    )
+                    return
+                duo_mode = True
+                note_d = note_d.split(None, 1)[1].strip() if len(note_d.split()) > 1 else ''
 
             chosen_idol = None
-            if len(user_idols) > 1:
+            if len(user_idols) > 1 and not duo_mode:
                 # Si escribió el nombre de una de sus Idols justo después de /disponible, elegirla directo
                 if note_d:
                     low_note = note_d.lower()
@@ -2458,7 +2594,7 @@ def _process_telegram_update(data):
                         message_thread_id=message_thread_id,
                     )
                     return
-            elif len(user_idols) == 1:
+            elif len(user_idols) >= 1:
                 chosen_idol = user_idols[0]
 
             if chosen_idol is not None:
@@ -2468,6 +2604,13 @@ def _process_telegram_update(data):
                 idol_display = handle_real
                 idol_stage = ''
 
+            duo_p_uid = 0
+            duo_p_handle = ''
+            duo_u_name = ''
+            if duo_mode and duo_sub:
+                duo_p_uid = int(duo_sub['idol_b_uid']) if int(duo_sub['idol_a_uid']) == user_id else int(duo_sub['idol_a_uid'])
+                duo_p_handle = duo_sub['idol_b_stage'] if int(duo_sub['idol_a_uid']) == user_id else duo_sub['idol_a_stage']
+                duo_u_name = duo_sub.get('name') or 'Dúo'
             sess, status_code = store.create_rp_availability(
                 idol_tg_id=user_id,
                 idol_handle=handle_real,
@@ -2476,6 +2619,9 @@ def _process_telegram_update(data):
                 chat_id=chat_id,
                 topic_id=message_thread_id,
                 idol_stage_name=idol_stage,
+                duo_partner_uid=duo_p_uid,
+                duo_partner_handle=duo_p_handle,
+                duo_unit_name=duo_u_name,
             )
             if status_code == 'blocked':
                 send_telegram_msg(
@@ -2550,6 +2696,129 @@ def _process_telegram_update(data):
                 mid_new = (res_msg.get('result') or {}).get('message_id')
                 if mid_new:
                     store.attach_rp_session_message(sess_b['id'], mid_new)
+            return
+
+        if text.startswith(('/duo', '/dúo', '/unidad', '/subunidad')):
+            parts_u = raw_text.split(None, 2)
+            arg_u = parts_u[1].strip() if len(parts_u) >= 2 else ''
+            if arg_u.lower() in ('salir', 'disolver', 'romper'):
+                rem_u, err_u = store.dissolve_idol_subunit(user_id)
+                if err_u:
+                    send_telegram_msg(chat_id=chat_id, text=f"⚠️ {py_html.escape(err_u)}", message_thread_id=message_thread_id)
+                else:
+                    send_telegram_msg(chat_id=chat_id, text=f"💔 Sub-unidad <b>{py_html.escape(rem_u['name'])}</b> disuelta.", message_thread_id=message_thread_id)
+                return
+            if not arg_u and not msg.get('reply_to_message'):
+                cur_u = store.get_idol_subunit(user_id)
+                if cur_u:
+                    other_st = cur_u['idol_b_stage'] if int(cur_u['idol_a_uid']) == user_id else cur_u['idol_a_stage']
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=(
+                            f"👯‍♀️ <b>Tu Sub-unidad Oficial</b>\n"
+                            f"✨ <b>{py_html.escape(cur_u['name'])}</b> (con <b>{py_html.escape(other_st)}</b>)\n"
+                            f"🤝 Colabs juntas: <b>{cur_u.get('colabs_count', 0)}</b>\n\n"
+                            f"💡 Usa <code>/disponible duo</code> para abrir cita juntas, o <code>/duo salir</code> para disolver."
+                        ),
+                        message_thread_id=message_thread_id,
+                    )
+                else:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="👯‍♀️ Uso: <code>/duo @compañera [Nombre del Dúo]</code> (o responde a un mensaje de otra Idol con <code>/duo Nombre</code>).",
+                        message_thread_id=message_thread_id,
+                    )
+                return
+            target_partner_uid, _p_lbl = store.resolve_colab_partner_from_message(msg, user_id)
+            if not target_partner_uid:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="⚠️ Menciona con <code>@usuario</code> (o responde al mensaje) de otra Idol registrada en Celestia.",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            unit_nm = ''
+            if arg_u.startswith('@') and len(parts_u) >= 3:
+                unit_nm = parts_u[2].strip()
+            elif not arg_u.startswith('@'):
+                unit_nm = raw_text.split(None, 1)[1].strip() if ' ' in raw_text else ''
+            inv_obj, err_inv = store.create_subunit_invite(user_id, target_partner_uid, unit_name=unit_nm)
+            if err_inv:
+                send_telegram_msg(chat_id=chat_id, text=f"⚠️ {py_html.escape(err_inv)}", message_thread_id=message_thread_id)
+                return
+            send_telegram_msg(
+                chat_id=target_partner_uid,
+                text=(
+                    f"👯‍♀️ <b>¡Invitación de Sub-unidad / Dúo!</b>\n\n"
+                    f"🎀 <b>{py_html.escape(inv_obj['from_stage'])}</b> ({py_html.escape(handle_real)}) te invita a formar el Dúo:\n"
+                    f"✨ <b>{py_html.escape(inv_obj['unit_name'])}</b>\n\n"
+                    f"Aparecerán conectadas en el Catálogo y podrán abrir roles juntas."
+                ),
+                inline_keyboard=[[
+                    {'text': '✅ Aceptar Dúo', 'callback_data': f"subunit_acc:{inv_obj['id']}"},
+                    {'text': '❌ Rechazar', 'callback_data': f"subunit_rej:{inv_obj['id']}"},
+                ]],
+            )
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=f"📩 Invitación de Sub-unidad <b>{py_html.escape(inv_obj['unit_name'])}</b> enviada por privado a <b>{py_html.escape(inv_obj['to_stage'])}</b>.",
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/buscotrama', '/tramaidol', '/busco_trama')):
+            parts_bt = raw_text.split(None, 1)
+            body_bt = parts_bt[1].strip() if len(parts_bt) > 1 else ''
+            if not body_bt:
+                open_plots = store.list_idol_plots(only_open=True)[:6]
+                if not open_plots:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="🎬 <b>CARTELERA DE TRAMAS (IDOLS)</b>\n\n<i>No hay búsquedas específicas abiertas ahora.</i>\n🎀 Si eres Idol, publica una con: <code>/buscotrama Busco mánager para drama secreto</code>",
+                        message_thread_id=message_thread_id,
+                    )
+                    return
+                lines_bt = ["🎬 <b>TRAMAS BUSCADAS POR IDOLS</b>", "━━━━━━━━━━━━━━━━━━━━"]
+                for pl in open_plots:
+                    duo_tag = " 👯‍♀️" if pl.get('is_duo') else ""
+                    lines_bt.append(f"• <code>#{pl['id']}</code> <b>{py_html.escape(pl['stage_name'])}</b>{duo_tag}: <i>{py_html.escape(pl['title'])}</i>")
+                lines_bt.append("\n✨ Entra al Catálogo web para postularte a cualquiera o usa <code>/buscotrama tu idea</code>.")
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="\n".join(lines_bt),
+                    button_text="🎬 Ver Cartelera Completa",
+                    button_url=_bot_url("idols") if is_group else f"{_app_url()}/celestia/idols/?tg_id={user_id}",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            my_id_bt = IdolProfile.objects.filter(telegram_user_id=user_id).order_by('stage_name').first()
+            st_bt = my_id_bt.stage_name if my_id_bt else handle_real
+            pl_obj, err_bt = store.create_idol_plot(
+                tg_id=user_id,
+                idol_handle=handle_real,
+                stage_name=st_bt,
+                title=body_bt[:80],
+                looking_for='',
+                description=body_bt,
+            )
+            if err_bt:
+                send_telegram_msg(chat_id=chat_id, text=f"⚠️ {py_html.escape(err_bt)}", message_thread_id=message_thread_id)
+                return
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"🎬 <b>IDOL BUSCA TRAMA ESPECÍFICA</b> <i>(#{pl_obj['id']})</i>\n"
+                    f"────────────\n\n"
+                    f"🎀 <b>Idol:</b> {py_html.escape(pl_obj['stage_name'])} ({py_html.escape(handle_real)})\n"
+                    f"<blockquote>📝 <i>«{py_html.escape(pl_obj['description'] or pl_obj['title'])}»</i></blockquote>\n\n"
+                    f"👇 <i>¿Te gustaría interpretar esta trama? Postúlate en 1 toque:</i>"
+                ),
+                inline_keyboard=[
+                    [{'text': '🙋 Me postulo a esta trama', 'callback_data': f"plot_apply:{pl_obj['id']}"}],
+                    [{'text': '🔕 Cerrar búsqueda', 'callback_data': f"plot_close:{pl_obj['id']}"}],
+                ],
+                message_thread_id=message_thread_id,
+            )
             return
 
         if text.startswith(('/resena', '/reseña', '/review')):

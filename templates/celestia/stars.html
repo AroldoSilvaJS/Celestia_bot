@@ -144,6 +144,7 @@
             <p>• Rol de {{ stars_cfg.rules.rp_min_minutes }}–{{ stars_cfg.rules.rp_long_minutes }} min: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_rp_short }} ⭐</strong> · Rol {{ stars_cfg.rules.rp_long_minutes }}+ min: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_rp_long }} ⭐</strong> <i>(máx. {{ stars_cfg.rules.rp_daily_cap }}/día)</i></p>
             <p>• Reseña {{ stars_cfg.rules.rp_review_min_score }}–10/10: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_rp_review }} ⭐</strong></p>
             <p>• Post válido (<code>#Ig #Of #Hot #Antojo</code>): <strong class="text-amber-300">+{{ stars_cfg.rules.stars_post }} ⭐</strong> <i>(máx. {{ stars_cfg.rules.post_daily_cap }}/día)</i></p>
+            <p>• Antojo/post en colaboración (<code>#Colab @idol</code>): <strong class="text-emerald-300">+{{ stars_cfg.rules.stars_colab }} ⭐</strong> para ambas <i>(máx. {{ stars_cfg.rules.colab_daily_cap }}/día)</i></p>
             <p>• Bienvenida con botón: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_welcome }} ⭐</strong> <i>(máx. {{ stars_cfg.rules.welcome_daily_cap }}/día)</i></p>
         </div>
 
@@ -427,7 +428,7 @@
     <section id="st-tab-info" class="flex flex-col gap-3 {% if active_tab != 'info' %}hidden{% endif %}">
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 space-y-2 text-xs text-slate-300 leading-relaxed">
             <h2 class="text-sm font-bold text-white">¿Cómo funciona el Sistema de Estrellas?</h2>
-            <p>• Las Idols registradas ganan Estrellas automáticamente al completar roles verificados, publicar con hashtags (<code>#Ig #Of #Hot #Antojo</code>) y dar la bienvenida en el grupo.</p>
+            <p>• Las Idols registradas ganan Estrellas automáticamente al completar roles verificados, publicar con hashtags (<code>#Ig #Of #Hot #Antojo</code> o <code>#Colab @idol</code>) y dar la bienvenida en el grupo.</p>
             <p>• Con sus Estrellas suben de rango mensual y pueden destacar su perfil en el Catálogo, desbloquear estilos VIP o canjear fichas de Casino y premios del Staff.</p>
         </div>
     </section>
