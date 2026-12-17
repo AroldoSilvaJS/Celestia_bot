@@ -661,6 +661,19 @@ def idols_directory(request):
             if idol_obj.telegram_user_id != tg_id and not is_mod:
                 messages.error(request, "Solo la persona dueña o el Staff puede editar esta Idol.")
                 return redirect(redir_idols)
+            old_stage = idol_obj.stage_name
+            old_group = idol_obj.group or ''
+            if is_mod and 'stage_name' in request.POST:
+                new_stage_name = request.POST.get('stage_name', '').strip()[:60]
+                if not new_stage_name:
+                    messages.error(request, "El nombre artístico no puede quedar vacío.")
+                    return redirect(redir_idols)
+                if new_stage_name.lower() != (idol_obj.stage_name or '').strip().lower():
+                    dup_idol = IdolProfile.objects.filter(stage_name__iexact=new_stage_name).exclude(id=idol_obj.id).first()
+                    if dup_idol:
+                        messages.error(request, f"Ya existe otra Idol llamada «{dup_idol.stage_name}» en Celestia.")
+                        return redirect(redir_idols)
+                idol_obj.stage_name = new_stage_name
             photo_file = request.FILES.get('photo')
             if photo_file:
                 try:
@@ -670,7 +683,15 @@ def idols_directory(request):
                     idol_obj.photo = photo_file
             idol_obj.group = new_group_name
             idol_obj.save()
-            messages.success(request, f"✨ ¡Foto y grupo de «{idol_obj.stage_name}» actualizados! (No consume cambios del mes).")
+            store.invalidate_directory_cache()
+            if is_mod and idol_obj.telegram_user_id != tg_id:
+                AdminAuditLog.objects.create(
+                    admin_tg_id=tg_id,
+                    action='edit_idol_details',
+                    target_tg_id=idol_obj.telegram_user_id,
+                    details=f"Edición Staff Idol #{idol_obj.id}: '{old_stage}' ({old_group or 'Solista'}) -> '{idol_obj.stage_name}' ({idol_obj.group or 'Solista'})"
+                )
+            messages.success(request, f"✨ ¡Ficha de «{idol_obj.stage_name}» actualizada! (No consume cambios del mes).")
             return redirect(redir_idols)
 
         elif action == 'release_idol':

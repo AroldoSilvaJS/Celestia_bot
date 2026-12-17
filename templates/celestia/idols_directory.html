@@ -464,6 +464,14 @@
             <input type="hidden" name="action" value="edit_idol_details">
             <input type="hidden" name="idol_id" id="editIdolIdInput" value="">
 
+            {% if is_mod %}
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">Nombre artístico (edición Staff)</label>
+                <input type="text" id="editStageNameInput" name="stage_name" maxlength="60" required autocomplete="off"
+                       class="w-full min-h-[42px] rounded-xl bg-slate-950 border border-white/15 px-3 text-xs text-white focus:outline-none focus:border-emerald-400">
+            </div>
+            {% endif %}
+
             <div>
                 <label class="block text-xs text-slate-300 mb-1">Grupo K-Pop (dejar vacío si es Solista)</label>
                 <input type="text" id="editGroupInput" name="group" list="kpopGroupsDatalist" maxlength="60"
@@ -774,7 +782,12 @@
 
                     <!-- Barra de acciones rápidas (Staff ve Avisar + Ficha + Liberar; Dueña ve Liberar) -->
                     {% if is_mod %}
-                    <div class="grid grid-cols-3 gap-1.5 pt-1 border-t border-white/5">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-white/5">
+                        <button type="button"
+                                onclick="openEditDrawer('{{ item.id }}', '{{ item.stage_name|escapejs }}', '{{ item.group|escapejs }}', '{{ item.photo_url|default:""|escapejs }}')"
+                                class="w-full min-h-[34px] px-2 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 active:scale-95 transition-transform">
+                            ✏️ Editar
+                        </button>
                         <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
                             {% csrf_token %}
                             <input type="hidden" name="tg_id" value="{{ tg_id }}">
@@ -877,7 +890,12 @@
             </p>
             {% endif %}
 
-            <div class="grid grid-cols-3 gap-1.5">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <button type="button"
+                        onclick="openEditDrawer('{{ item.id }}', '{{ item.stage_name|escapejs }}', '{{ item.group|escapejs }}', '{{ item.photo_url|default:""|escapejs }}')"
+                        class="w-full min-h-[34px] px-2 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-bold text-emerald-200">
+                    ✏️ Editar
+                </button>
                 <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
                     {% csrf_token %}
                     <input type="hidden" name="tg_id" value="{{ tg_id }}">
@@ -978,12 +996,15 @@ function openEditDrawer(idolId, stageName, currentGroup, currentPhotoUrl) {
     const d = document.getElementById('editIdolDrawer');
     if (!d) return;
     const idInp = document.getElementById('editIdolIdInput');
+    const stgInp = document.getElementById('editStageNameInput');
     const grpInp = document.getElementById('editGroupInput');
     const sub = document.getElementById('editIdolSubtitle');
     const pvBox = document.getElementById('editPhotoPreviewBox');
+    const normGroup = (currentGroup || '').trim();
     if (idInp) idInp.value = String(idolId);
-    if (grpInp) grpInp.value = currentGroup || '';
-    if (sub) sub.textContent = `Editando foto o grupo de «${stageName}» (100% gratis · 0 cambios mensuales).`;
+    if (stgInp) stgInp.value = stageName || '';
+    if (grpInp) grpInp.value = normGroup.toLowerCase() === 'solista' ? '' : normGroup;
+    if (sub) sub.textContent = `Editando ficha de «${stageName}» (100% gratis · 0 cambios mensuales).`;
     if (pvBox) {
         if (currentPhotoUrl) {
             pvBox.innerHTML = '';
