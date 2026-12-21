@@ -79,8 +79,8 @@
                 <button type="button" onclick="universalNav('/celestia/idols/')"
                         class="p-2 rounded-2xl bg-black/70 border border-purple-500/40 hover:border-vip-gold flex items-center gap-2 transition-all text-left">
                     <div class="w-8 h-8 rounded-xl overflow-hidden border border-vip-gold/40 shrink-0 bg-black">
-                        {% if idol.photo %}
-                        <img src="{{ idol.photo.url }}" class="w-full h-full object-cover">
+                        {% if idol.safe_photo_url %}
+                        <img src="{{ idol.safe_photo_url }}" class="w-full h-full object-cover">
                         {% else %}
                         <span class="text-sm">🌹</span>
                         {% endif %}

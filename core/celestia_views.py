@@ -27,6 +27,20 @@ from core.telegram_notify import (
 from core import celestia_store as store
 
 ADMIN_TG_ID = '7474444797'
+_MAX_PG_BIGINT = 9223372036854775807
+
+
+def _safe_tg_int(val, default=None):
+    if val is None or isinstance(val, bool):
+        return default
+    s_val = str(val).strip()
+    if not s_val.isdigit():
+        return default
+    try:
+        n = int(s_val)
+    except (ValueError, TypeError):
+        return default
+    return n if 1 <= n <= _MAX_PG_BIGINT else default
 
 
 def _safe_json_for_script(obj):
@@ -42,28 +56,21 @@ def _safe_json_for_script(obj):
 
 
 def _resolve_tg_id(request):
-    verified = request.session.get('tg_verified_id')
-    if verified:
-        try:
-            val = int(verified)
+    verified_val = _safe_tg_int(request.session.get('tg_verified_id'))
+    if verified_val is not None:
+        request.session['tg_id'] = verified_val
+        return verified_val
+    for cand in (
+        request.GET.get('tg_id'),
+        request.POST.get('tg_id'),
+        request.COOKIES.get('tg_id'),
+        request.session.get('tg_id'),
+    ):
+        val = _safe_tg_int(cand)
+        if val is not None:
             request.session['tg_id'] = val
             return val
-        except (ValueError, TypeError):
-            pass
-    raw_id = (
-        request.GET.get('tg_id') or
-        request.POST.get('tg_id') or
-        request.COOKIES.get('tg_id') or
-        request.session.get('tg_id')
-    )
-    if raw_id and str(raw_id).strip() not in ['', 'None', 'undefined', 'null']:
-        try:
-            val = int(raw_id)
-            request.session['tg_id'] = val
-            return val
-        except (ValueError, TypeError):
-            pass
-    return request.session.get('tg_id', 123456789)
+    return 123456789
 
 
 def _resolve_username(request, tg_id, create_profile=True):
@@ -72,6 +79,7 @@ def _resolve_username(request, tg_id, create_profile=True):
     has_clean = bool(clean and clean not in ['None', 'undefined', 'null'])
     if has_clean and not clean.startswith('@') and not clean.startswith('Miembro_') and not clean.startswith('Noble_'):
         clean = f"@{clean}"
+    clean = clean[:100]
 
     if not create_profile:
         prof = UserProfile.objects.filter(telegram_user_id=tg_id).first()
@@ -269,11 +277,12 @@ def member_portal(request):
             target_raw = (request.POST.get('target_tg_id') or '').strip()
             question_text = (request.POST.get('question_text') or '').strip()
             is_anon = request.POST.get('is_anonymous', '1') == '1'
-            if not target_raw.isdigit() or len(question_text) < 3:
+            target_uid_safe = _safe_tg_int(target_raw)
+            if not target_uid_safe or len(question_text) < 3:
                 messages.error(request, "Selecciona un destinatario y escribe una pregunta de al menos 3 caracteres.")
                 return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=ask")
 
-            target_uid = int(target_raw)
+            target_uid = target_uid_safe
             t_card = store.build_member_identity_card(target_uid)
             t_idols = t_card.get('idols') or []
             target_label = f"{t_idols[0]} ({t_card['handle']})" if t_idols else t_card['handle']
@@ -450,9 +459,9 @@ def idols_directory(request):
                 messages.error(request, "Debes indicar el nombre artístico de la Idol.")
                 return redirect(redir_idols)
 
-            # Verificar límite de 2 personajes (salvo admin)
+            # Verificar límite de 2 personajes (IdolProfile.clean() impone máximo 2 cupos por cuenta)
             my_count = IdolProfile.objects.filter(telegram_user_id=tg_id).count()
-            if my_count >= 2 and not is_admin:
+            if my_count >= 2:
                 messages.error(request, "Ya ocupas tus 2 cupos de Idol. Usa «Cambiar» en una de tus tarjetas para reemplazarla.")
                 return redirect(redir_idols)
 
@@ -485,18 +494,25 @@ def idols_directory(request):
                 except Exception:
                     pass
 
-            new_idol = IdolProfile.objects.create(
-                telegram_user_id=tg_id,
-                owner_username=tg_username,
-                stage_name=stage_name,
-                group=group_name,
-                bio=f"Idol registrada en Celestia por {tg_username}",
-                photo=photo_file if photo_file else None,
-            )
+            try:
+                new_idol = IdolProfile.objects.create(
+                    telegram_user_id=tg_id,
+                    owner_username=tg_username[:100],
+                    stage_name=stage_name,
+                    group=group_name,
+                    bio=f"Idol registrada en Celestia por {tg_username}"[:800],
+                    photo=photo_file if photo_file else None,
+                )
+            except Exception as _cre_err:
+                messages.error(request, f"No se pudo registrar la Idol: {_cre_err}")
+                return redirect(redir_idols)
             # Asegura rol de juego 'idol' preservando su cargo de Staff (Admin/Mod + Idol)
-            ur = UserRole.objects.filter(telegram_id=tg_id).first()
-            was_client = (ur is None) or (ur.role != 'idol')
-            if ur:
+            ur, ur_created = UserRole.objects.get_or_create(
+                telegram_id=tg_id,
+                defaults={'role': 'idol', 'staff_role': 'admin' if str(tg_id) == ADMIN_TG_ID else 'none'},
+            )
+            was_client = ur_created or (ur.role != 'idol')
+            if not ur_created:
                 preserved_staff = ur.staff_role
                 if str(tg_id) == ADMIN_TG_ID or ur.role == 'admin':
                     preserved_staff = 'admin'
@@ -505,12 +521,6 @@ def idols_directory(request):
                 ur.role = 'idol'
                 ur.staff_role = preserved_staff
                 ur.save(update_fields=['role', 'staff_role'])
-            else:
-                UserRole.objects.create(
-                    telegram_id=tg_id,
-                    role='idol',
-                    staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
-                )
             UserProfile.objects.get_or_create(
                 telegram_user_id=tg_id,
                 defaults={'username': tg_username},
@@ -578,10 +588,11 @@ def idols_directory(request):
             new_group_name = request.POST.get('new_group', '').strip()[:60]
             if new_group_name.lower() in ('solista', 'solo', 'ninguno', 'independiente'):
                 new_group_name = ''
-            if not old_idol_id.isdigit() or not new_stage_name:
+            old_idol_int = _safe_tg_int(old_idol_id)
+            if not old_idol_int or not new_stage_name:
                 messages.error(request, "Selecciona la Idol que deseas cambiar y escribe el nombre de la nueva Idol.")
                 return redirect(redir_idols)
-            idol_obj = IdolProfile.objects.filter(id=int(old_idol_id)).first()
+            idol_obj = IdolProfile.objects.filter(id=old_idol_int).first()
             if not idol_obj:
                 messages.error(request, "No se encontró la Idol original.")
                 return redirect(redir_idols)
@@ -654,7 +665,8 @@ def idols_directory(request):
             new_group_name = request.POST.get('group', '').strip()[:60]
             if new_group_name.lower() in ('solista', 'solo', 'ninguno', 'independiente'):
                 new_group_name = ''
-            idol_obj = IdolProfile.objects.filter(id=int(idol_id)).first() if idol_id.isdigit() else None
+            idol_id_int = _safe_tg_int(idol_id)
+            idol_obj = IdolProfile.objects.filter(id=idol_id_int).first() if idol_id_int else None
             if not idol_obj:
                 messages.error(request, "No se encontró esa Idol.")
                 return redirect(redir_idols)
@@ -696,10 +708,11 @@ def idols_directory(request):
 
         elif action == 'release_idol':
             idol_id = request.POST.get('idol_id', '').strip()
-            if not idol_id.isdigit():
+            idol_id_int = _safe_tg_int(idol_id)
+            if not idol_id_int:
                 messages.error(request, "Idol inválida.")
                 return redirect(redir_idols)
-            idol = IdolProfile.objects.filter(id=int(idol_id)).first()
+            idol = IdolProfile.objects.filter(id=idol_id_int).first()
             if not idol:
                 messages.error(request, "Esa Idol ya no existe.")
                 return redirect(redir_idols)
@@ -746,10 +759,9 @@ def idols_directory(request):
                 ur.staff_role = preserved_staff
                 ur.save(update_fields=['role', 'staff_role'])
             else:
-                UserRole.objects.create(
+                UserRole.objects.get_or_create(
                     telegram_id=tg_id,
-                    role='cliente',
-                    staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+                    defaults={'role': 'cliente', 'staff_role': 'admin' if str(tg_id) == ADMIN_TG_ID else 'none'},
                 )
             try:
                 AdminAuditLog.objects.create(
@@ -770,10 +782,10 @@ def idols_directory(request):
             target_uid_raw = request.POST.get('target_tg_id', '').strip()
             idol_name_ctx = request.POST.get('idol_name', '').strip()[:60]
             custom_note = request.POST.get('warning_note', '').strip()[:240]
-            if not target_uid_raw.isdigit():
+            target_uid = _safe_tg_int(target_uid_raw)
+            if not target_uid:
                 messages.error(request, "Usuario inválido para enviar aviso.")
                 return redirect(redir_idols)
-            target_uid = int(target_uid_raw)
             acts_map = {m['tg_id']: m for m in store.get_all_member_activities()}
             m_act = acts_map.get(target_uid, {})
             u_idols = list(IdolProfile.objects.filter(telegram_user_id=target_uid).values_list('stage_name', flat=True))
@@ -922,10 +934,10 @@ def idols_directory(request):
             if not IdolProfile.objects.filter(telegram_user_id=tg_id).exists():
                 messages.error(request, "Debes tener al menos una Idol registrada para formar una Sub-unidad.")
                 return redirect(redir_idols)
-            if not partner_uid_raw.isdigit():
+            partner_uid = _safe_tg_int(partner_uid_raw)
+            if not partner_uid:
                 messages.error(request, "Selecciona a una compañera válida para invitar.")
                 return redirect(redir_idols)
-            partner_uid = int(partner_uid_raw)
             inv_obj, err_inv = store.create_subunit_invite(tg_id, partner_uid, unit_name=unit_name)
             if err_inv:
                 messages.error(request, err_inv)
@@ -995,10 +1007,11 @@ def idols_directory(request):
             stage_n = request.POST.get('stage_name', '').strip()[:60]
             sid_raw = request.POST.get('session_id', '').strip()
             owns_idol = IdolProfile.objects.filter(telegram_user_id=tg_id).exists()
-            if not owns_idol or not sid_raw.isdigit():
+            sid_int = _safe_tg_int(sid_raw)
+            if not owns_idol or not sid_int:
                 messages.error(request, "No se pudo fijar esa reseña.")
                 return redirect(redir_idols)
-            pinned_res, pin_msg = store.toggle_pin_idol_review(tg_id, stage_n, int(sid_raw))
+            pinned_res, pin_msg = store.toggle_pin_idol_review(tg_id, stage_n, sid_int)
             if pinned_res is None:
                 messages.error(request, pin_msg)
             elif pinned_res:
@@ -1061,10 +1074,10 @@ def idols_directory(request):
         elif action == 'accept_plot_applicant':
             plot_id_pa = request.POST.get('plot_id', '').strip()
             client_uid_raw = request.POST.get('client_tg_id', '').strip()
-            if not client_uid_raw.isdigit():
+            cli_uid = _safe_tg_int(client_uid_raw)
+            if not cli_uid:
                 messages.error(request, "Postulante inválido.")
                 return redirect(redir_idols)
-            cli_uid = int(client_uid_raw)
             sess_pa, plot_pa, err_pa = store.accept_idol_plot_applicant(plot_id_pa, tg_id, cli_uid)
             if err_pa:
                 messages.error(request, err_pa)
@@ -1132,7 +1145,7 @@ def idols_directory(request):
         grp_title = clean_grp.upper() or 'SOLISTAS / INDEPENDIENTES'
         act = activities_by_tg.get(idol.telegram_user_id)
         owner_disp = idol.get_display_owner()
-        photo_url = (idol.photo.url if getattr(idol, 'photo', None) and getattr(idol.photo, 'name', '') else '')
+        photo_url = idol.safe_photo_url
 
         pm_row = post_music_bulk.get(idol.telegram_user_id)
         posts_week_cnt = pm_row['week_posts'] if pm_row else 0
@@ -1267,7 +1280,7 @@ def idols_directory(request):
             'stage_name': i.stage_name,
             'group': (i.group or '').strip(),
             'group_label': (i.group or '').strip() or 'Solista',
-            'photo_url': (i.photo.url if getattr(i, 'photo', None) and getattr(i.photo, 'name', '') else ''),
+            'photo_url': i.safe_photo_url,
         }
         for i in my_idols
     ]
@@ -1475,8 +1488,8 @@ def staff_panel(request):
                     staff_note = store.INTERVIEW_CHANGE_REASONS.get(preset_code, '')
                 elif action == 'reject_interview':
                     staff_note = store.INTERVIEW_REJECT_REASONS.get(preset_code, '')
-            if target_uid.isdigit():
-                uid_int = int(target_uid)
+            uid_int = _safe_tg_int(target_uid)
+            if uid_int:
                 if action == 'approve_interview':
                     _, ok, msg_txt = store.approve_interview_and_provision(
                         uid_int, reviewer=tg_id, group_id=gid, staff_note=staff_note
@@ -1505,15 +1518,17 @@ def staff_panel(request):
 
         elif action == 'clear_interview_cooldown':
             target_uid = request.POST.get('target_tg_id', '').strip()
-            if target_uid.isdigit():
-                store.clear_interview_cooldown(int(target_uid))
+            uid_cl = _safe_tg_int(target_uid)
+            if uid_cl:
+                store.clear_interview_cooldown(uid_cl)
                 messages.success(request, f"🔓 Periodo de espera retirado para el usuario {target_uid}.")
             return redirect(base_redirect)
 
         elif action == 'remind_approved_interview':
             target_uid = request.POST.get('target_tg_id', '').strip()
-            if target_uid.isdigit():
-                ok, msg_txt = store.remind_approved_interview_join(int(target_uid), actor_label=tg_username)
+            uid_rm = _safe_tg_int(target_uid)
+            if uid_rm:
+                ok, msg_txt = store.remind_approved_interview_join(uid_rm, actor_label=tg_username)
                 if ok:
                     messages.success(request, msg_txt)
                 else:
@@ -1523,9 +1538,10 @@ def staff_panel(request):
         elif action == 'revoke_approved_interview':
             target_uid = request.POST.get('target_tg_id', '').strip()
             staff_note = request.POST.get('staff_note', '').strip()[:240]
-            if target_uid.isdigit():
+            uid_rv = _safe_tg_int(target_uid)
+            if uid_rv:
                 _, ok, msg_txt = store.revoke_approved_interview_and_release(
-                    int(target_uid), reviewer=tg_id, group_id=gid, staff_note=staff_note
+                    uid_rv, reviewer=tg_id, group_id=gid, staff_note=staff_note
                 )
                 if ok:
                     messages.success(request, msg_txt)
@@ -1547,8 +1563,8 @@ def staff_panel(request):
         elif action in ['approve_join', 'decline_join']:
             target_uid = request.POST.get('target_tg_id', '').strip()
             target_chat = request.POST.get('target_chat_id', '').strip() or gid
-            if target_uid.isdigit():
-                uid_int = int(target_uid)
+            uid_int = _safe_tg_int(target_uid)
+            if uid_int:
                 if target_chat:
                     if action == 'approve_join':
                         res = approve_chat_join_request(target_chat, uid_int)
@@ -1577,28 +1593,39 @@ def staff_panel(request):
         # --- C. AVISO DE INACTIVIDAD ---
         elif action == 'ping_inactive':
             target_uid = request.POST.get('target_tg_id', '').strip()
-            if target_uid.isdigit():
-                send_telegram_msg(
-                    chat_id=int(target_uid),
+            uid_p = _safe_tg_int(target_uid)
+            if uid_p:
+                ok_p = send_telegram_msg(
+                    chat_id=uid_p,
                     text=(
                         f"✨ <b>Recordatorio de Actividad — Celestia</b>\n\n"
-                        f"Notamos que llevas varios días sin actividad en el grupo. "
-                        f"Si estás ocupada/o, recuerda activar un <b>Permiso de Ausencia (Hiatus)</b> "
+                        f"Notamos que llevas varios días sin actividad o mensajes recientes en el grupo. "
+                        f"Si estás ocupada/o, recuerda participar un poco o activar un <b>Permiso de Ausencia (Hiatus)</b> "
                         f"desde el Portal para proteger tu cupo."
                     ),
                     button_text="🌙 Activar Hiatus / Entrar",
-                    button_url=f"{_app_url()}/celestia/portal/?tg_id={target_uid}&tab=hiatus",
+                    button_url=f"{_app_url()}/celestia/portal/?tg_id={uid_p}&tab=hiatus",
+                    sync=True,
                 )
-                messages.success(request, f"Recordatorio de actividad enviado por Telegram al ID {target_uid}.")
+                AdminAuditLog.objects.create(
+                    admin_tg_id=tg_id,
+                    action='PING_INACTIVE_MEMBER',
+                    target_tg_id=uid_p,
+                    details=f"Recordatorio individual de actividad enviado (DM ok={ok_p}).",
+                )
+                if ok_p:
+                    messages.success(request, f"📩 Recordatorio de actividad enviado por DM al ID {uid_p}.")
+                else:
+                    messages.warning(request, f"No se pudo enviar DM al ID {uid_p} (puede que aún no haya iniciado chat con el bot).")
             return redirect(base_redirect)
 
         # --- D. MODERACIÓN Y EXPEDIENTE ---
-        elif action in ['warn_member', 'clear_warns', 'add_note', 'mute_member', 'unmute_member', 'ban_member', 'delete_user', 'update_member_roles']:
+        elif action in ['warn_member', 'clear_warns', 'add_note', 'mute_member', 'unmute_member', 'ban_member', 'delete_user', 'update_member_roles', 'staff_quick_notice']:
             target_uid = request.POST.get('target_tg_id', '').strip()
-            if not target_uid.isdigit():
+            uid_int = _safe_tg_int(target_uid)
+            if not uid_int:
                 messages.error(request, "ID de miembro inválido.")
                 return redirect(base_redirect)
-            uid_int = int(target_uid)
             reason = request.POST.get('reason', '').strip()
 
             if action == 'warn_member':
@@ -1706,6 +1733,31 @@ def staff_panel(request):
                     messages.success(request, f"Usuario {uid_int} expulsado del grupo y bloqueado en Celestia.")
                 else:
                     messages.warning(request, f"Bloqueado en la app (Telegram: {res.get('error', 'requiere bot admin')}).")
+
+            elif action == 'staff_quick_notice':
+                notice_kind = (request.POST.get('notice_kind') or 'all').strip().lower()
+                also_group = request.POST.get('also_group') == '1'
+                ident_qn = store.get_member_identity_history(uid_int)
+                t_lbl_qn = ident_qn.get('current_username') or ident_qn.get('current_name') or f"Miembro_{str(uid_int)[-4:]}"
+                ok_any, dm_ok, grp_ok, kind_lbl = store.dispatch_staff_quick_notice(
+                    kind=notice_kind,
+                    target_uid=uid_int,
+                    target_label=t_lbl_qn,
+                    staff_uid=tg_id,
+                    staff_label=tg_username,
+                    group_chat_id=gid if also_group else None,
+                    also_group=also_group,
+                    app_url=_app_url(),
+                )
+                if ok_any:
+                    channels_ok = []
+                    if grp_ok:
+                        channels_ok.append("Grupo ✅")
+                    if dm_ok:
+                        channels_ok.append("DM ✅")
+                    messages.success(request, f"Aviso '{kind_lbl}' enviado por el bot a {t_lbl_qn} ({' · '.join(channels_ok)}).")
+                else:
+                    messages.warning(request, "No se pudo entregar por DM (aún no inicia el bot) ni por grupo. Activa 'Transmitir también en el grupo oficial'.")
 
             return redirect(base_redirect)
 
@@ -2069,12 +2121,13 @@ def staff_panel(request):
         # --- K-SYNC. AUTO-REGISTRAR MIEMBROS DEL GRUPO COMO CLIENTES (SIN BOTS) ---
         elif action == 'refund_idol_change_quota':
             t_uid = request.POST.get('target_tg_id', '').strip()
-            if t_uid.isdigit():
-                new_q = store.refund_idol_change_quota(int(t_uid), amount=1)
+            t_uid_int = _safe_tg_int(t_uid)
+            if t_uid_int:
+                new_q = store.refund_idol_change_quota(t_uid_int, amount=1)
                 AdminAuditLog.objects.create(
                     admin_tg_id=tg_id,
                     action='REFUND_IDOL_CHANGE_QUOTA',
-                    target_tg_id=int(t_uid),
+                    target_tg_id=t_uid_int,
                     details=f"Devolvió +1 cambio mensual de Idol (quedó en {new_q['used']}/{new_q['limit']}).",
                 )
                 messages.success(request, f"✨ Se devolvió +1 cambio mensual al usuario {t_uid} (ahora {new_q['used']}/{new_q['limit']}).")
@@ -2083,12 +2136,13 @@ def staff_panel(request):
 
         elif action == 'reset_idol_change_quota':
             t_uid = request.POST.get('target_tg_id', '').strip()
-            if t_uid.isdigit():
-                store.reset_idol_change_quota(int(t_uid))
+            t_uid_int = _safe_tg_int(t_uid)
+            if t_uid_int:
+                store.reset_idol_change_quota(t_uid_int)
                 AdminAuditLog.objects.create(
                     admin_tg_id=tg_id,
                     action='RESET_IDOL_CHANGE_QUOTA',
-                    target_tg_id=int(t_uid),
+                    target_tg_id=t_uid_int,
                     details="Reinició el límite mensual de 3 cambios de Idol del miembro.",
                 )
                 messages.success(request, f"🔄 Límite mensual de cambios de Idol reiniciado a 0/3 para el usuario {t_uid}.")
@@ -2142,15 +2196,24 @@ def staff_panel(request):
         # --- K-0. AVISAR A MIEMBROS INACTIVOS EN 1 CLIC ---
         elif action == 'notify_inactive_members':
             single_uid = request.POST.get('target_tg_id', '').strip()
+            notify_scope = (request.POST.get('notify_scope') or 'inactive').strip().lower()
             custom_note = request.POST.get('inactive_note', '').strip()[:260]
             idols_map_tmp = defaultdict(list)
             for idl in IdolProfile.objects.all().order_by('stage_name'):
                 idols_map_tmp[idl.telegram_user_id].append(
                     f"{idl.stage_name} ({idl.group})" if idl.group else idl.stage_name
                 )
-            all_acts = store.get_all_member_activities()
+            all_acts = store.get_all_member_activities(idols_by_tg=idols_map_tmp)
             if single_uid.isdigit():
                 targets = [m for m in all_acts if str(m['tg_id']) == single_uid]
+            elif notify_scope == 'silent_month':
+                targets = [
+                    m for m in all_acts
+                    if m.get('silent_month')
+                    and not m.get('is_hiatus')
+                    and not m.get('is_banned')
+                    and str(m['tg_id']) != str(ADMIN_TG_ID)
+                ]
             else:
                 targets = [
                     m for m in all_acts
@@ -2160,20 +2223,23 @@ def staff_panel(request):
                 ]
 
             if not targets:
-                messages.info(request, "No hay miembros inactivos pendientes de aviso en este momento.")
+                messages.info(request, "No hay miembros pendientes de aviso en esta categoría.")
                 return redirect(base_redirect)
 
             sent_count = 0
             for m in targets:
                 uid_t = m['tg_id']
                 u_idols = idols_map_tmp.get(uid_t, [])
-                idol_line = f"\n🎀 <b>Idol(s) en riesgo de liberación:</b> {py_html.escape(', '.join(u_idols))}" if u_idols else ""
-                days_lbl = f"{m['days_inactive']} días sin mensajes" if m.get('days_inactive', 999) < 900 else "sin actividad reciente"
+                idol_line = f"\n🎀 <b>Idol(s) asociadas:</b> {py_html.escape(', '.join(u_idols))}" if u_idols else ""
+                if notify_scope == 'silent_month' and not single_uid:
+                    days_lbl = "0 mensajes registrados en todo este mes"
+                else:
+                    days_lbl = f"{m.get('days_no_msg', m['days_inactive'])} días sin mensajes" if m.get('days_no_msg', 999) < 900 else "sin mensajes recientes"
                 note_line = f"\n\n💬 <b>Nota del Staff:</b> <i>{py_html.escape(custom_note)}</i>" if custom_note else ""
                 dm_text = (
                     f"🔔 <b>Aviso de Actividad — Celestia</b> ✨\n\n"
-                    f"Hola, <b>{py_html.escape(m['username'])}</b>. El sistema detectó que llevas <b>{days_lbl}</b> en el grupo oficial.{idol_line}{note_line}\n\n"
-                    f"Para conservar tu cupo e Idol en <b>Celestia</b>, por favor participa hoy en el grupo o registra un <b>Permiso de Ausencia (Hiatus)</b> desde el Portal."
+                    f"Hola, <b>{py_html.escape(m['username'])}</b>. El sistema detectó que tienes <b>{days_lbl}</b> en el grupo oficial.{idol_line}{note_line}\n\n"
+                    f"Para conservar tu actividad y cupo en <b>Celestia</b>, por favor participa en el grupo o registra un <b>Permiso de Ausencia (Hiatus)</b> desde el Portal."
                 )
                 ok_dm = send_telegram_msg(
                     chat_id=uid_t,
@@ -2384,11 +2450,12 @@ def staff_panel(request):
             delta_s = (request.POST.get('delta') or '0').strip()
             reason_s = (request.POST.get('reason') or '').strip()
             affect_m = request.POST.get('affect_month', '1') == '1'
-            if not t_uid.isdigit():
+            t_uid_int = _safe_tg_int(t_uid)
+            if not t_uid_int:
                 messages.error(request, "Selecciona una Idol válida.")
             else:
                 ok_a, msg_a = stars_store.staff_adjust_idol_stars(
-                    int(t_uid), delta_s, reason=reason_s, actor_tg_id=tg_id, actor_label=tg_username, affect_month=affect_m
+                    t_uid_int, delta_s, reason=reason_s, actor_tg_id=tg_id, actor_label=tg_username, affect_month=affect_m
                 )
                 if ok_a:
                     messages.success(request, msg_a)
@@ -2402,6 +2469,15 @@ def staff_panel(request):
         idols_by_tg[idol.telegram_user_id].append({'id': idol.id, 'stage_name': idol.stage_name, 'group': idol.group or ''})
 
     members = store.get_all_member_activities(idols_by_tg=idols_by_tg)
+    pm_map_all = store.get_all_post_music_map()
+    rp_map_all = store.get_all_rp_stats_map()
+    for _m in members:
+        _pm = pm_map_all.get(_m['tg_id']) or {}
+        _rp = rp_map_all.get(_m['tg_id']) or {}
+        _m['posts_month'] = int(_pm.get('month_posts', 0) or 0)
+        _m['posts_week'] = int(_pm.get('week_posts', 0) or 0)
+        _m['posts_total'] = int(_pm.get('total_posts', 0) or 0)
+        _m['rp_sessions'] = int(_rp.get('idol_sessions', 0) or 0) + int(_rp.get('client_sessions', 0) or 0)
     analytics = store.get_group_analytics()
     tickets = store.list_tickets()
     open_tickets_count = sum(1 for t in tickets if t.get('status') != 'resolved')
@@ -2414,12 +2490,25 @@ def staff_panel(request):
     announcements = store.list_announcements()
     recent_logs = AdminAuditLog.objects.all().order_by('-created_at')[:15]
 
+    current_month_label = analytics.get('month_label') or store._format_month_label_es()
     inactive_count = sum(1 for m in members if m['status'] == 'inactive')
     warning_count = sum(1 for m in members if m['status'] == 'warning')
     inactive_or_warning_count = sum(
         1 for m in members
         if m['status'] in ('inactive', 'warning') and not m.get('is_banned') and str(m['tg_id']) != str(ADMIN_TG_ID)
     )
+    silent_month_count = sum(1 for m in members if m.get('silent_month') and not m.get('is_banned'))
+    silent_month_elig_count = sum(
+        1 for m in members
+        if m.get('silent_month') and not m.get('is_hiatus') and not m.get('is_banned') and str(m['tg_id']) != str(ADMIN_TG_ID)
+    )
+    silent_month_idols_count = sum(
+        1 for m in members if m.get('silent_month') and m.get('role_group') == 'idol' and not m.get('is_banned')
+    )
+    silent_month_clients_count = sum(
+        1 for m in members if m.get('silent_month') and m.get('role_group') == 'cliente' and not m.get('is_banned')
+    )
+    active_month_count = max(0, len([m for m in members if not m.get('is_banned')]) - silent_month_count)
     hiatus_count = sum(1 for m in members if m['status'] == 'hiatus')
     total_idols = sum(len(v) for v in idols_by_tg.values())
     tg_group_total = store.get_cached_group_member_count()
@@ -2430,8 +2519,10 @@ def staff_panel(request):
     inspected_role = None
     inspected_identity = None
     inspected_idol_quota = None
-    if inspect_tg_raw.isdigit():
-        ins_id = int(inspect_tg_raw)
+    inspected_activity = None
+    ins_id_valid = _safe_tg_int(inspect_tg_raw)
+    if ins_id_valid is not None:
+        ins_id = ins_id_valid
         inspected_member = next((m for m in members if m['tg_id'] == ins_id), {
             'tg_id': ins_id, 'username': f"Miembro_{ins_id}", 'status': 'active', 'status_label': 'Sin registro',
             'msg_total': 0, 'msg_month': 0, 'msg_week': 0, 'idols': idols_by_tg.get(ins_id, [])
@@ -2451,6 +2542,7 @@ def staff_panel(request):
         inspected_role = {'role': eff_game, 'staff_role': eff_staff}
         inspected_identity = store.build_member_identity_card(ins_id)
         inspected_idol_quota = store.get_idol_change_quota(ins_id)
+        inspected_activity = store.build_member_activity_dossier(ins_id)
 
     from core import stars_store as _st_sp
     stars_cfg = _st_sp.get_stars_config()
@@ -2529,6 +2621,13 @@ def staff_panel(request):
         'inspected_role': inspected_role,
         'inspected_identity': inspected_identity,
         'inspected_idol_quota': inspected_idol_quota,
+        'inspected_activity': inspected_activity,
+        'current_month_label': current_month_label,
+        'silent_month_count': silent_month_count,
+        'silent_month_elig_count': silent_month_elig_count,
+        'silent_month_idols_count': silent_month_idols_count,
+        'silent_month_clients_count': silent_month_clients_count,
+        'active_month_count': active_month_count,
         'has_group_id': bool(gid),
         'broadcast_active': KingdomSetting.get_val('broadcast_active', 'false') == 'true',
         'quick_templates': store.list_quick_templates(),
@@ -2603,10 +2702,12 @@ def interview_view(request):
                 existing_r.staff_role = preserved_staff
                 existing_r.save(update_fields=['role', 'staff_role'])
             else:
-                UserRole.objects.create(
+                UserRole.objects.get_or_create(
                     telegram_id=tg_id,
-                    role='idol' if role_choice == 'idol' else 'cliente',
-                    staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+                    defaults={
+                        'role': 'idol' if role_choice == 'idol' else 'cliente',
+                        'staff_role': 'admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+                    },
                 )
 
             UserProfile.objects.get_or_create(
@@ -2633,11 +2734,15 @@ def interview_view(request):
                 }
                 if idol_photo_file:
                     idol_defaults['photo'] = idol_photo_file
-                idol_obj, created_idol = IdolProfile.objects.get_or_create(
-                    telegram_user_id=tg_id,
-                    stage_name=idol_name,
-                    defaults=idol_defaults,
-                )
+                try:
+                    idol_obj, created_idol = IdolProfile.objects.get_or_create(
+                        telegram_user_id=tg_id,
+                        stage_name=idol_name,
+                        defaults=idol_defaults,
+                    )
+                except Exception as _iv_err:
+                    messages.error(request, f"No se pudo registrar la Idol ({_iv_err}).")
+                    return redirect(redir)
                 if (not created_idol) and idol_photo_file and not idol_obj.photo:
                     idol_obj.photo = idol_photo_file
                     idol_obj.save(update_fields=['photo'])
@@ -2783,34 +2888,39 @@ def casino_api(request):
         body = _json.loads(request.body.decode('utf-8') or '{}')
     except Exception:
         body = {}
+    if not isinstance(body, dict):
+        body = {}
 
     from core.telegram_auth import verify_telegram_init_data
-    init_data_raw = (body.get('init_data') or '').strip()
+    init_data_raw = str(body.get('init_data') or '').strip()
     verified_user = None
+    sess_ver_id = _safe_tg_int(request.session.get('tg_verified_id'))
     if init_data_raw:
         verified_user = verify_telegram_init_data(init_data_raw)
         if not verified_user:
             return JsonResponse({'ok': False, 'error': 'Sesión de Telegram expirada. Reabre el Casino desde el bot.'}, status=403)
-        tg_id = int(verified_user['id'])
+        tg_id = _safe_tg_int(verified_user.get('id'))
+        if not tg_id:
+            return JsonResponse({'ok': False, 'error': 'Identidad de Telegram inválida.'}, status=403)
         request.session['tg_verified_id'] = tg_id
         request.session['tg_id'] = tg_id
-    elif request.session.get('tg_verified_id'):
-        tg_id = int(request.session['tg_verified_id'])
+    elif sess_ver_id is not None:
+        tg_id = sess_ver_id
     else:
         raw_tg = body.get('tg_id') or request.GET.get('tg_id') or request.POST.get('tg_id') or ''
-        if not str(raw_tg).isdigit():
+        tg_id = _safe_tg_int(raw_tg)
+        if not tg_id:
             return JsonResponse({'ok': False, 'error': 'Sesión de Telegram no detectada.'}, status=400)
-        tg_id = int(raw_tg)
 
     if str(tg_id) != ADMIN_TG_ID and not is_user_in_group(tg_id):
         return JsonResponse({'ok': False, 'error': 'Acceso exclusivo para miembros del grupo Celestia.'}, status=403)
 
-    display_name = (body.get('tg_username') or request.GET.get('tg_username') or '').strip()
+    display_name = str(body.get('tg_username') or request.GET.get('tg_username') or '').strip()[:100]
     if not display_name:
         prof = UserProfile.objects.filter(telegram_user_id=tg_id).first()
         display_name = (prof.username if prof and prof.username else f"Miembro_{str(tg_id)[-4:]}")
 
-    action = (body.get('action') or '').strip().lower()
+    action = str(body.get('action') or '').strip().lower()
 
     if action == 'state':
         w = store.get_casino_wallet(tg_id, display_name=display_name)
@@ -2910,7 +3020,9 @@ def telegram_auth_verify(request):
         body = _json.loads(request.body.decode('utf-8') or '{}')
     except Exception:
         body = {}
-    info = verify_telegram_init_data(body.get('init_data') or '')
+    if not isinstance(body, dict):
+        body = {}
+    info = verify_telegram_init_data(str(body.get('init_data') or ''))
     if not info:
         return JsonResponse({'ok': False, 'error': 'Firma inválida'}, status=403)
     request.session['tg_verified_id'] = int(info['id'])

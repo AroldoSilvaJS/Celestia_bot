@@ -5,6 +5,21 @@ from core.telegram_auth import is_user_in_group
 from core.models import UserRole
 
 ADMIN_TG_ID = '7474444797'
+_MAX_PG_BIGINT = 9223372036854775807
+
+
+def _parse_valid_tg_id(val):
+    if val is None or isinstance(val, bool):
+        return None
+    s_val = str(val).strip()
+    if not s_val.isdigit():
+        return None
+    try:
+        n = int(s_val)
+    except (ValueError, TypeError):
+        return None
+    return n if 1 <= n <= _MAX_PG_BIGINT else None
+
 
 class TelegramSessionMiddleware:
     """
@@ -19,16 +34,14 @@ class TelegramSessionMiddleware:
         verified_id = request.session.get('tg_verified_id')
         incoming_id = request.GET.get('tg_id') or request.POST.get('tg_id')
 
-        if verified_id:
+        verified_int = _parse_valid_tg_id(verified_id)
+        if verified_int is not None:
             # Sesión ya autenticada con firma Telegram: nunca permitir suplantar otro tg_id por URL/POST
-            request.session['tg_id'] = int(verified_id)
-        elif incoming_id and str(incoming_id).strip() not in ['', 'None', 'undefined', 'null']:
-            try:
-                clean_id = int(incoming_id)
-                if request.session.get('tg_id') != clean_id:
-                    request.session['tg_id'] = clean_id
-            except (ValueError, TypeError):
-                pass
+            request.session['tg_id'] = verified_int
+        else:
+            clean_in = _parse_valid_tg_id(incoming_id)
+            if clean_in is not None and request.session.get('tg_id') != clean_in:
+                request.session['tg_id'] = clean_in
 
         # Rutas exentas (Admin, Webhooks, Archivos estáticos, Entrevista y Auth WebApp)
         exempt_paths = ['/admin/', '/telegram-webhook/', '/static/', '/media/', '/celestia/entrevista/', '/celestia/auth/verify/']
@@ -36,9 +49,8 @@ class TelegramSessionMiddleware:
             return self.get_response(request)
 
         # Resolver el ID del usuario (prioriza siempre sesión verificada)
-        tg_id = verified_id or request.session.get('tg_id') or incoming_id
-        if tg_id and str(tg_id).isdigit():
-            clean_id = int(tg_id)
+        clean_id = verified_int or _parse_valid_tg_id(request.session.get('tg_id')) or _parse_valid_tg_id(incoming_id)
+        if clean_id is not None:
             
             # 1. Filtro de Grupo
             if str(clean_id) != ADMIN_TG_ID and not is_user_in_group(clean_id):

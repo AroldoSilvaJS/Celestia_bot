@@ -45,8 +45,8 @@
                     
                     <!-- Foto -->
                     <div class="w-10 h-10 rounded-2xl overflow-hidden border border-purple-400/60 bg-black flex-shrink-0 shadow">
-                        {% if idol.photo %}
-                            <img src="{{ idol.photo.url }}" class="w-full h-full object-cover">
+                        {% if idol.safe_photo_url %}
+                            <img src="{{ idol.safe_photo_url }}" class="w-full h-full object-cover">
                         {% else %}
                             <div class="w-full h-full flex items-center justify-center text-xs">🎭</div>
                         {% endif %}

@@ -539,8 +539,15 @@ def setup_bot_webhook_and_commands(base_url):
         {'command': 'juegos', 'description': 'Ver juegos y dinámicas del chat'},
         {'command': 'parejadeldia', 'description': 'Ver la Pareja Oficial del Día'},
         {'command': 'dispatch', 'description': 'Lanzar exclusiva o rumor de Dispatch'},
+        {'command': 'duo', 'description': 'Invitar o gestionar tu Sub-unidad / Dúo oficial'},
+        {'command': 'buscotrama', 'description': 'Publicar una idea de rol en la Cartelera de Tramas'},
+        {'command': 'estrellas', 'description': 'Ver tus Estrellas, Rango Mensual y Tienda VIP'},
+        {'command': 'misiones', 'description': 'Ver y reclamar misiones diarias y semanales'},
+        {'command': 'topestrellas', 'description': 'Ranking mensual de Estrellas de Celestia'},
         {'command': 'cumples', 'description': 'Ver próximos cumpleaños'},
         {'command': 'reglas', 'description': 'Ver normas de Celestia'},
+        {'command': 'actividad', 'description': 'Monitor mensual y usuarios sin mensajes (Staff)'},
+        {'command': 'aviso', 'description': 'Panel rápido de avisos (solo Staff)'},
     ]
     cmd_res = tg_api_call('setMyCommands', {'commands': commands}, timeout=8)
     info = tg_api_call('getWebhookInfo', {}, timeout=8)

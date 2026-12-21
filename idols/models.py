@@ -175,21 +175,27 @@ class Post(models.Model):
 
     @property
     def media_url(self):
-        if self.video:
-            return self.video.url
-        elif self.image:
-            return self.image.url
+        try:
+            if self.video:
+                return self.video.url
+            elif self.image:
+                return self.image.url
+        except Exception:
+            return ""
         return ""
 
     @property
     def all_images(self):
         """Retorna la lista ordenada de URLs de imágenes del post (portada + galería extra)."""
         urls = []
-        if self.image:
-            urls.append(self.image.url)
-        for extra in self.gallery.all().order_by('order', 'id'):
-            if extra.image:
-                urls.append(extra.image.url)
+        try:
+            if self.image:
+                urls.append(self.image.url)
+            for extra in self.gallery.all().order_by('order', 'id'):
+                if extra.image:
+                    urls.append(extra.image.url)
+        except Exception:
+            pass
         return urls
 
     @property

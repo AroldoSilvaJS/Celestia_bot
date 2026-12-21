@@ -66,30 +66,39 @@
     <!-- ========================================================= -->
     <section id="stab-actividad" class="flex flex-col gap-4 {% if active_tab != 'actividad' %}hidden{% endif %}">
 
-        <!-- KPIs -->
-        <div class="grid grid-cols-4 gap-2 p-3.5 rounded-2xl bg-[#0b1930] border border-white/10 text-center">
+        <!-- KPIs Generales y Mensuales -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3.5 rounded-2xl bg-[#0b1930] border border-white/10 text-center">
             <div>
                 <p class="font-mono text-lg font-bold text-white tabular-nums">{{ members|length }}</p>
                 <p class="text-[10px] text-slate-400">Miembros</p>
             </div>
             <div>
-                <p class="font-mono text-lg font-bold text-amber-300 tabular-nums">{{ analytics.total_7d }}</p>
-                <p class="text-[10px] text-slate-400">Msgs 7d</p>
+                <p class="font-mono text-lg font-bold text-emerald-300 tabular-nums">{{ active_month_count }}</p>
+                <p class="text-[10px] text-slate-400">Activos ({{ current_month_label }})</p>
             </div>
-            <div>
-                <p class="font-mono text-lg font-bold text-rose-300 tabular-nums">{{ inactive_count }}</p>
-                <p class="text-[10px] text-slate-400">Inactivos</p>
-            </div>
+            <button type="button" onclick="setStaffActFilter('silent'); document.getElementById('staffMemberListContainer').scrollIntoView({behavior:'smooth', block:'start'});"
+                    class="rounded-xl bg-rose-950/50 border border-rose-400/35 py-1 hover:bg-rose-900/50 transition-colors">
+                <p class="font-mono text-lg font-bold text-rose-300 tabular-nums">{{ silent_month_count }}</p>
+                <p class="text-[10px] font-semibold text-rose-200">🔇 0 msgs este mes</p>
+            </button>
             <div>
                 <p class="font-mono text-lg font-bold text-sky-300 tabular-nums">{{ hiatus_count }}</p>
-                <p class="text-[10px] text-slate-400">Hiatus</p>
+                <p class="text-[10px] text-slate-400">En Hiatus</p>
             </div>
         </div>
 
-        <!-- Gráfica 7 días + Métricas -->
+        <!-- Gráfica 7 días + Métricas Mensuales y Generales -->
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
-            <div class="flex items-center justify-between text-xs">
-                <h2 class="font-semibold text-white">Actividad semanal</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                    <h2 class="font-semibold text-white">Actividad general del grupo</h2>
+                    <p class="text-[10.5px] text-slate-400">
+                        Hoy: <strong class="text-white tabular-nums">{{ analytics.today_count|default:0 }}</strong>
+                        · 7d: <strong class="text-amber-300 tabular-nums">{{ analytics.total_7d }}</strong>
+                        · {{ current_month_label }}: <strong class="text-emerald-300 tabular-nums">{{ analytics.total_month|default:analytics.total_7d }}</strong>
+                        · 30d: <strong class="text-sky-300 tabular-nums">{{ analytics.total_30d|default:analytics.total_7d }}</strong>
+                    </p>
+                </div>
                 <span class="text-slate-400">Hora pico: <strong class="text-amber-300 font-mono">{{ analytics.peak_hour }}</strong></span>
             </div>
             <div class="grid grid-cols-7 gap-1.5 items-end h-24 pt-2">
@@ -101,40 +110,47 @@
                 </div>
                 {% endfor %}
             </div>
-            <div class="flex justify-between text-[11px] text-slate-400 pt-2 border-t border-white/10">
-                <span>Ingresos (7d): <strong class="text-emerald-300 tabular-nums">+{{ analytics.joins_7d }}</strong></span>
-                <span>Salidas (7d): <strong class="text-rose-300 tabular-nums">-{{ analytics.leaves_7d }}</strong></span>
+            <div class="flex flex-wrap justify-between gap-2 text-[11px] text-slate-400 pt-2 border-t border-white/10">
+                <span>Ingresos (7d/30d): <strong class="text-emerald-300 tabular-nums">+{{ analytics.joins_7d }} / +{{ analytics.joins_30d|default:analytics.joins_7d }}</strong></span>
+                <span>Salidas (7d/30d): <strong class="text-rose-300 tabular-nums">-{{ analytics.leaves_7d }} / -{{ analytics.leaves_30d|default:analytics.leaves_7d }}</strong></span>
                 <span>Idols: <strong class="text-white tabular-nums">{{ total_idols }}</strong></span>
             </div>
         </div>
 
-        <!-- Semáforo y Comparador Visual de Miembros -->
+        <!-- Monitor General e Individual de Miembros -->
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <h2 class="text-sm font-semibold text-white">Semáforo y Comparador de Miembros</h2>
+                    <h2 class="text-sm font-semibold text-white">Monitor de Actividad y Silenciosos ({{ current_month_label }})</h2>
                     <p class="text-[11px] text-slate-400">
                         Registrados: <strong class="text-white">{{ members|length }}</strong>
+                        · Sin hablar este mes: <strong class="text-rose-300">{{ silent_month_count }}</strong>
                         {% if tg_group_total %}
-                        · En el grupo: <strong class="text-sky-300">{{ tg_group_total }}</strong>
+                        · En Telegram: <strong class="text-sky-300">{{ tg_group_total }}</strong>
                         {% if missing_vs_group > 0 %}
-                        · <span class="text-amber-300 font-semibold">~{{ missing_vs_group }} sin registrar (o bots)</span>
+                        · <span class="text-amber-300 font-semibold">~{{ missing_vs_group }} sin registrar</span>
                         {% endif %}
                         {% endif %}
                     </p>
                 </div>
-                <button type="button" id="btnToggleExpandMembers" onclick="toggleExpandMemberList()"
-                        class="min-h-[34px] px-2.5 rounded-lg bg-sky-500/15 border border-sky-400/40 text-[11px] font-semibold text-sky-200">
-                    ⤢ Expandir lista
-                </button>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" id="btnCopySilentList" onclick="copySilentMonthList()"
+                            class="min-h-[34px] px-2.5 rounded-lg bg-rose-500/15 border border-rose-400/40 text-[11px] font-semibold text-rose-200">
+                        📋 Copiar lista 0 msgs
+                    </button>
+                    <button type="button" id="btnToggleExpandMembers" onclick="toggleExpandMemberList()"
+                            class="min-h-[34px] px-2.5 rounded-lg bg-sky-500/15 border border-sky-400/40 text-[11px] font-semibold text-sky-200">
+                        ⤢ Expandir
+                    </button>
+                </div>
             </div>
 
-            <!-- Botones 1-Clic: Sincronizar BD/Sesiones + Lanzar botón 1-Toque en el grupo para miembros silenciosos -->
+            <!-- Botones 1-Clic: Sincronizar BD/Sesiones + Lanzar botón 1-Toque en el grupo -->
             <div class="p-3 rounded-xl bg-emerald-950/30 border border-emerald-400/30 flex flex-col gap-2">
                 <div>
                     <p class="text-xs font-bold text-emerald-200">👥 Auto-Registro de Miembros del Grupo (Clientes)</p>
                     <p class="text-[10.5px] text-slate-400">
-                        Escanea sesiones/historial para registrar como Clientes (sin bots). Para miembros silenciosos que nunca han hablado ni abierto la app, lanza el botón 1-Toque al grupo.
+                        Sincroniza sesiones/historial sin bots. Para miembros silenciosos que nunca hablaron ni abrieron la app, envía el botón 1-Toque al chat.
                     </p>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
@@ -163,7 +179,7 @@
                 </div>
             </div>
 
-            <!-- Botón 1-Clic: Avisar por privado a todos los inactivos / en riesgo -->
+            <!-- Botón 1-Clic: Avisar por privado a silenciosos del mes o inactivos -->
             <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
                   class="p-3 rounded-xl bg-rose-950/30 border border-rose-400/30 flex flex-col gap-2">
                 {% csrf_token %}
@@ -171,37 +187,65 @@
                 <input type="hidden" name="tg_username" value="{{ tg_username }}">
                 <input type="hidden" name="back_tab" value="actividad">
                 <input type="hidden" name="action" value="notify_inactive_members">
-                <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <p class="text-xs font-bold text-rose-200">📩 Avisar a Inactivos en 1 Clic</p>
-                        <p class="text-[10.5px] text-slate-400">Envía recordatorio privado con botón a Hiatus ({{ inactive_or_warning_count }} en riesgo/inactivos)</p>
+                        <p class="text-xs font-bold text-rose-200">📩 Avisar por DM en 1 Clic</p>
+                        <p class="text-[10.5px] text-slate-400">
+                            0 msgs en {{ current_month_label }} (sin Hiatus): <strong class="text-rose-200">{{ silent_month_elig_count }}</strong>
+                            · En riesgo/inactivos: <strong class="text-amber-200">{{ inactive_or_warning_count }}</strong>
+                        </p>
                     </div>
                     <button type="submit"
                             class="min-h-[38px] px-3 rounded-xl bg-rose-500 text-white font-bold text-xs shadow shrink-0 active:scale-95 transition-transform">
-                        Avisar a todos ({{ inactive_or_warning_count }})
+                        Enviar avisos
                     </button>
                 </div>
-                <input type="text" name="inactive_note" maxlength="200"
-                       placeholder="Nota opcional del Staff (ej: Limpieza de cupos este domingo)..."
-                       class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-[11px] text-white placeholder-slate-500">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select name="notify_scope" class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-[11px] text-white">
+                        <option value="silent_month">🔇 Solo quienes llevan 0 msgs este mes ({{ silent_month_elig_count }})</option>
+                        <option value="inactive">⚠️ Todos los inactivos / en riesgo ({{ inactive_or_warning_count }})</option>
+                    </select>
+                    <input type="text" name="inactive_note" maxlength="200"
+                           placeholder="Nota opcional del Staff (ej: Limpieza mensual de cupos)..."
+                           class="w-full min-h-[36px] rounded-lg bg-slate-950 border border-white/15 px-2.5 text-[11px] text-white placeholder-slate-500">
+                </div>
             </form>
 
-            <!-- Controles de Comparación Visual (Búsqueda, Orden A-Z, Filtros y Checklist) -->
+            <!-- Filtros de Actividad Mensual, Rol y Búsqueda -->
             <div class="p-3 rounded-xl bg-slate-950/70 border border-white/10 flex flex-col gap-2.5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input type="text" id="staffMemberFilter" oninput="applyStaffMemberView()"
-                           placeholder="🔍 Buscar por nombre Telegram, @, Idol o ID..."
+                           placeholder="🔍 Buscar por nombre, @, Idol o ID..."
                            class="w-full min-h-[36px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white placeholder-slate-500">
                     <select id="staffMemberSort" onchange="applyStaffMemberView()"
                             class="w-full min-h-[36px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white">
+                        <option value="silent_first">🔇 Silenciosos primero (0 msgs mes → más días)</option>
                         <option value="az">🔤 Orden: A → Z (Nombre Telegram)</option>
-                        <option value="status">🚦 Orden: Semáforo de Inactividad</option>
-                        <option value="active">📅 Orden: Más activos (Semana)</option>
                         <option value="month">🗓️ Orden: Más activos (Mes)</option>
+                        <option value="active">📅 Orden: Más activos (Semana)</option>
                         <option value="total">🏆 Orden: Más activos (General)</option>
+                        <option value="status">🚦 Orden: Semáforo de Inactividad</option>
                     </select>
                 </div>
+
+                <!-- Filtros por actividad mensual / estado -->
                 <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] font-semibold text-slate-400 mr-1">Actividad:</span>
+                    <button type="button" data-act-filter="all" onclick="setStaffActFilter('all')"
+                            class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-400 text-slate-950">Todos ({{ members|length }})</button>
+                    <button type="button" data-act-filter="silent" onclick="setStaffActFilter('silent')"
+                            class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-950/60 border border-rose-400/40 text-rose-200">🔇 0 msgs mes ({{ silent_month_count }})</button>
+                    <button type="button" data-act-filter="active_month" onclick="setStaffActFilter('active_month')"
+                            class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-emerald-200">🟢 Con msgs mes ({{ active_month_count }})</button>
+                    <button type="button" data-act-filter="risk" onclick="setStaffActFilter('risk')"
+                            class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-amber-200">⚠️ Inactivos</button>
+                    <button type="button" data-act-filter="hiatus" onclick="setStaffActFilter('hiatus')"
+                            class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-sky-200">🌙 Hiatus ({{ hiatus_count }})</button>
+                </div>
+
+                <!-- Filtros por rol -->
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] font-semibold text-slate-400 mr-1">Rol:</span>
                     <button type="button" data-role-filter="all" onclick="setStaffRoleFilter('all')"
                             class="staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-400 text-slate-950">Todos</button>
                     <button type="button" data-role-filter="idol" onclick="setStaffRoleFilter('idol')"
@@ -213,9 +257,11 @@
                     <button type="button" data-role-filter="nohandle" onclick="setStaffRoleFilter('nohandle')"
                             class="staff-role-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-slate-300">⚠️ Sin @</button>
                 </div>
+
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px]">
                     <span class="text-slate-300">
-                        ✓ Comparados: <strong id="cmpCheckedCount" class="text-emerald-300">0</strong> / <strong id="cmpVisibleCount" class="text-white">{{ members|length }}</strong>
+                        Mostrando: <strong id="cmpVisibleCount" class="text-white">{{ members|length }}</strong>
+                        · ✓ Marcados: <strong id="cmpCheckedCount" class="text-emerald-300">0</strong>
                     </span>
                     <div class="flex items-center gap-1.5">
                         <button type="button" id="btnHideChecked" onclick="toggleHideCheckedMembers()"
@@ -228,22 +274,26 @@
                         </button>
                     </div>
                 </div>
-                <p class="text-[10.5px] text-slate-400">
-                    💡 Tip: Pulsa <b>🔄 Sincronizar Censo</b> arriba para refrescar los nombres visibles reales de Telegram. Luego marca la casilla ✓ junto a cada persona que encuentres en el grupo en tu otra pantalla.
-                </p>
             </div>
 
-            <div id="staffMemberListContainer" class="flex flex-col divide-y divide-white/10 max-h-[500px] overflow-y-auto pr-0.5">
+            <div id="staffMemberListContainer" class="flex flex-col divide-y divide-white/10 max-h-[540px] overflow-y-auto pr-0.5">
                 {% for m in members %}
                 <div class="staff-member-row py-2.5 px-1.5 rounded-lg flex items-center justify-between gap-2 transition-colors"
                      data-tg-id="{{ m.tg_id }}"
                      data-name="{{ m.display_name|lower }}"
+                     data-display="{{ m.display_name }}"
+                     data-handle="{% if m.tg_handle %}@{{ m.tg_handle }}{% endif %}"
                      data-role="{{ m.role_group }}"
+                     data-status="{{ m.status }}"
+                     data-silent="{% if m.silent_month %}1{% else %}0{% endif %}"
+                     data-hiatus="{% if m.is_hiatus %}1{% else %}0{% endif %}"
                      data-nohandle="{% if not m.tg_handle %}1{% else %}0{% endif %}"
                      data-orig-idx="{{ forloop.counter0 }}"
+                     data-days-nomsg="{{ m.days_no_msg }}"
                      data-msg-week="{{ m.msg_week }}"
                      data-msg-month="{{ m.msg_month }}"
                      data-msg-total="{{ m.msg_total }}"
+                     data-last-msg="{{ m.last_msg_label }}"
                      data-search="{{ m.display_name|lower }} {{ m.first_name|lower }} {{ m.username|lower }} {{ m.idol_names|lower }} {{ m.role_label|lower }} {{ m.tg_id }}">
                     <div class="flex items-start gap-2.5 min-w-0 flex-1">
                         <label class="flex items-center gap-1.5 pt-0.5 shrink-0 cursor-pointer select-none">
@@ -253,13 +303,19 @@
                         </label>
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-1.5">
-                                <p class="text-[13px] font-bold text-white truncate max-w-[200px] sm:max-w-[280px]">{{ m.display_name }}</p>
+                                <p class="text-[13px] font-bold text-white truncate max-w-[180px] sm:max-w-[260px]">{{ m.display_name }}</p>
                                 {% if m.role_group == 'staff' %}
                                 <span class="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-[9.5px] font-bold text-amber-200">🛡️ {{ m.role_label }}</span>
                                 {% elif m.role_group == 'idol' %}
                                 <span class="px-1.5 py-0.5 rounded bg-pink-500/20 border border-pink-400/40 text-[9.5px] font-bold text-pink-200">🎤 Idol</span>
                                 {% else %}
                                 <span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-semibold text-sky-200">👤 Cliente</span>
+                                {% endif %}
+                                {% if m.silent_month %}
+                                <span class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-[9.5px] font-bold text-rose-200">🔇 0 msgs mes</span>
+                                {% endif %}
+                                {% if m.is_hiatus %}
+                                <span class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[9.5px] font-bold text-sky-200">🌙 Hiatus {{ m.hiatus_days }}d</span>
                                 {% endif %}
                             </div>
                             <p class="text-[11px] text-slate-300 mt-0.5 break-all">
@@ -274,10 +330,10 @@
                                 · <span class="text-slate-500 font-mono text-[10px]">ID {{ m.tg_id }}</span>
                             </p>
                             <p class="text-[10.5px] text-slate-400 mt-0.5">
-                                <span class="font-semibold {% if m.status == 'inactive' %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
-                                    {{ m.status_label }}
+                                <span class="font-semibold {% if m.silent_month %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
+                                    {{ m.last_msg_label }}
                                 </span>
-                                · {{ m.msg_week }} sem · {{ m.msg_month }} mes · {{ m.msg_total }} total
+                                · {{ m.msg_week }} sem · <strong class="{% if m.silent_month %}text-rose-300{% else %}text-white{% endif %}">{{ m.msg_month }} mes</strong> · {{ m.msg_total }} total · {{ m.posts_month }} posts · {{ m.rp_sessions }} roles
                             </p>
                         </div>
                     </div>
@@ -293,7 +349,8 @@
                             ✈️
                         </a>
                         {% endif %}
-                        {% if m.status == 'inactive' or m.status == 'warning' %}
+                        {% if not m.is_banned %}
+                        {% if m.silent_month or m.status == 'inactive' or m.status == 'warning' %}
                         <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
                             {% csrf_token %}
                             <input type="hidden" name="tg_id" value="{{ tg_id }}">
@@ -306,9 +363,10 @@
                             </button>
                         </form>
                         {% endif %}
+                        {% endif %}
                         <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ m.tg_id }}')"
                                 class="min-h-[34px] px-2.5 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200">
-                            Ficha
+                            📊 Ficha
                         </button>
                     </div>
                 </div>
@@ -719,7 +777,7 @@
                     <option value="">Selecciona un miembro...</option>
                     {% for m in members %}
                     <option value="{{ m.tg_id }}" {% if inspected_member and inspected_member.tg_id == m.tg_id %}selected{% endif %}>
-                        {{ m.username }} ({{ m.status_label }})
+                        {{ m.display_name }}{% if m.tg_handle %} (@{{ m.tg_handle }}){% endif %} — {{ m.msg_month }} msgs mes · {{ m.last_msg_label }}
                     </option>
                     {% endfor %}
                 </select>
@@ -749,6 +807,77 @@
                     {% for idl in inspected_member.idols %}
                     <span class="text-amber-200 font-semibold">{{ idl.stage_name }}</span>{% if not forloop.last %}, {% endif %}
                     {% endfor %}
+                </div>
+                {% endif %}
+
+                {% if inspected_activity %}
+                <!-- Monitor Individual de Actividad -->
+                <div class="p-3 rounded-xl bg-slate-950/90 border {% if inspected_activity.silent_month %}border-rose-400/40{% else %}border-emerald-400/30{% endif %} flex flex-col gap-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-bold text-white">📊 Monitor Individual — {{ inspected_activity.month_label }}</p>
+                            <p class="text-[10.5px] text-slate-400">
+                                Último mensaje: <strong class="{% if inspected_activity.silent_month %}text-rose-300{% else %}text-emerald-300{% endif %}">{{ inspected_activity.last_msg_label }}</strong> ({{ inspected_activity.last_msg_date_str }})
+                            </p>
+                        </div>
+                        {% if inspected_activity.silent_month %}
+                        <span class="px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-[10.5px] font-bold text-rose-200">🔇 0 msgs este mes</span>
+                        {% else %}
+                        <span class="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-[10.5px] font-bold text-emerald-200">💬 {{ inspected_activity.msg_month }} msgs este mes</span>
+                        {% endif %}
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                        <div class="p-2 rounded-lg bg-slate-900/90 border border-white/10">
+                            <p class="font-mono text-sm font-bold {% if inspected_activity.silent_month %}text-rose-300{% else %}text-white{% endif %} tabular-nums">{{ inspected_activity.msg_month }}</p>
+                            <p class="text-[9.5px] text-slate-400">Msgs mes · {{ inspected_activity.msg_week }} sem · {{ inspected_activity.msg_total }} tot</p>
+                        </div>
+                        <div class="p-2 rounded-lg bg-slate-900/90 border border-white/10">
+                            <p class="font-mono text-sm font-bold text-pink-200 tabular-nums">{{ inspected_activity.month_posts_all }}</p>
+                            <p class="text-[9.5px] text-slate-400">Posts mes · {{ inspected_activity.total_posts_all }} total</p>
+                        </div>
+                        <div class="p-2 rounded-lg bg-slate-900/90 border border-white/10">
+                            <p class="font-mono text-sm font-bold text-amber-200 tabular-nums">{{ inspected_activity.idol_sessions }}/{{ inspected_activity.client_sessions }}</p>
+                            <p class="text-[9.5px] text-slate-400">Roles (Idol/Cli) · {{ inspected_activity.avg_rating_str }}</p>
+                        </div>
+                        <div class="p-2 rounded-lg bg-slate-900/90 border border-white/10">
+                            <p class="font-mono text-sm font-bold text-sky-200 tabular-nums">{{ inspected_activity.stars_month }} ⭐</p>
+                            <p class="text-[9.5px] text-slate-400">Mes · Saldo {{ inspected_activity.stars_balance }} ({{ inspected_activity.stars_rank_name }})</p>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-300">
+                        <span>
+                            Posts mes: #Ig <strong>{{ inspected_activity.posts_month.ig|default:0 }}</strong> · #Of <strong>{{ inspected_activity.posts_month.of|default:0 }}</strong> · #Hot <strong>{{ inspected_activity.posts_month.hot|default:0 }}</strong> · #Antojo <strong>{{ inspected_activity.posts_month.antojo|default:0 }}</strong>
+                        </span>
+                        {% if inspected_activity.is_hiatus %}
+                        <span class="text-sky-300 font-semibold">🌙 En Hiatus ({{ inspected_activity.hiatus_days }}d rest.)</span>
+                        {% else %}
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="moderacion">
+                            <input type="hidden" name="inspect" value="{{ inspected_member.tg_id }}">
+                            <input type="hidden" name="action" value="ping_inactive">
+                            <input type="hidden" name="target_tg_id" value="{{ inspected_member.tg_id }}">
+                            <button type="submit" class="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 font-bold text-[10.5px]">
+                                📩 Avisar actividad por DM
+                            </button>
+                        </form>
+                        {% endif %}
+                    </div>
+
+                    {% if inspected_activity.recent_rp %}
+                    <div class="pt-1.5 border-t border-white/10 flex flex-col gap-1">
+                        <p class="text-[10px] font-semibold text-slate-400">Últimas citas / roles:</p>
+                        {% for rp_s in inspected_activity.recent_rp %}
+                        <p class="text-[10.5px] text-slate-300 font-mono">
+                            #{{ rp_s.id }} · {{ rp_s.role_side }} con {{ rp_s.partner_label }} · {{ rp_s.duration_str }}{% if rp_s.rating %} · ⭐ {{ rp_s.rating }}/10{% endif %} · {{ rp_s.date_str }}
+                        </p>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
                 </div>
                 {% endif %}
 
@@ -849,6 +978,44 @@
                     </button>
                 </form>
                 {% endif %}
+
+                <!-- Panel rápido de llamados de atención del Bot -->
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
+                      class="rounded-xl bg-fuchsia-950/35 border border-fuchsia-400/30 p-3 flex flex-col gap-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="back_tab" value="moderacion">
+                    <input type="hidden" name="inspect" value="{{ inspected_member.tg_id }}">
+                    <input type="hidden" name="target_tg_id" value="{{ inspected_member.tg_id }}">
+                    <input type="hidden" name="action" value="staff_quick_notice">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-[11px] font-bold text-fuchsia-200">📢 Panel Rápido del Bot (Llamado de Atención)</p>
+                        <span class="text-[10px] text-fuchsia-300/80 font-mono">/aviso</span>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        <button type="submit" name="notice_kind" value="name"
+                                class="min-h-[38px] px-2 rounded-xl bg-slate-900/90 hover:bg-fuchsia-900/60 border border-fuchsia-400/35 text-fuchsia-100 font-bold text-[11px]">
+                            🪪 Falta nombre
+                        </button>
+                        <button type="submit" name="notice_kind" value="photo"
+                                class="min-h-[38px] px-2 rounded-xl bg-slate-900/90 hover:bg-fuchsia-900/60 border border-fuchsia-400/35 text-fuchsia-100 font-bold text-[11px]">
+                            📷 Falta foto
+                        </button>
+                        <button type="submit" name="notice_kind" value="sheet"
+                                class="min-h-[38px] px-2 rounded-xl bg-slate-900/90 hover:bg-fuchsia-900/60 border border-fuchsia-400/35 text-fuchsia-100 font-bold text-[11px]">
+                            📝 Falta planilla
+                        </button>
+                        <button type="submit" name="notice_kind" value="all"
+                                class="min-h-[38px] px-2 rounded-xl bg-amber-400/90 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px]">
+                            ⚠️ Faltan los 3
+                        </button>
+                    </div>
+                    <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none pt-0.5">
+                        <input type="checkbox" name="also_group" value="1" checked class="accent-fuchsia-400 rounded">
+                        <span>Transmitir también en el grupo oficial (además de intentar por DM)</span>
+                    </label>
+                </form>
 
                 <!-- Acciones de moderación -->
                 <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2">
@@ -2356,6 +2523,7 @@ function switchStaffTab(tab) {
 
 const CMP_STORAGE_KEY = 'celestia_staff_cmp_checked_v1';
 let staffRoleFilter = 'all';
+let staffActFilter = 'all';
 let hideCheckedMembers = false;
 let membersExpanded = false;
 
@@ -2405,12 +2573,31 @@ function toggleExpandMemberList() {
     const box = document.getElementById('staffMemberListContainer');
     const btn = document.getElementById('btnToggleExpandMembers');
     if (box) {
-        box.classList.toggle('max-h-[500px]', !membersExpanded);
+        box.classList.toggle('max-h-[540px]', !membersExpanded);
         box.classList.toggle('overflow-y-auto', !membersExpanded);
     }
     if (btn) {
-        btn.textContent = membersExpanded ? '⤡ Compactar lista' : '⤢ Expandir lista';
+        btn.textContent = membersExpanded ? '⤡ Compactar' : '⤢ Expandir';
     }
+}
+
+function setStaffActFilter(actKey) {
+    staffActFilter = actKey;
+    document.querySelectorAll('.staff-act-btn').forEach(btn => {
+        const k = btn.getAttribute('data-act-filter');
+        const active = (k === actKey);
+        if (active) {
+            btn.className = 'staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ' + (k === 'silent' ? 'bg-rose-500 text-white' : 'bg-amber-400 text-slate-950');
+        } else {
+            const cls = k === 'silent' ? 'bg-rose-950/60 border border-rose-400/40 text-rose-200'
+                : k === 'active_month' ? 'bg-slate-900 border border-white/15 text-emerald-200'
+                : k === 'risk' ? 'bg-slate-900 border border-white/15 text-amber-200'
+                : k === 'hiatus' ? 'bg-slate-900 border border-white/15 text-sky-200'
+                : 'bg-slate-900 border border-white/15 text-slate-300';
+            btn.className = 'staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ' + cls;
+        }
+    });
+    applyStaffMemberView();
 }
 
 function setStaffRoleFilter(roleKey) {
@@ -2424,15 +2611,52 @@ function setStaffRoleFilter(roleKey) {
     applyStaffMemberView();
 }
 
+function copySilentMonthList() {
+    const rows = Array.from(document.querySelectorAll('#staffMemberListContainer .staff-member-row'));
+    const silentLines = [];
+    rows.forEach(r => {
+        if (r.getAttribute('data-silent') === '1') {
+            const disp = r.getAttribute('data-display') || '';
+            const h = r.getAttribute('data-handle') || 'sin @';
+            const role = r.getAttribute('data-role') === 'idol' ? 'Idol' : (r.getAttribute('data-role') === 'staff' ? 'Staff' : 'Cliente');
+            const hiatus = r.getAttribute('data-hiatus') === '1' ? ' [Hiatus]' : '';
+            const lastMsg = r.getAttribute('data-last-msg') || 'Sin mensajes';
+            silentLines.push(`• ${disp} (${h}) — ${role}${hiatus} · ${lastMsg}`);
+        }
+    });
+    const out = silentLines.length
+        ? `🔇 Miembros con 0 mensajes este mes (${silentLines.length}):\n` + silentLines.join('\n')
+        : '✨ No hay miembros con 0 mensajes este mes.';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(out).then(() => {
+            const btn = document.getElementById('btnCopySilentList');
+            if (btn) {
+                const prev = btn.textContent;
+                btn.textContent = `✅ Copiados (${silentLines.length})`;
+                setTimeout(() => { btn.textContent = prev; }, 2200);
+            }
+        }).catch(() => {});
+    }
+}
+
 function applyStaffMemberView() {
     const container = document.getElementById('staffMemberListContainer');
     if (!container) return;
     const q = (document.getElementById('staffMemberFilter')?.value || '').trim().toLowerCase();
-    const sortMode = document.getElementById('staffMemberSort')?.value || 'az';
+    const sortMode = document.getElementById('staffMemberSort')?.value || 'silent_first';
     const checkedSet = _loadCheckedSet();
     const rows = Array.from(container.querySelectorAll('.staff-member-row'));
 
     rows.sort((a, b) => {
+        if (sortMode === 'silent_first') {
+            const sa = Number(b.getAttribute('data-silent') || 0) - Number(a.getAttribute('data-silent') || 0);
+            if (sa !== 0) return sa;
+            const mm = Number(a.getAttribute('data-msg-month') || 0) - Number(b.getAttribute('data-msg-month') || 0);
+            if (mm !== 0) return mm;
+            const dm = Number(b.getAttribute('data-days-nomsg') || 0) - Number(a.getAttribute('data-days-nomsg') || 0);
+            if (dm !== 0) return dm;
+            return (a.getAttribute('data-name') || '').localeCompare(b.getAttribute('data-name') || '', 'es', { sensitivity: 'base' });
+        }
         if (sortMode === 'az') {
             const na = (a.getAttribute('data-name') || '').localeCompare(b.getAttribute('data-name') || '', 'es', { sensitivity: 'base' });
             if (na !== 0) return na;
@@ -2464,15 +2688,24 @@ function applyStaffMemberView() {
 
         const hay = row.getAttribute('data-search') || '';
         const role = row.getAttribute('data-role') || 'cliente';
+        const status = row.getAttribute('data-status') || 'active';
+        const isSilent = row.getAttribute('data-silent') === '1';
+        const isHiatus = row.getAttribute('data-hiatus') === '1';
         const noHandle = row.getAttribute('data-nohandle') === '1';
 
         let matchRole = true;
         if (staffRoleFilter === 'nohandle') matchRole = noHandle;
         else if (staffRoleFilter !== 'all') matchRole = (role === staffRoleFilter);
 
+        let matchAct = true;
+        if (staffActFilter === 'silent') matchAct = isSilent;
+        else if (staffActFilter === 'active_month') matchAct = !isSilent;
+        else if (staffActFilter === 'risk') matchAct = (status === 'inactive' || status === 'warning');
+        else if (staffActFilter === 'hiatus') matchAct = isHiatus;
+
         const matchQuery = !q || hay.includes(q);
         const matchHide = !(hideCheckedMembers && isChecked);
-        const show = matchRole && matchQuery && matchHide;
+        const show = matchRole && matchAct && matchQuery && matchHide;
 
         row.classList.toggle('hidden', !show);
         if (show) {

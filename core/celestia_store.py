@@ -100,6 +100,8 @@ def _get_json(key, default):
             merged = json.loads(json.dumps(default))
             merged.update(data)
             return merged
+        if isinstance(default, list) and not isinstance(data, list):
+            return json.loads(json.dumps(default))
         return data
     except Exception:
         return json.loads(json.dumps(default))
@@ -246,6 +248,7 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
         'msg_week': 0,
         'week_key': week_key,
         'last_seen': _now_iso(),
+        'last_msg_at': now.isoformat() if is_group_msg else '',
         'hiatus_reason': '',
     })
     if username:
@@ -264,6 +267,7 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
         rec['msg_total'] = int(rec.get('msg_total', 0)) + 1
         rec['msg_month'] = int(rec.get('msg_month', 0)) + 1
         rec['msg_week'] = int(rec.get('msg_week', 0)) + 1
+        rec['last_msg_at'] = now.isoformat()
     rec['last_seen'] = now.isoformat()
     _set_json(key, rec)
 
@@ -972,6 +976,10 @@ def get_all_member_activities(idols_by_tg=None):
         if not last_dt and role and role.created_at:
             last_dt = role.created_at
         days_inactive = max(0, (now - last_dt).days) if last_dt else 999
+        last_msg_dt = _parse_iso(rec.get('last_msg_at'))
+        if not last_msg_dt and int(rec.get('msg_total', 0) or 0) > 0:
+            last_msg_dt = _parse_iso(rec.get('last_seen'))
+        days_no_msg = max(0, (now - last_msg_dt).days) if last_msg_dt else 999
 
         is_hiatus = bool(prof and prof.is_shield_active)
         hiatus_days = prof.days_of_shield_remaining if is_hiatus else 0
@@ -1031,6 +1039,18 @@ def get_all_member_activities(idols_by_tg=None):
                 idol_names_list.append(_sn)
         idol_names_str = ', '.join(idol_names_list)
 
+        msg_total_val = int(rec.get('msg_total', 0) or 0)
+        if not last_msg_dt and msg_total_val == 0:
+            last_msg_label = 'Nunca habló'
+            last_msg_date_str = 'Sin mensajes'
+        else:
+            if days_no_msg == 0:
+                last_msg_label = 'Hoy'
+            elif days_no_msg == 1:
+                last_msg_label = 'Ayer'
+            else:
+                last_msg_label = f'Hace {days_no_msg}d'
+            last_msg_date_str = timezone.localtime(last_msg_dt).strftime('%d/%m %H:%M') if last_msg_dt else 'Sin mensajes'
         members.append({
             'tg_id': uid,
             'username': username,
@@ -1041,11 +1061,16 @@ def get_all_member_activities(idols_by_tg=None):
             'role_group': role_group,
             'role_label': role_label,
             'idol_names': idol_names_str,
-            'msg_total': int(rec.get('msg_total', 0)),
+            'msg_total': msg_total_val,
             'msg_month': msg_month,
             'msg_week': msg_week,
+            'silent_month': bool(msg_month == 0),
             'days_inactive': days_inactive,
+            'days_no_msg': days_no_msg,
             'last_seen': last_dt,
+            'last_msg_at': last_msg_dt,
+            'last_msg_label': last_msg_label,
+            'last_msg_date_str': last_msg_date_str,
             'status': status,
             'status_label': status_label,
             'is_hiatus': is_hiatus,
@@ -1110,14 +1135,30 @@ def get_group_analytics():
     for item in days_series:
         item['pct'] = max(6, int((item['count'] / max_day) * 100)) if item['count'] > 0 else 4
 
+    days_dict = stats.get('days', {}) or {}
+    joins_dict = stats.get('joins', {}) or {}
+    leaves_dict = stats.get('leaves', {}) or {}
+    today_str = now.strftime('%Y-%m-%d')
+    month_prefix = now.strftime('%Y-%m-')
+    today_count = int(days_dict.get(today_str, 0) or 0)
+    total_30d = sum(int(v or 0) for v in days_dict.values())
+    total_month = sum(int(v or 0) for k, v in days_dict.items() if str(k).startswith(month_prefix))
+    joins_30d = sum(int(v or 0) for v in joins_dict.values())
+    leaves_30d = sum(int(v or 0) for v in leaves_dict.values())
     hours = stats.get('hours', {})
     peak_hour = max(hours.items(), key=lambda x: x[1])[0] + ':00' if hours else 'Sin datos'
     return {
         'days_series': days_series,
+        'today_count': today_count,
         'total_7d': total_7d,
+        'total_month': total_month,
+        'total_30d': total_30d,
         'joins_7d': joins_7d,
         'leaves_7d': leaves_7d,
+        'joins_30d': joins_30d,
+        'leaves_30d': leaves_30d,
         'peak_hour': peak_hour,
+        'month_label': _format_month_label_es(now.strftime('%Y-%m')),
     }
 
 
@@ -2686,7 +2727,9 @@ def _default_post_music(tg_id):
         'username': '',
         'first_name': '',
         'week_key': _current_week_key(),
+        'month_key': _current_act_month_key(),
         'posts_total': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0},
+        'posts_month': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0},
         'posts_week': {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0},
         'recent_dedup': [],
         'artists': {},
@@ -2703,10 +2746,17 @@ def _load_post_music(tg_id):
     uid = int(tg_id)
     rec = _get_json(f'postmusic:{uid}', _default_post_music(uid))
     week_key = _current_week_key()
+    month_key = _current_act_month_key()
     if rec.get('week_key') != week_key:
         rec['week_key'] = week_key
         rec['posts_week'] = {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}
-    for bucket in ('posts_total', 'posts_week'):
+    if rec.get('month_key') != month_key:
+        if not rec.get('month_key') and rec.get('week_key') == week_key and isinstance(rec.get('posts_week'), dict):
+            rec['posts_month'] = {k: int(rec['posts_week'].get(k, 0)) for k in POST_HASHTAG_KEYS}
+        else:
+            rec['posts_month'] = {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}
+        rec['month_key'] = month_key
+    for bucket in ('posts_total', 'posts_month', 'posts_week'):
         b = rec.get(bucket)
         if not isinstance(b, dict):
             b = {}
@@ -2850,6 +2900,7 @@ def record_hashtag_posts(tg_id, raw_text, media_group_id='', msg_id=None, userna
         if (mg_token and mg_token in dedup_list) or (msg_token and msg_token in dedup_list):
             continue
         rec['posts_total'][tag] = int(rec['posts_total'].get(tag, 0)) + 1
+        rec['posts_month'][tag] = int(rec['posts_month'].get(tag, 0)) + 1
         rec['posts_week'][tag] = int(rec['posts_week'].get(tag, 0)) + 1
         if mg_token:
             dedup_list.append(mg_token)
@@ -3105,15 +3156,19 @@ def get_member_profile_summary(tg_id):
         item['pct'] = max(12, min(100, int(round((int(item.get('count', 0)) / max(1, max_artist_count)) * 100))))
 
     posts_total = rec['posts_total']
+    posts_month = rec['posts_month']
     posts_week = rec['posts_week']
     total_posts_all = sum(int(posts_total.get(k, 0)) for k in POST_HASHTAG_KEYS)
+    month_posts_all = sum(int(posts_month.get(k, 0)) for k in POST_HASHTAG_KEYS)
     week_posts_all = sum(int(posts_week.get(k, 0)) for k in POST_HASHTAG_KEYS)
 
     return {
         'tg_id': int(tg_id),
         'posts_total': posts_total,
+        'posts_month': posts_month,
         'posts_week': posts_week,
         'total_posts_all': total_posts_all,
+        'month_posts_all': month_posts_all,
         'week_posts_all': week_posts_all,
         'top_artists': top_artists,
         'top_song': top_songs[0] if top_songs else None,
@@ -3129,6 +3184,7 @@ def get_member_profile_summary(tg_id):
 def get_all_post_music_map():
     """Carga en UNA sola consulta SQL los posts por hashtag y gustos musicales de todos los miembros."""
     week_key = _current_week_key()
+    month_key = _current_act_month_key()
     result = {}
     for row in KingdomSetting.objects.filter(key__startswith='postmusic:'):
         try:
@@ -3138,6 +3194,12 @@ def get_all_post_music_map():
             continue
         posts_total = rec.get('posts_total') or {k: 0 for k in POST_HASHTAG_KEYS}
         posts_week = rec.get('posts_week') if rec.get('week_key') == week_key else {k: 0 for k in POST_HASHTAG_KEYS}
+        if rec.get('month_key') == month_key and isinstance(rec.get('posts_month'), dict):
+            posts_month = rec.get('posts_month')
+        elif not rec.get('month_key') and rec.get('week_key') == week_key:
+            posts_month = posts_week
+        else:
+            posts_month = {k: 0 for k in POST_HASHTAG_KEYS}
         artists_dict = rec.get('artists') or {}
         songs_dict = rec.get('songs') or {}
         top_artist = ''
@@ -3153,8 +3215,10 @@ def get_all_post_music_map():
         manual_song = rec.get('manual_song') or ''
         result[uid] = {
             'posts_total': posts_total,
+            'posts_month': posts_month,
             'posts_week': posts_week,
             'total_posts': sum(int(posts_total.get(k, 0)) for k in POST_HASHTAG_KEYS),
+            'month_posts': sum(int(posts_month.get(k, 0)) for k in POST_HASHTAG_KEYS),
             'week_posts': sum(int(posts_week.get(k, 0)) for k in POST_HASHTAG_KEYS),
             'fav_artist': top_artist or manual_groups_csv,
             'fav_track': top_song or manual_song,
@@ -8735,7 +8799,7 @@ def play_casino_roulette(tg_id, bet_raw, bet_type, bet_number=None, display_name
     if err:
         return None, err
 
-    bt = (bet_type or '').strip().lower()
+    bt = str(bet_type or '').strip().lower()
     if bt not in ('red', 'black', 'even', 'odd', 'low', 'high', 'zero', 'number'):
         return None, "Tipo de apuesta de ruleta inválido."
 
@@ -8814,7 +8878,7 @@ def play_casino_dice(tg_id, bet_raw, pick_type, pick_number=None, display_name='
     if err:
         return None, err
 
-    pt = (pick_type or '').strip().lower()
+    pt = str(pick_type or '').strip().lower()
     if pt not in ('low', 'high', 'even', 'odd', 'exact'):
         return None, "Elige Bajo (1-3), Alto (4-6), Par, Impar o Número exacto."
 
@@ -9012,7 +9076,7 @@ def play_casino_bj_deal(tg_id, bet_raw, display_name=''):
 def play_casino_bj_action(tg_id, move, display_name=''):
     uid = int(tg_id)
     key = str(uid)
-    mv = (move or '').strip().lower()
+    mv = str(move or '').strip().lower()
     if mv not in ('hit', 'stand', 'double'):
         return None, "Acción de Blackjack inválida."
 
@@ -9039,6 +9103,8 @@ def play_casino_bj_action(tg_id, move, display_name=''):
             return None, "No tienes fichas suficientes para doblar."
         w['chips'] = int(w.get('chips') or 0) - extra
         state['bet'] = extra * 2
+        if not deck:
+            deck = _bj_new_deck()
         player.append(deck.pop())
         pv = _bj_hand_value(player)
         if pv > 21:
@@ -9046,6 +9112,8 @@ def play_casino_bj_action(tg_id, move, display_name=''):
         mv = 'stand'
 
     if mv == 'hit':
+        if not deck:
+            deck = _bj_new_deck()
         player.append(deck.pop())
         pv = _bj_hand_value(player)
         if pv > 21:
@@ -9783,3 +9851,497 @@ def accept_idol_plot_applicant(plot_id, idol_tg_id, client_tg_id):
     _save_rp_sessions(sessions)
     close_idol_plot(plot_id, uid_i, is_staff=False)
     return dict(session), plot, ''
+
+
+# ==============================================================================
+# PANEL DE AVISOS RÁPIDOS DE STAFF (FALTA NOMBRE / FOTO / PLANILLA)
+# ==============================================================================
+STAFF_NOTICE_PANELS_KEY = 'celestia_staff_notice_panels_v1'
+
+STAFF_NOTICE_KIND_META = {
+    'name': ('🪪 Falta nombre', 'nombre o personaje'),
+    'photo': ('📷 Falta foto', 'foto de perfil o imagen de ficha'),
+    'sheet': ('📝 Falta planilla', 'planilla / entrevista de ingreso'),
+    'all': ('⚠️ Faltan los 3', 'nombre, foto y planilla'),
+}
+
+
+def save_staff_notice_panel_ctx(ctx):
+    uid = int(ctx.get('target_uid') or 0)
+    if not uid:
+        return ''
+    with _locked_setting_tx(STAFF_NOTICE_PANELS_KEY):
+        raw = _get_json(STAFF_NOTICE_PANELS_KEY, {'seq': 1, 'items': {}})
+        if not isinstance(raw, dict):
+            raw = {'seq': 1, 'items': {}}
+        seq = int(raw.get('seq') or 1)
+        items = raw.get('items') if isinstance(raw.get('items'), dict) else {}
+        pid = f"p{seq}"
+        raw['seq'] = seq + 1
+        entry = {
+            'id': pid,
+            'target_uid': uid,
+            'target_label': str(ctx.get('target_label') or f"Miembro_{str(uid)[-4:]}")[:80],
+            'group_chat_id': int(ctx.get('group_chat_id') or 0),
+            'thread_id': int(ctx.get('thread_id') or 0),
+            'reply_to_msg_id': int(ctx.get('reply_to_msg_id') or 0),
+            'also_group': bool(ctx.get('also_group', True)),
+            'staff_uid': int(ctx.get('staff_uid') or 0),
+            'sent_log': [],
+            'created_at': _now_iso(),
+        }
+        items[pid] = entry
+        if len(items) > 45:
+            keys_sorted = sorted(items.keys(), key=lambda k: int(k[1:]) if k.startswith('p') and k[1:].isdigit() else 0)
+            for k_old in keys_sorted[:-45]:
+                items.pop(k_old, None)
+        raw['items'] = items
+        _set_json(STAFF_NOTICE_PANELS_KEY, raw)
+    return pid
+
+
+def get_staff_notice_panel_ctx(panel_id):
+    raw = _get_json(STAFF_NOTICE_PANELS_KEY, {'items': {}})
+    items = raw.get('items') if isinstance(raw, dict) and isinstance(raw.get('items'), dict) else {}
+    row = items.get(str(panel_id or ''))
+    return dict(row) if isinstance(row, dict) else None
+
+
+def update_staff_notice_panel_ctx(panel_id, updater_fn):
+    pid = str(panel_id or '')
+    with _locked_setting_tx(STAFF_NOTICE_PANELS_KEY):
+        raw = _get_json(STAFF_NOTICE_PANELS_KEY, {'seq': 1, 'items': {}})
+        items = raw.get('items') if isinstance(raw, dict) and isinstance(raw.get('items'), dict) else {}
+        cur = items.get(pid)
+        if not isinstance(cur, dict):
+            return None
+        updated = updater_fn(dict(cur))
+        if updated is None:
+            items.pop(pid, None)
+        else:
+            items[pid] = updated
+        raw['items'] = items
+        _set_json(STAFF_NOTICE_PANELS_KEY, raw)
+    return updated
+
+
+def build_staff_notice_payload(kind, target_uid, target_label='', app_url='', bot_username='', for_group=False):
+    import html as _h
+    from django.conf import settings
+    norm_kind = {
+        'nombre': 'name', 'name': 'name',
+        'foto': 'photo', 'photo': 'photo',
+        'planilla': 'sheet', 'entrevista': 'sheet', 'sheet': 'sheet',
+        'all': 'all', 'todos': 'all',
+    }.get((kind or '').strip().lower(), 'all')
+    uid = int(target_uid or 0)
+    lbl = (target_label or '').strip() or f"Miembro_{str(uid)[-4:]}"
+    if lbl.startswith('@'):
+        mention_html = _h.escape(lbl)
+    else:
+        mention_html = f'<a href="tg://user?id={uid}">{_h.escape(lbl)}</a>'
+
+    clean_app = (app_url or getattr(settings, 'APP_URL', '') or '').strip().rstrip('/')
+    bot_u = (bot_username or getattr(settings, 'TELEGRAM_BOT_USERNAME', '') or '').strip().lstrip('@')
+    idols_url = f"{clean_app}/celestia/idols/?tg_id={uid}" if clean_app else ""
+    sheet_url = (
+        f"https://t.me/{bot_u}?start=entrevista"
+        if (for_group and bot_u)
+        else (f"{clean_app}/celestia/entrevista/?tg_id={uid}" if clean_app else "")
+    )
+
+    kb = []
+    if norm_kind == 'name':
+        txt = (
+            f"📢 <b>Recordatorio del Staff — Celestia</b> ✨\n\n"
+            f"Hola {mention_html}, aún <b>te falta colocar tu nombre / personaje</b> para completar tu perfil en el grupo.\n\n"
+            f"Por favor actualiza tu nombre o registra tu personaje en el catálogo."
+        )
+        if idols_url:
+            kb.append([{'text': '🪪 Ir al Catálogo de Idols', 'url': idols_url}])
+    elif norm_kind == 'photo':
+        txt = (
+            f"📢 <b>Recordatorio del Staff — Celestia</b> ✨\n\n"
+            f"Hola {mention_html}, aún <b>te falta colocar tu foto</b> (de perfil en Telegram y/o en tu ficha).\n\n"
+            f"Por favor súbela lo antes posible para que tu perfil esté completo."
+        )
+        if idols_url:
+            kb.append([{'text': '📷 Subir Foto en Catálogo', 'url': idols_url}])
+    elif norm_kind == 'sheet':
+        txt = (
+            f"📢 <b>Recordatorio del Staff — Celestia</b> ✨\n\n"
+            f"Hola {mention_html}, aún <b>te falta enviar tu planilla / entrevista</b> de ingreso en Celestia.\n\n"
+            f"Por favor complétala ahora tocando el botón de abajo o escribiendo <code>/entrevista</code> al bot."
+        )
+        if sheet_url:
+            kb.append([{'text': '📝 Llenar Planilla / Entrevista', 'url': sheet_url}])
+    else:
+        txt = (
+            f"📢 <b>Recordatorio del Staff — Celestia</b> ✨\n\n"
+            f"Hola {mention_html}, el Staff revisó tu perfil y te recuerda completar estos puntos pendientes:\n"
+            f"• 🪪 <b>Nombre / personaje</b>\n"
+            f"• 📷 <b>Foto de perfil / ficha</b>\n"
+            f"• 📝 <b>Planilla / entrevista</b> (<code>/entrevista</code>)\n\n"
+            f"Por favor complétalos cuanto antes desde los botones de abajo."
+        )
+        row = []
+        if sheet_url:
+            row.append({'text': '📝 Llenar Planilla', 'url': sheet_url})
+        if idols_url:
+            row.append({'text': '🎀 Ir al Catálogo', 'url': idols_url})
+        if row:
+            kb.append(row)
+
+    label_human = STAFF_NOTICE_KIND_META[norm_kind][0]
+    return norm_kind, label_human, txt, kb
+
+
+def dispatch_staff_quick_notice(
+    kind,
+    target_uid,
+    target_label='',
+    staff_uid=0,
+    staff_label='',
+    group_chat_id=None,
+    thread_id=None,
+    reply_to_message_id=None,
+    also_group=True,
+    app_url='',
+):
+    from core.telegram_notify import send_telegram_msg_result
+    from core.models import AdminAuditLog
+
+    uid = int(target_uid or 0)
+    if not uid:
+        return False, False, False, 'Usuario inválido'
+
+    resolved_lbl = (target_label or '').strip()
+    if not resolved_lbl:
+        ident = get_member_identity_history(uid)
+        resolved_lbl = ident.get('current_username') or ident.get('current_name') or f"Miembro_{str(uid)[-4:]}"
+
+    norm_kind, kind_lbl, dm_txt, dm_kb = build_staff_notice_payload(
+        kind, uid, resolved_lbl, app_url=app_url, for_group=False
+    )
+    res_dm = send_telegram_msg_result(
+        chat_id=uid,
+        text=dm_txt,
+        inline_keyboard=dm_kb or None,
+    )
+    dm_ok = bool(isinstance(res_dm, dict) and res_dm.get('ok'))
+
+    grp_ok = False
+    if also_group and group_chat_id:
+        _, _, grp_txt, grp_kb = build_staff_notice_payload(
+            norm_kind, uid, resolved_lbl, app_url=app_url, for_group=True
+        )
+        res_grp = send_telegram_msg_result(
+            chat_id=int(group_chat_id),
+            text=grp_txt,
+            inline_keyboard=grp_kb or None,
+            message_thread_id=int(thread_id) if thread_id else None,
+            reply_to_message_id=int(reply_to_message_id) if reply_to_message_id else None,
+        )
+        grp_ok = bool(isinstance(res_grp, dict) and res_grp.get('ok'))
+
+    ok_any = dm_ok or grp_ok
+    if staff_uid:
+        try:
+            AdminAuditLog.objects.create(
+                admin_tg_id=int(staff_uid),
+                action='STAFF_QUICK_NOTICE',
+                target_tg_id=uid,
+                details=f"Aviso rápido ({kind_lbl}) para {resolved_lbl} [Grupo={grp_ok}, DM={dm_ok}]",
+            )
+        except Exception:
+            pass
+    return ok_any, dm_ok, grp_ok, kind_lbl
+
+
+# ==============================================================================
+# MONITOR GENERAL E INDIVIDUAL DE ACTIVIDAD (MENSUAL / SILENCIOSOS DEL MES)
+# ==============================================================================
+
+def build_member_activity_dossier(tg_id):
+    """Construye el desglose completo de actividad individual para el Staff (mensajes, posts, rol y estrellas)."""
+    uid = int(tg_id or 0)
+    now = timezone.now()
+    act = get_member_activity(uid)
+    pm = get_member_profile_summary(uid)
+    rp = get_rp_user_stats(uid)
+    prof = UserProfile.objects.filter(telegram_user_id=uid).first()
+    role = UserRole.objects.filter(telegram_id=uid).first()
+
+    last_seen_dt = _parse_iso(act.get('last_seen'))
+    last_msg_dt = _parse_iso(act.get('last_msg_at'))
+    if not last_msg_dt and int(act.get('msg_total', 0) or 0) > 0:
+        last_msg_dt = last_seen_dt
+    if not last_seen_dt and role and role.created_at:
+        last_seen_dt = role.created_at
+
+    days_no_msg = max(0, (now - last_msg_dt).days) if last_msg_dt else 999
+    days_inactive = max(0, (now - last_seen_dt).days) if last_seen_dt else 999
+    msg_total = int(act.get('msg_total', 0) or 0)
+    msg_month = int(act.get('msg_month', 0) or 0)
+    msg_week = int(act.get('msg_week', 0) or 0)
+
+    if not last_msg_dt and msg_total == 0:
+        last_msg_label = 'Nunca habló en el grupo'
+        last_msg_date_str = 'Sin mensajes registrados'
+    else:
+        if days_no_msg == 0:
+            last_msg_label = 'Hoy'
+        elif days_no_msg == 1:
+            last_msg_label = 'Ayer'
+        else:
+            last_msg_label = f'Hace {days_no_msg} días'
+        last_msg_date_str = timezone.localtime(last_msg_dt).strftime('%d/%m/%Y %H:%M') if last_msg_dt else 'Sin mensajes'
+
+    is_hiatus = bool(prof and prof.is_shield_active)
+    hiatus_days = prof.days_of_shield_remaining if is_hiatus else 0
+    hiatus_reason = (act.get('hiatus_reason') or '') if is_hiatus else ''
+
+    recent_rp = []
+    try:
+        all_rp_sess = _load_rp_sessions()
+        rel_sess = [
+            s for s in all_rp_sess.values()
+            if isinstance(s, dict) and (
+                int(s.get('idol_tg_id') or 0) == uid or int(s.get('client_tg_id') or 0) == uid
+            )
+        ]
+        rel_sess.sort(key=lambda s: int(s.get('id') or 0), reverse=True)
+        for s in rel_sess[:4]:
+            is_idol_role = int(s.get('idol_tg_id') or 0) == uid
+            recent_rp.append({
+                'id': s.get('id'),
+                'status': s.get('status'),
+                'role_side': 'Idol' if is_idol_role else 'Cliente',
+                'partner_label': s.get('client_handle') if is_idol_role else (s.get('idol_stage_name') or s.get('idol_handle') or 'Idol'),
+                'duration_str': format_rp_minutes(int(s.get('duration_minutes') or 0)) if s.get('duration_minutes') else 'En curso',
+                'rating': s.get('rating'),
+                'date_str': (s.get('ended_at') or s.get('created_at') or '')[:10],
+            })
+    except Exception:
+        recent_rp = []
+
+    stars_balance = 0
+    stars_month = 0
+    stars_rank_name = 'Sin rango'
+    stars_rank_icon = '⭐'
+    try:
+        from core import stars_store
+        cfg_s = stars_store.get_stars_config()
+        w_all = stars_store._load_wallets()
+        w_u = w_all.get(str(uid))
+        if isinstance(w_u, dict):
+            mk_s = stars_store._month_key()
+            stars_balance = int(w_u.get('balance', 0) or 0)
+            stars_month = int(w_u.get('month_stars', 0) or 0) if w_u.get('month_key') == mk_s else 0
+            rk_info = stars_store.compute_rank_info(stars_month, cfg_s.get('ranks'))
+            if isinstance(rk_info, dict):
+                stars_rank_name = rk_info.get('current_name') or rk_info.get('name') or 'Trainee'
+                stars_rank_icon = rk_info.get('current_icon') or rk_info.get('icon') or '⭐'
+    except Exception:
+        pass
+
+    return {
+        'tg_id': uid,
+        'month_key': act.get('month_key') or _current_act_month_key(),
+        'month_label': _format_month_label_es(act.get('month_key') or _current_act_month_key()),
+        'msg_week': msg_week,
+        'msg_month': msg_month,
+        'msg_total': msg_total,
+        'silent_month': bool(msg_month == 0),
+        'days_no_msg': days_no_msg,
+        'days_inactive': days_inactive,
+        'last_msg_label': last_msg_label,
+        'last_msg_date_str': last_msg_date_str,
+        'is_hiatus': is_hiatus,
+        'hiatus_days': hiatus_days,
+        'hiatus_reason': hiatus_reason,
+        'posts_week': pm.get('posts_week') or {},
+        'posts_month': pm.get('posts_month') or {},
+        'posts_total': pm.get('posts_total') or {},
+        'week_posts_all': int(pm.get('week_posts_all', 0) or 0),
+        'month_posts_all': int(pm.get('month_posts_all', 0) or 0),
+        'total_posts_all': int(pm.get('total_posts_all', 0) or 0),
+        'idol_sessions': int(rp.get('idol_sessions', 0) or 0),
+        'idol_hours_str': rp.get('idol_hours_str') or '0m',
+        'avg_rating_str': rp.get('avg_rating_str') or 'Sin notas',
+        'client_sessions': int(rp.get('client_sessions', 0) or 0),
+        'client_hours_str': rp.get('client_hours_str') or '0m',
+        'recent_rp': recent_rp,
+        'stars_balance': stars_balance,
+        'stars_month': stars_month,
+        'stars_rank_name': stars_rank_name,
+        'stars_rank_icon': stars_rank_icon,
+    }
+
+
+def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url='', staff_uid=0):
+    """Construye reporte paginado de actividad mensual y silenciosos (0 msgs en el mes) para DM del Staff."""
+    import html as _h
+    from collections import defaultdict as _dd
+    idols_map = _dd(list)
+    for idl in IdolProfile.objects.all().order_by('stage_name'):
+        idols_map[idl.telegram_user_id].append({
+            'id': idl.id,
+            'stage_name': idl.stage_name,
+            'group': idl.group or '',
+        })
+    all_members = [m for m in get_all_member_activities(idols_by_tg=idols_map) if not m.get('is_banned')]
+    analytics = get_group_analytics()
+    month_lbl = analytics.get('month_label') or _format_month_label_es()
+
+    total_m = len(all_members)
+    silent_all = [m for m in all_members if m.get('silent_month')]
+    silent_idols = [m for m in silent_all if m.get('role_group') == 'idol']
+    silent_clients = [m for m in silent_all if m.get('role_group') == 'cliente']
+    hiatus_cnt = sum(1 for m in all_members if m.get('is_hiatus'))
+    active_month_cnt = total_m - len(silent_all)
+
+    fmode = (filter_mode or 'silent').strip().lower()
+    if fmode not in ('silent', 'silent_idols', 'silent_clients', 'all'):
+        fmode = 'silent'
+
+    if fmode == 'silent':
+        rows = list(silent_all)
+        sub_title = f"🔇 0 MENSAJES EN {month_lbl.upper()} (TODOS)"
+    elif fmode == 'silent_idols':
+        rows = list(silent_idols)
+        sub_title = f"🎤 IDOLS SIN MENSAJES EN {month_lbl.upper()}"
+    elif fmode == 'silent_clients':
+        rows = list(silent_clients)
+        sub_title = f"👤 CLIENTES SIN MENSAJES EN {month_lbl.upper()}"
+    else:
+        rows = list(all_members)
+        sub_title = f"📋 TODOS LOS MIEMBROS — {month_lbl.upper()}"
+
+    if fmode == 'all':
+        rows.sort(key=lambda m: (int(m.get('msg_month', 0)), -int(m.get('days_no_msg', 999)), (m.get('display_name') or '').lower()))
+    else:
+        rows.sort(key=lambda m: (1 if m.get('is_hiatus') else 0, 1 if m.get('role_group') == 'staff' else 0, -int(m.get('days_no_msg', 999)), (m.get('display_name') or '').lower()))
+
+    per_page = 16
+    total_rows = len(rows)
+    total_pages = max(1, (total_rows + per_page - 1) // per_page)
+    cur_page = max(1, min(total_pages, int(page or 1)))
+    chunk = rows[(cur_page - 1) * per_page : cur_page * per_page]
+
+    lines = [
+        f"📊 <b>MONITOR DE ACTIVIDAD — {_h.escape(month_lbl.upper())}</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"👥 <b>Miembros:</b> {total_m} · 🟢 <b>Con msgs mes:</b> {active_month_cnt} · 🔇 <b>0 msgs mes:</b> {len(silent_all)} · 🌙 <b>Hiatus:</b> {hiatus_cnt}",
+        f"💬 <b>Chat del grupo:</b> {analytics.get('total_month', 0)} mes · {analytics.get('total_7d', 0)} sem · Hoy: {analytics.get('today_count', 0)}",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"<b>{_h.escape(sub_title)}</b> ({total_rows}) · Pág. {cur_page}/{total_pages}",
+        "",
+    ]
+    if not chunk:
+        lines.append("✨ <i>¡Excelente! No hay miembros en esta categoría.</i>")
+    else:
+        start_num = (cur_page - 1) * per_page + 1
+        for idx, m in enumerate(chunk, start_num):
+            uid_m = int(m['tg_id'])
+            d_name = _h.escape(m.get('display_name') or f"Miembro_{uid_m}")
+            handle_str = f" @{_h.escape(m['tg_handle'])}" if m.get('tg_handle') else " <i>sin @</i>"
+            if m.get('role_group') == 'idol':
+                r_tag = f"🎤 {_h.escape(m['idol_names'])}" if m.get('idol_names') else "🎤 Idol"
+            elif m.get('role_group') == 'staff':
+                r_tag = f"🛡️ {_h.escape(m.get('role_label') or 'Staff')}"
+            else:
+                r_tag = "👤 Cliente"
+            hiatus_tag = " · 🌙 Hiatus" if m.get('is_hiatus') else ""
+            if m.get('silent_month'):
+                act_tag = f"🔇 0 mes ({_h.escape(m.get('last_msg_label') or 'Sin msgs')})"
+            else:
+                act_tag = f"💬 {m.get('msg_month', 0)} mes · {m.get('msg_week', 0)} sem"
+            lines.append(
+                f"{idx}. <a href=\"tg://user?id={uid_m}\"><b>{d_name}</b></a>{handle_str} · {r_tag}{hiatus_tag}\n"
+                f"    └ {act_tag}"
+            )
+    lines.append("\n💡 <i>Usa</i> <code>/actividad @usuario</code> <i>para ver el reporte individual completo de alguien.</i>")
+
+    def _fbtn(key, lbl):
+        return f"• {lbl} •" if fmode == key else lbl
+
+    kb = [
+        [
+            {'text': _fbtn('silent', f'🔇 0 mes ({len(silent_all)})'), 'callback_data': 'act_rpt:silent:1'},
+            {'text': _fbtn('silent_idols', f'🎤 Idols 0 ({len(silent_idols)})'), 'callback_data': 'act_rpt:silent_idols:1'},
+        ],
+        [
+            {'text': _fbtn('silent_clients', f'👤 Clientes 0 ({len(silent_clients)})'), 'callback_data': 'act_rpt:silent_clients:1'},
+            {'text': _fbtn('all', f'📋 Todos ({total_m})'), 'callback_data': 'act_rpt:all:1'},
+        ],
+    ]
+    if total_pages > 1:
+        nav_row = []
+        if cur_page > 1:
+            nav_row.append({'text': '⬅️ Anterior', 'callback_data': f'act_rpt:{fmode}:{cur_page - 1}'})
+        nav_row.append({'text': f'Pág {cur_page}/{total_pages}', 'callback_data': f'act_rpt:{fmode}:{cur_page}'})
+        if cur_page < total_pages:
+            nav_row.append({'text': 'Siguiente ➡️', 'callback_data': f'act_rpt:{fmode}:{cur_page + 1}'})
+        kb.append(nav_row)
+
+    clean_app = (app_url or '').strip().rstrip('/')
+    row_end = []
+    if clean_app and staff_uid:
+        row_end.append({'text': '📊 Abrir Monitor Web', 'url': f"{clean_app}/celestia/staff/?tg_id={int(staff_uid)}&tab=actividad"})
+    row_end.append({'text': '✖️ Cerrar', 'callback_data': 'act_rpt:close:0'})
+    kb.append(row_end)
+    return "\n".join(lines), kb
+
+
+def build_staff_individual_activity_payload(target_uid, app_url='', staff_uid=0):
+    """Construye ficha individual de actividad para enviarla al Staff por Telegram (/actividad @usuario)."""
+    import html as _h
+    uid = int(target_uid or 0)
+    dos = build_member_activity_dossier(uid)
+    ident = build_member_identity_card(uid)
+    mod_dos = get_member_dossier(uid)
+
+    disp_lbl = ident.get('first_name') or ident.get('handle') or f"Miembro_{str(uid)[-4:]}"
+    h_str = ident.get('handle') or ''
+    handle_line = _h.escape(h_str) if str(h_str).startswith('@') else '<i>Sin @username</i>'
+    idols_str = ident.get('idols_str') or ''
+    role_lbl = ident.get('role_label') or 'Miembro'
+
+    pm_m = dos.get('posts_month') or {}
+    hiatus_str = (
+        f"🌙 <b>Hiatus activo:</b> {dos['hiatus_days']}d restantes" + (f" ({_h.escape(dos['hiatus_reason'])})" if dos.get('hiatus_reason') else "")
+        if dos.get('is_hiatus')
+        else "🟢 <b>Sin Hiatus</b>"
+    )
+    status_emoji = (
+        "🔇 <b>SIN MENSAJES ESTE MES (0)</b>"
+        if dos.get('silent_month')
+        else f"💬 <b>Activo este mes:</b> {dos['msg_month']} msgs"
+    )
+
+    txt = (
+        f"📊 <b>ACTIVIDAD INDIVIDUAL — {_h.escape(dos['month_label'].upper())}</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 <a href=\"tg://user?id={uid}\"><b>{_h.escape(disp_lbl)}</b></a> ({handle_line}) · <code>{uid}</code>\n"
+        f"🎭 <b>Rol:</b> {_h.escape(role_lbl)}" + (f" · 🎀 <b>Idols:</b> {_h.escape(idols_str)}" if idols_str else "") + "\n"
+        f"{hiatus_str}\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"🗣️ {status_emoji}\n"
+        f"• <b>Mensajes chat:</b> {dos['msg_week']} sem · <b>{dos['msg_month']} mes</b> · {dos['msg_total']} total\n"
+        f"• <b>Último mensaje:</b> {_h.escape(dos['last_msg_label'])} ({_h.escape(dos['last_msg_date_str'])})\n"
+        f"📸 <b>Posts (#Ig/#Of/#Hot/#Antojo):</b> {dos['month_posts_all']} mes · {dos['week_posts_all']} sem · {dos['total_posts_all']} total\n"
+        f"   └ Mes: #Ig {int(pm_m.get('ig', 0))} · #Of {int(pm_m.get('of', 0))} · #Hot {int(pm_m.get('hot', 0))} · #Antojo {int(pm_m.get('antojo', 0))}\n"
+        f"🎭 <b>Roles/Citas:</b> {dos['idol_sessions']} como Idol ({dos['idol_hours_str']}, {dos['avg_rating_str']}) · {dos['client_sessions']} como Cliente\n"
+        f"⭐ <b>Estrellas:</b> {dos['stars_month']} este mes · {dos['stars_balance']} saldo ({dos['stars_rank_icon']} {_h.escape(dos['stars_rank_name'])})\n"
+        f"⚠️ <b>Advertencias:</b> {len(mod_dos.get('warnings') or [])}/3"
+    )
+    kb = []
+    row1 = [
+        {'text': '📩 Avisar actividad por DM', 'callback_data': f'act_ping:{uid}'},
+    ]
+    clean_app = (app_url or '').strip().rstrip('/')
+    if clean_app and staff_uid:
+        row1.append({'text': '🛡️ Abrir Ficha Web', 'url': f"{clean_app}/celestia/staff/?tg_id={int(staff_uid)}&tab=moderacion&inspect={uid}"})
+    kb.append(row1)
+    return txt, kb

@@ -18,32 +18,38 @@ from core.telegram_notify import send_telegram_msg, send_telegram_animation
 import threading
 
 ADMIN_TG_ID = '7474444797'
+_MAX_PG_BIGINT = 9223372036854775807
+
+
+def _safe_tg_int(val, default=None):
+    if val is None or isinstance(val, bool):
+        return default
+    s_val = str(val).strip()
+    if not s_val.isdigit():
+        return default
+    try:
+        n = int(s_val)
+    except (ValueError, TypeError):
+        return default
+    return n if 1 <= n <= _MAX_PG_BIGINT else default
 
 
 def resolve_secure_tg_id(request):
-    verified = request.session.get('tg_verified_id')
-    if verified:
-        try:
-            val = int(verified)
+    verified_val = _safe_tg_int(request.session.get('tg_verified_id'))
+    if verified_val is not None:
+        request.session['tg_id'] = verified_val
+        return verified_val
+    for cand in (
+        request.GET.get('tg_id'),
+        request.POST.get('tg_id'),
+        request.COOKIES.get('tg_id'),
+        request.session.get('tg_id'),
+    ):
+        val = _safe_tg_int(cand)
+        if val is not None:
             request.session['tg_id'] = val
             return val
-        except (ValueError, TypeError):
-            pass
-    raw_id = (
-        request.GET.get('tg_id') or 
-        request.POST.get('tg_id') or 
-        request.COOKIES.get('tg_id') or 
-        request.session.get('tg_id')
-    )
-    if raw_id and str(raw_id).strip() not in ['', 'None', 'undefined', 'null']:
-        try:
-            val = int(raw_id)
-            request.session['tg_id'] = val
-            return val
-        except (ValueError, TypeError):
-            pass
-
-    return request.session.get('tg_id', 123456789)
+    return 123456789
 
 
 def admin_required(view_func):
@@ -77,10 +83,12 @@ def main_menu(request):
     if not role_obj or role_obj.role in ('none', ''):
         role_obj = store.ensure_group_member_registered(tg_id, username=raw_u)
     if not role_obj:
-        role_obj = UserRole.objects.create(
+        role_obj, _ = UserRole.objects.get_or_create(
             telegram_id=tg_id,
-            role='admin' if str(tg_id) == ADMIN_TG_ID else 'cliente',
-            staff_role='admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+            defaults={
+                'role': 'admin' if str(tg_id) == ADMIN_TG_ID else 'cliente',
+                'staff_role': 'admin' if str(tg_id) == ADMIN_TG_ID else 'none',
+            },
         )
     role = role_obj.role
     is_admin = (str(tg_id) == ADMIN_TG_ID) or (getattr(role_obj, 'staff_role', 'none') == 'admin') or (role == 'admin')
@@ -92,6 +100,7 @@ def main_menu(request):
         clean_handle = str(raw_user).strip()
         if not clean_handle.startswith('@') and not clean_handle.startswith('Noble_') and not clean_handle.startswith('Miembro_'):
             clean_handle = f"@{clean_handle}"
+        clean_handle = clean_handle[:100]
         if user_profile.username != clean_handle:
             user_profile.username = clean_handle
             user_profile.save(update_fields=['username'])
@@ -152,18 +161,20 @@ def choose_role(request):
         return redirect(f'/?tg_id={tg_id}')
 
     if request.method == 'POST':
-        selected_role = request.POST.get('role', 'cliente')
-        real_tg_id = request.POST.get('tg_id') or tg_id
-        clean_id = int(real_tg_id)
-        
+        selected_role = (request.POST.get('role') or 'cliente').strip().lower()
+        if selected_role not in ('idol', 'cliente'):
+            selected_role = 'cliente'
+        clean_id = _safe_tg_int(request.POST.get('tg_id')) or tg_id
+
         request.session['tg_id'] = clean_id
 
-        user_role_obj = UserRole.objects.filter(telegram_id=clean_id).first()
-        if user_role_obj:
+        user_role_obj, created_ur = UserRole.objects.get_or_create(
+            telegram_id=clean_id,
+            defaults={'role': selected_role, 'staff_role': 'admin' if str(clean_id) == ADMIN_TG_ID else 'none'},
+        )
+        if not created_ur and user_role_obj.role != selected_role:
             user_role_obj.role = selected_role
             user_role_obj.save(update_fields=['role'])
-        else:
-            UserRole.objects.create(telegram_id=clean_id, role=selected_role, staff_role='admin' if str(clean_id) == ADMIN_TG_ID else 'none')
         
         UserProfile.objects.get_or_create(telegram_user_id=clean_id, defaults={'level': 1, 'current_xp': 0})
         
@@ -185,9 +196,9 @@ def my_profile(request):
         return redirect('/')
 
     tg_id = resolve_secure_tg_id(request)
-    tg_username = request.GET.get('tg_username') or request.POST.get('tg_username') or f'Noble_{tg_id}'
+    tg_username = (request.GET.get('tg_username') or request.POST.get('tg_username') or f'Noble_{tg_id}').strip()[:100]
     active_tab = request.GET.get('tab', 'logros')
-    
+
     profile, _ = UserProfile.objects.get_or_create(
         telegram_user_id=tg_id,
         defaults={'username': tg_username}
@@ -210,34 +221,40 @@ def my_profile(request):
     mis_idols = IdolProfile.objects.filter(telegram_user_id=tg_id)
 
     if request.method == 'POST':
-        profile.username = request.POST.get('username', profile.username).strip()
-        profile.title = request.POST.get('title', profile.title)
-        profile.bio = request.POST.get('bio', '').strip()
-        
+        raw_uname = request.POST.get('username')
+        profile.username = (raw_uname if raw_uname is not None else (profile.username or '')).strip()[:100]
+        raw_title = request.POST.get('title')
+        if raw_title is not None:
+            profile.title = str(raw_title).strip()[:50] or profile.title
+        profile.bio = (request.POST.get('bio') or '').strip()[:250]
+
         # 1. Marco cosmético de avatar (Protección de Marcos Imperiales)
-        desired_frame = request.POST.get('avatar_frame', profile.avatar_frame)
+        desired_frame = (request.POST.get('avatar_frame') or profile.avatar_frame or 'gold').strip()[:20]
         if desired_frame in ['flame', 'diamond', 'neon'] and not profile.has_custom_avatar_frame:
             messages.error(request, "⚠️ Los Marcos Imperiales (Carmesí, Diamante y Neón) requieren la compra del marco en el Bazar.")
         else:
             profile.avatar_frame = desired_frame
 
-        profile.motto = request.POST.get('motto', profile.motto).strip()
-        profile.profile_theme = request.POST.get('profile_theme', profile.profile_theme)
-        
+        raw_motto = request.POST.get('motto')
+        profile.motto = (raw_motto if raw_motto is not None else (profile.motto or '')).strip()[:120]
+        raw_theme = request.POST.get('profile_theme')
+        if raw_theme is not None:
+            profile.profile_theme = str(raw_theme).strip()[:30] or profile.profile_theme
+
         # 2. Insignia VIP
         new_vip_badge = request.POST.get('vip_badge')
         if new_vip_badge:
-            profile.vip_badge = new_vip_badge
+            profile.vip_badge = str(new_vip_badge).strip()[:30]
 
         # 3. Título personalizado (Solo editable si compró el ítem en el Bazar o tiene el permiso activo)
         if profile.has_vip_badge or profile.custom_title_text:
-            new_custom_title = request.POST.get('custom_title_text', '').strip()
+            new_custom_title = (request.POST.get('custom_title_text') or '').strip()
             if new_custom_title:
                 profile.custom_title_text = new_custom_title[:60]
-        
+
         # 4. Musa devota
         if not is_idol:
-            fav_id = request.POST.get('favorite_idol')
+            fav_id = _safe_tg_int(request.POST.get('favorite_idol'))
             profile.favorite_idol = IdolProfile.objects.filter(id=fav_id).first() if fav_id else None
             
         profile.save()
@@ -366,9 +383,9 @@ def admin_panel(request, admin_tg_id):
             if new_staff not in ('none', 'moderador', 'admin'):
                 new_staff = 'none'
 
-            target_id = None
-            if identifier.isdigit():
-                target_id = int(identifier)
+            target_id = _safe_tg_int(identifier)
+            if target_id:
+                pass
             elif identifier:
                 clean_u = identifier.lstrip('@')
                 found_p = (
@@ -407,16 +424,23 @@ def admin_panel(request, admin_tg_id):
                 if dup:
                     messages.warning(request, f"Rol guardado, pero la Idol «{dup.stage_name}» ya pertenece a {dup.get_display_owner()}.")
                 else:
-                    IdolProfile.objects.update_or_create(
-                        telegram_user_id=target_id,
-                        stage_name=idol_stage,
-                        defaults={
-                            'group': idol_group,
-                            'owner_username': prof.username or f"Miembro_{str(target_id)[-4:]}",
-                            'bio': f"Idol asignada en Celestia ({idol_group or 'K-Pop'}).",
-                        },
-                    )
-                    idol_note = f" + Idol {idol_stage}"
+                    exists_same = IdolProfile.objects.filter(telegram_user_id=target_id, stage_name__iexact=idol_stage).exists()
+                    if (not exists_same) and IdolProfile.objects.filter(telegram_user_id=target_id).count() >= 2:
+                        messages.warning(request, f"Rol guardado, pero el usuario {target_id} ya alcanzó el máximo de 2 Idols.")
+                    else:
+                        try:
+                            IdolProfile.objects.update_or_create(
+                                telegram_user_id=target_id,
+                                stage_name=idol_stage,
+                                defaults={
+                                    'group': idol_group,
+                                    'owner_username': (prof.username or f"Miembro_{str(target_id)[-4:]}")[:100],
+                                    'bio': f"Idol asignada en Celestia ({idol_group or 'K-Pop'}).",
+                                },
+                            )
+                            idol_note = f" + Idol {idol_stage}"
+                        except Exception as _ve:
+                            messages.warning(request, f"Rol guardado, pero no se pudo asignar «{idol_stage}»: {_ve}")
 
             AdminAuditLog.objects.create(
                 admin_tg_id=admin_tg_id,
@@ -428,7 +452,13 @@ def admin_panel(request, admin_tg_id):
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'change_game_role':
-            target_id = int(request.POST.get('target_id'))
+            target_id = _safe_tg_int(request.POST.get('target_id'))
+            if not target_id:
+                err = "ID de usuario inválido."
+                if is_ajax:
+                    return JsonResponse({'success': False, 'error': err})
+                messages.error(request, err)
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
             new_role = (request.POST.get('new_role') or 'none').strip().lower()
             if new_role not in ('idol', 'cliente', 'none'):
                 new_role = 'none'
@@ -445,7 +475,13 @@ def admin_panel(request, admin_tg_id):
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'change_staff_role':
-            target_id = int(request.POST.get('target_id'))
+            target_id = _safe_tg_int(request.POST.get('target_id'))
+            if not target_id:
+                err = "ID de usuario inválido."
+                if is_ajax:
+                    return JsonResponse({'success': False, 'error': err})
+                messages.error(request, err)
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
             new_staff = (request.POST.get('new_staff') or 'none').strip().lower()
             if new_staff not in ('none', 'moderador', 'admin'):
                 new_staff = 'none'
@@ -471,7 +507,13 @@ def admin_panel(request, admin_tg_id):
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'clear_user_roles':
-            target_id = int(request.POST.get('target_id'))
+            target_id = _safe_tg_int(request.POST.get('target_id'))
+            if not target_id:
+                err = "ID de usuario inválido."
+                if is_ajax:
+                    return JsonResponse({'success': False, 'error': err})
+                messages.error(request, err)
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
             r_obj, _ = UserRole.objects.get_or_create(telegram_id=target_id, defaults={'role': 'none', 'staff_role': 'none'})
             r_obj.role = 'none'
             r_obj.staff_role = 'admin' if str(target_id) == str(ADMIN_TG_ID) else 'none'
@@ -484,7 +526,10 @@ def admin_panel(request, admin_tg_id):
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'assign_idol_to_user':
-            target_id = int(request.POST.get('target_id'))
+            target_id = _safe_tg_int(request.POST.get('target_id'))
+            if not target_id:
+                messages.error(request, "ID de usuario inválido.")
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
             stage_name = (request.POST.get('stage_name') or '').strip()[:60]
             group_name = (request.POST.get('group_name') or '').strip()[:60]
             if not stage_name:
@@ -494,16 +539,24 @@ def admin_panel(request, admin_tg_id):
             if dup:
                 messages.error(request, f"«{dup.stage_name}» ya pertenece a {dup.get_display_owner()}.")
                 return redirect(f"{request.path}?tg_id={admin_tg_id}")
+            exists_same = IdolProfile.objects.filter(telegram_user_id=target_id, stage_name__iexact=stage_name).exists()
+            if (not exists_same) and IdolProfile.objects.filter(telegram_user_id=target_id).count() >= 2:
+                messages.error(request, "Este usuario ya tiene el máximo de 2 Idols registradas. Retira una antes de asignar otra.")
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
             prof, _ = UserProfile.objects.get_or_create(telegram_user_id=target_id)
-            IdolProfile.objects.update_or_create(
-                telegram_user_id=target_id,
-                stage_name=stage_name,
-                defaults={
-                    'group': group_name,
-                    'owner_username': prof.username or f"Miembro_{str(target_id)[-4:]}",
-                    'bio': f"Idol asignada por Staff ({group_name or 'K-Pop'}).",
-                },
-            )
+            try:
+                IdolProfile.objects.update_or_create(
+                    telegram_user_id=target_id,
+                    stage_name=stage_name,
+                    defaults={
+                        'group': group_name,
+                        'owner_username': (prof.username or f"Miembro_{str(target_id)[-4:]}")[:100],
+                        'bio': f"Idol asignada por Staff ({group_name or 'K-Pop'}).",
+                    },
+                )
+            except Exception as _ve:
+                messages.error(request, f"No se pudo asignar la Idol: {_ve}")
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
             try:
                 from core import celestia_store as _cstore
                 _cnt = IdolProfile.objects.filter(telegram_user_id=target_id).count()
@@ -520,9 +573,9 @@ def admin_panel(request, admin_tg_id):
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'remove_idol_from_user':
-            idol_id = request.POST.get('idol_id', '').strip()
-            if idol_id.isdigit():
-                idol_obj = IdolProfile.objects.filter(id=int(idol_id)).first()
+            idol_id_int = _safe_tg_int(request.POST.get('idol_id', '').strip())
+            if idol_id_int:
+                idol_obj = IdolProfile.objects.filter(id=idol_id_int).first()
                 if idol_obj:
                     t_uid = idol_obj.telegram_user_id
                     s_name = idol_obj.stage_name
@@ -533,29 +586,35 @@ def admin_panel(request, admin_tg_id):
 
         elif accion == 'delete_user':
             from core import celestia_store as store
-            target_id = request.POST.get('target_id', '').strip()
-            if not target_id.isdigit():
+            target_id_int = _safe_tg_int(request.POST.get('target_id', '').strip())
+            if not target_id_int:
                 err = "ID de usuario inválido."
                 if is_ajax:
                     return JsonResponse({'success': False, 'error': err})
                 messages.error(request, err)
                 return redirect(f"{request.path}?tg_id={admin_tg_id}")
-            if str(target_id) in (str(ADMIN_TG_ID), str(admin_tg_id)):
+            if str(target_id_int) in (str(ADMIN_TG_ID), str(admin_tg_id)):
                 err = "No puedes eliminar la cuenta principal de Administrador."
                 if is_ajax:
                     return JsonResponse({'success': False, 'error': err})
                 messages.error(request, err)
                 return redirect(f"{request.path}?tg_id={admin_tg_id}")
-            store.delete_user_completely(int(target_id), actor_tg_id=admin_tg_id)
-            msg = f"🗑️ Usuario {target_id} eliminado completamente del sistema."
+            store.delete_user_completely(target_id_int, actor_tg_id=admin_tg_id)
+            msg = f"🗑️ Usuario {target_id_int} eliminado completamente del sistema."
             if is_ajax:
-                return JsonResponse({'success': True, 'message': msg, 'deleted_id': int(target_id)})
+                return JsonResponse({'success': True, 'message': msg, 'deleted_id': target_id_int})
             messages.success(request, msg)
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'toggle_ban':
-            target_id = int(request.POST.get('target_id'))
-            user = get_object_or_404(UserRole, telegram_id=target_id)
+            target_id = _safe_tg_int(request.POST.get('target_id'))
+            user = UserRole.objects.filter(telegram_id=target_id).first() if target_id else None
+            if not user:
+                err = "Usuario no encontrado."
+                if is_ajax:
+                    return JsonResponse({'success': False, 'error': err})
+                messages.error(request, err)
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
             user.is_banned = not user.is_banned
             user.ban_reason = request.POST.get('ban_reason', 'Sanción de la Corona') if user.is_banned else None
             user.save()
@@ -570,8 +629,17 @@ def admin_panel(request, admin_tg_id):
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'grant_shield':
-            target_id = int(request.POST.get('target_id'))
-            days = int(request.POST.get('shield_days', 15))
+            target_id = _safe_tg_int(request.POST.get('target_id'))
+            if not target_id:
+                err = "ID de usuario inválido."
+                if is_ajax:
+                    return JsonResponse({'success': False, 'error': err})
+                messages.error(request, err)
+                return redirect(f"{request.path}?tg_id={admin_tg_id}")
+            try:
+                days = max(1, min(3650, int(request.POST.get('shield_days', 15) or 15)))
+            except (ValueError, TypeError):
+                days = 15
             prof, _ = UserProfile.objects.get_or_create(telegram_user_id=target_id)
             curr = prof.inactivity_shield_until if prof.is_shield_active else timezone.now()
             prof.inactivity_shield_until = curr + timedelta(days=days)
@@ -589,11 +657,14 @@ def admin_panel(request, admin_tg_id):
 
         elif accion == 'sync_group_members':
             from core import celestia_store as store
-            res_sync = store.sync_unregistered_group_members(force=True)
-            messages.success(
-                request,
-                f"🔄 Sincronización completada: {res_sync['registered_count']} miembro(s) del grupo auto-registrados como Clientes ({res_sync['bots_removed']} bots excluidos)."
-            )
+            try:
+                res_sync = store.sync_unregistered_group_members(force=True)
+                messages.success(
+                    request,
+                    f"🔄 Sincronización completada: {res_sync.get('registered_count', 0)} miembro(s) del grupo auto-registrados como Clientes ({res_sync.get('bots_removed', 0)} bots excluidos)."
+                )
+            except Exception as _sync_err:
+                messages.error(request, f"⚠️ Error durante la sincronización: {_sync_err}")
             return redirect(f"{request.path}?tg_id={admin_tg_id}")
 
         elif accion == 'purge_test_data':
@@ -828,6 +899,8 @@ def _process_telegram_update(data):
                     "• <code>/censo</code> — Publicar tarjeta de registro en 1 toque\n"
                     "• <code>/miembros [sync|idols|clientes|sin@]</code> — Lista A→Z con nombre y @ en tu DM\n"
                     "• <code>/hiatus lista</code> — Ver ausencias activas con fechas\n"
+                    "• <code>/actividad</code> — Monitor mensual y usuarios con 0 msgs (o <code>/actividad @user</code>)\n"
+                    "• <code>/aviso</code> — Panel rápido del bot (falta nombre, foto o planilla)\n"
                     "• <code>/warn</code> · <code>/mute</code> · <code>/unmute</code> · <code>/ban</code> — Moderación (en reply)\n"
                     "• <code>/expediente</code> — Ver historial de avisos (en reply)\n"
                                         "• <code>/testbienvenida [idol|cliente]</code> — Probar bienvenida 2.0 en tu DM\n"
@@ -878,6 +951,52 @@ def _process_telegram_update(data):
             if fallback_msg_id and not s_ref.get('message_id'):
                 s_ref['message_id'] = fallback_msg_id
             return store.update_rp_card_message(s_ref, text=card_txt, inline_keyboard=card_kb)
+
+        def _build_staff_notice_panel_ui(p_ctx):
+            t_uid_p = int(p_ctx.get('target_uid') or 0)
+            t_lbl_p = (p_ctx.get('target_label') or '').strip() or f"Miembro_{str(t_uid_p)[-4:]}"
+            pid_p = p_ctx.get('id') or ''
+            also_grp_p = bool(p_ctx.get('also_group', True))
+            has_grp_p = bool(int(p_ctx.get('group_chat_id') or 0))
+            if t_lbl_p.startswith('@'):
+                mention_p = py_html.escape(t_lbl_p)
+            else:
+                mention_p = f'<a href="tg://user?id={t_uid_p}">{py_html.escape(t_lbl_p)}</a>'
+            mode_line = (
+                "📢 <b>Modo de envío:</b> Grupo + DM"
+                if (also_grp_p and has_grp_p)
+                else "📩 <b>Modo de envío:</b> Solo DM privado"
+            )
+            sent_items = list(p_ctx.get('sent_log') or [])
+            log_block = ""
+            if sent_items:
+                log_block = "\n\n📋 <b>Enviados en este panel:</b>\n" + "\n".join(sent_items[-6:])
+            panel_txt = (
+                f"🛡️ <b>PANEL RÁPIDO DE AVISOS — STAFF</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"👤 <b>Usuario:</b> {mention_p} (<code>{t_uid_p}</code>)\n"
+                f"{mode_line}\n\n"
+                f"Toca qué le falta completar para que el <b>bot envíe el llamado de atención</b>:{log_block}"
+            )
+            mode_btn_txt = (
+                "📢 Canal: Grupo + DM (Tocar → Solo DM)"
+                if (also_grp_p and has_grp_p)
+                else "📩 Canal: Solo DM (Tocar → Grupo + DM)"
+            )
+            panel_kb = [
+                [
+                    {'text': '🪪 Falta nombre', 'callback_data': f'snot:{pid_p}:name'},
+                    {'text': '📷 Falta foto', 'callback_data': f'snot:{pid_p}:photo'},
+                    {'text': '📝 Falta planilla', 'callback_data': f'snot:{pid_p}:sheet'},
+                ],
+                [
+                    {'text': '⚠️ Faltan los 3', 'callback_data': f'snot:{pid_p}:all'},
+                ],
+            ]
+            if has_grp_p:
+                panel_kb.append([{'text': mode_btn_txt, 'callback_data': f'snot:{pid_p}:mode_toggle'}])
+            panel_kb.append([{'text': '✖️ Cerrar panel', 'callback_data': f'snot:{pid_p}:close'}])
+            return panel_txt, panel_kb
 
         # 1. CALLBACK QUERIES (Botones Aprobar/Rechazar solicitudes de ingreso)
         cb = data.get('callback_query')
@@ -1784,6 +1903,137 @@ def _process_telegram_update(data):
                     edit_message_text(cb_chat_id, cb_msg_id, "🔕 Búsqueda de trama cerrada.", inline_keyboard=[])
                 return
 
+            if cb_data.startswith('snot:'):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff de Celestia puede usar este panel.", show_alert=True)
+                    return
+                parts_sn = cb_data.split(':')
+                if len(parts_sn) < 3:
+                    answer_callback_query(cb_id, "Botón inválido.")
+                    return
+                pid_sn = parts_sn[1].strip()
+                cmd_sn = parts_sn[2].strip()
+                p_ctx = store.get_staff_notice_panel_ctx(pid_sn)
+                if not p_ctx:
+                    answer_callback_query(cb_id, "Este panel ya expiró. Usa /aviso de nuevo.", show_alert=True)
+                    return
+                if cmd_sn == 'close':
+                    answer_callback_query(cb_id, "Panel cerrado.")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, "✖️ <i>Panel rápido de avisos cerrado.</i>", inline_keyboard=[])
+                    return
+                if cmd_sn == 'mode_toggle':
+                    upd_ctx = store.update_staff_notice_panel_ctx(
+                        pid_sn, lambda c: {**c, 'also_group': not bool(c.get('also_group', True))}
+                    )
+                    if upd_ctx and cb_chat_id and cb_msg_id:
+                        pt_sn, pk_sn = _build_staff_notice_panel_ui(upd_ctx)
+                        edit_message_text(cb_chat_id, cb_msg_id, pt_sn, inline_keyboard=pk_sn)
+                    m_lbl = "Grupo + DM" if (upd_ctx and upd_ctx.get('also_group')) else "Solo DM"
+                    answer_callback_query(cb_id, f"Modo cambiado a: {m_lbl}")
+                    return
+                if cmd_sn in ('name', 'photo', 'sheet', 'all'):
+                    staff_lbl_cb = (
+                        f"@{cb_from.get('username')}"
+                        if cb_from.get('username')
+                        else (cb_from.get('first_name') or 'Staff')
+                    )
+                    ok_any, dm_ok, grp_ok, kind_lbl = store.dispatch_staff_quick_notice(
+                        kind=cmd_sn,
+                        target_uid=p_ctx.get('target_uid'),
+                        target_label=p_ctx.get('target_label', ''),
+                        staff_uid=cb_uid,
+                        staff_label=staff_lbl_cb,
+                        group_chat_id=p_ctx.get('group_chat_id') or None,
+                        thread_id=p_ctx.get('thread_id') or None,
+                        reply_to_message_id=p_ctx.get('reply_to_msg_id') or None,
+                        also_group=bool(p_ctx.get('also_group', True)),
+                        app_url=_app_url(),
+                    )
+                    if not ok_any:
+                        answer_callback_query(
+                            cb_id,
+                            "⚠️ No se pudo enviar por DM (no inició el bot). Activa 'Grupo + DM'.",
+                            show_alert=True,
+                        )
+                        return
+                    via_parts = []
+                    if grp_ok:
+                        via_parts.append('Grupo ✅')
+                    if dm_ok:
+                        via_parts.append('DM ✅')
+                    via_str = ' · '.join(via_parts) or 'Enviado'
+                    answer_callback_query(cb_id, f"✅ {kind_lbl} enviado ({via_str})")
+                    in_grp_panel = False
+                    try:
+                        in_grp_panel = int(cb_chat_id or 0) < 0
+                    except (ValueError, TypeError):
+                        in_grp_panel = False
+                    if in_grp_panel and cb_chat_id and cb_msg_id:
+                        t_disp_sn = p_ctx.get('target_label') or str(p_ctx.get('target_uid'))
+                        edit_message_text(
+                            cb_chat_id,
+                            cb_msg_id,
+                            f"✅ <b>Aviso enviado ({py_html.escape(kind_lbl)})</b> para <b>{py_html.escape(t_disp_sn)}</b> ({via_str}).",
+                            inline_keyboard=[],
+                        )
+                    else:
+                        log_line = f"• {py_html.escape(kind_lbl)} ({via_str})"
+                        upd_ctx = store.update_staff_notice_panel_ctx(
+                            pid_sn, lambda c: {**c, 'sent_log': (list(c.get('sent_log') or []) + [log_line])[-6:]}
+                        )
+                        if upd_ctx and cb_chat_id and cb_msg_id:
+                            pt_sn, pk_sn = _build_staff_notice_panel_ui(upd_ctx)
+                            edit_message_text(cb_chat_id, cb_msg_id, pt_sn, inline_keyboard=pk_sn)
+                    return
+
+            if cb_data.startswith('act_rpt:'):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff de Celestia puede consultar este monitor.", show_alert=True)
+                    return
+                parts_ar = cb_data.split(':')
+                f_mode = parts_ar[1].strip() if len(parts_ar) > 1 else 'silent'
+                if f_mode == 'close':
+                    answer_callback_query(cb_id, "Monitor cerrado.")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, "✖️ <i>Monitor de actividad cerrado.</i>", inline_keyboard=[])
+                    return
+                p_num = int(parts_ar[2]) if (len(parts_ar) > 2 and parts_ar[2].isdigit()) else 1
+                ar_txt, ar_kb = store.build_staff_activity_report_payload(
+                    filter_mode=f_mode, page=p_num, app_url=_app_url(), staff_uid=cb_uid
+                )
+                if cb_chat_id and cb_msg_id:
+                    edit_message_text(cb_chat_id, cb_msg_id, ar_txt, inline_keyboard=ar_kb)
+                answer_callback_query(cb_id, "")
+                return
+
+            if cb_data.startswith('act_ping:'):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff puede enviar este aviso.", show_alert=True)
+                    return
+                t_p_str = cb_data.split(':', 1)[1].strip()
+                if not t_p_str.isdigit():
+                    answer_callback_query(cb_id, "ID inválido.")
+                    return
+                t_p_uid = int(t_p_str)
+                ok_ap = send_telegram_msg(
+                    chat_id=t_p_uid,
+                    text=(
+                        "✨ <b>Recordatorio de Actividad — Celestia</b>\n\n"
+                        "Notamos que llevas días sin mensajes en el grupo oficial este mes. "
+                        "Si estás ocupada/o, recuerda participar un poquito o activar un <b>Permiso de Ausencia (Hiatus)</b> "
+                        "desde el Portal para proteger tu cupo."
+                    ),
+                    button_text="🌙 Activar Hiatus / Entrar",
+                    button_url=f"{_app_url()}/celestia/portal/?tg_id={t_p_uid}&tab=hiatus",
+                    sync=True,
+                )
+                if ok_ap:
+                    answer_callback_query(cb_id, "✅ Recordatorio de actividad enviado por DM.")
+                else:
+                    answer_callback_query(cb_id, "⚠️ No se pudo enviar DM (el usuario aún no inició el bot).", show_alert=True)
+                return
+
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
 
         # 1a-bis. EVENTO message_reaction en el Grupo Oficial: auto-registrar como Cliente a quien reaccione a un mensaje
@@ -1797,7 +2047,7 @@ def _process_telegram_update(data):
                 mr_fname = mr_user.get('first_name') or 'Miembro'
                 if mr_uid and not store.is_bot_account(mr_uid, mr_uname, mr_fname, mr_user.get('is_bot', False)):
                     store.ensure_group_member_registered(mr_uid, username=mr_uname, first_name=mr_fname, is_bot=False)
-                    store.record_group_activity(mr_uid, username=mr_uname, first_name=mr_fname, is_group_msg=True)
+                    store.record_group_activity(mr_uid, username=mr_uname, first_name=mr_fname, is_group_msg=False)
             return
 
         # 1b. EVENTO chat_member (solo para el Grupo Oficial de Celestia, nunca para el Grupo de Entrevistas)
@@ -2144,6 +2394,194 @@ def _process_telegram_update(data):
             return
 
         if not raw_text:
+            return
+
+        # ==============================================================
+        # COMANDO: /actividad — Monitor mensual, silenciosos (0 msgs) e individual
+        # ==============================================================
+        cmd_tok_act = text.split()[0].split('@')[0] if text.split() else ''
+        if cmd_tok_act in ('/actividad', '/silenciosos', '/inactivos', '/monitoreo', '/sinactividad'):
+            if not _is_staff_id(user_id):
+                if not is_group:
+                    send_telegram_msg(chat_id=chat_id, text="🛡️ Este comando es exclusivo para el Staff de Celestia.")
+                return
+
+            ind_uid_act = 0
+            rep_act = msg.get('reply_to_message')
+            if isinstance(rep_act, dict) and isinstance(rep_act.get('from'), dict):
+                rf_a = rep_act['from']
+                if rf_a.get('id') and not rf_a.get('is_bot'):
+                    ind_uid_act = int(rf_a['id'])
+
+            if not ind_uid_act:
+                for ent_a in (msg.get('entities') or []) + (msg.get('caption_entities') or []):
+                    if isinstance(ent_a, dict) and ent_a.get('type') == 'text_mention' and isinstance(ent_a.get('user'), dict):
+                        eu_a = ent_a['user']
+                        if eu_a.get('id') and not eu_a.get('is_bot'):
+                            ind_uid_act = int(eu_a['id'])
+                            break
+
+            parts_act = raw_text.split(None, 1)
+            arg_act = parts_act[1].strip() if len(parts_act) > 1 else ''
+            arg_low = arg_act.lower()
+
+            filter_map_act = {
+                '': 'silent',
+                'mes': 'silent',
+                '0': 'silent',
+                'silenciosos': 'silent',
+                'inactivos': 'silent',
+                'idols': 'silent_idols',
+                'idol': 'silent_idols',
+                'clientes': 'silent_clients',
+                'cliente': 'silent_clients',
+                'todos': 'all',
+                'all': 'all',
+            }
+
+            if not ind_uid_act and arg_act and (arg_low not in filter_map_act):
+                card_act = store.find_member_identity_by_query(arg_act)
+                if card_act and card_act.get('tg_id'):
+                    ind_uid_act = int(card_act['tg_id'])
+                else:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=f"🔎 No encontré ningún miembro registrado con «<code>{py_html.escape(arg_act)}</code>».\nUsa <code>/actividad</code> sin argumentos para ver la lista de silenciosos del mes.",
+                        message_thread_id=message_thread_id,
+                    )
+                    return
+
+            if ind_uid_act:
+                rep_txt, rep_kb = store.build_staff_individual_activity_payload(
+                    ind_uid_act, app_url=_app_url(), staff_uid=user_id
+                )
+            else:
+                f_mode_act = filter_map_act.get(arg_low, 'silent')
+                rep_txt, rep_kb = store.build_staff_activity_report_payload(
+                    filter_mode=f_mode_act, page=1, app_url=_app_url(), staff_uid=user_id
+                )
+
+            dm_res_act = send_telegram_msg_result(chat_id=user_id, text=rep_txt, inline_keyboard=rep_kb)
+            dm_ok_act = bool(isinstance(dm_res_act, dict) and dm_res_act.get('ok'))
+            if is_group:
+                if dm_ok_act and message_id:
+                    try:
+                        delete_telegram_message(chat_id, message_id)
+                    except Exception:
+                        pass
+                elif not dm_ok_act:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=rep_txt,
+                        inline_keyboard=rep_kb,
+                        message_thread_id=message_thread_id,
+                    )
+            return
+
+        # ==============================================================
+        # COMANDO: /aviso — Panel rápido de llamados (falta nombre, foto, planilla)
+        # ==============================================================
+        cmd_tok_av = text.split()[0].split('@')[0] if text.split() else ''
+        if cmd_tok_av in ('/aviso', '/avisos', '/avisar', '/llamado', '/pendiente', '!aviso'):
+            if not _is_staff_id(user_id):
+                if not is_group:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="🛡️ Este comando es exclusivo para el Staff de Celestia.",
+                    )
+                return
+
+            t_uid_av = 0
+            t_lbl_av = ''
+            reply_mid_av = 0
+
+            rep_av = msg.get('reply_to_message')
+            if isinstance(rep_av, dict) and isinstance(rep_av.get('from'), dict):
+                rf_u = rep_av['from']
+                if rf_u.get('id') and not rf_u.get('is_bot'):
+                    t_uid_av = int(rf_u['id'])
+                    rf_un = (rf_u.get('username') or '').strip()
+                    rf_fn = (rf_u.get('first_name') or '').strip()
+                    t_lbl_av = f"@{rf_un}" if rf_un else (rf_fn or f"Miembro_{str(t_uid_av)[-4:]}")
+                    reply_mid_av = int(rep_av.get('message_id') or 0)
+
+            if not t_uid_av:
+                for ent_av in (msg.get('entities') or []) + (msg.get('caption_entities') or []):
+                    if isinstance(ent_av, dict) and ent_av.get('type') == 'text_mention' and isinstance(ent_av.get('user'), dict):
+                        eu = ent_av['user']
+                        if eu.get('id') and not eu.get('is_bot'):
+                            t_uid_av = int(eu['id'])
+                            eu_un = (eu.get('username') or '').strip()
+                            eu_fn = (eu.get('first_name') or '').strip()
+                            t_lbl_av = f"@{eu_un}" if eu_un else (eu_fn or f"Miembro_{str(t_uid_av)[-4:]}")
+                            break
+
+            if not t_uid_av:
+                parts_av = raw_text.split(None, 1)
+                arg_av = parts_av[1].strip() if len(parts_av) > 1 else ''
+                if arg_av:
+                    card_av = store.find_member_identity_by_query(arg_av)
+                    if card_av and card_av.get('tg_id'):
+                        t_uid_av = int(card_av['tg_id'])
+                        h_av = (card_av.get('handle') or '').strip()
+                        fn_av = (card_av.get('first_name') or '').strip()
+                        t_lbl_av = h_av if h_av.startswith('@') else (fn_av or h_av or f"Miembro_{str(t_uid_av)[-4:]}")
+
+            if not t_uid_av:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        "🛡️ <b>Panel Rápido de Avisos — Uso</b>\n"
+                        "Responde al mensaje de la persona con <code>/aviso</code>, o escribe:\n"
+                        "• <code>/aviso @usuario</code>\n"
+                        "• <code>/aviso NombreIdol</code> o <code>/aviso ID</code>"
+                    ),
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if is_group:
+                grp_target_id = int(chat_id)
+            else:
+                grp_target_id = int(official_gid_str) if (official_gid_str and official_gid_str.lstrip('-').isdigit()) else 0
+
+            pid_av = store.save_staff_notice_panel_ctx({
+                'target_uid': t_uid_av,
+                'target_label': t_lbl_av,
+                'group_chat_id': grp_target_id,
+                'thread_id': int(message_thread_id or 0),
+                'reply_to_msg_id': reply_mid_av,
+                'also_group': True,
+                'staff_uid': user_id,
+            })
+            p_ctx_av = store.get_staff_notice_panel_ctx(pid_av)
+            p_txt_av, p_kb_av = _build_staff_notice_panel_ui(p_ctx_av)
+            dm_panel_res = send_telegram_msg_result(
+                chat_id=user_id,
+                text=p_txt_av,
+                inline_keyboard=p_kb_av,
+            )
+            dm_panel_ok = bool(isinstance(dm_panel_res, dict) and dm_panel_res.get('ok'))
+            if is_group:
+                if dm_panel_ok:
+                    if message_id:
+                        try:
+                            delete_telegram_message(chat_id, message_id)
+                        except Exception:
+                            pass
+                else:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=p_txt_av,
+                        inline_keyboard=p_kb_av,
+                        message_thread_id=message_thread_id,
+                    )
+            elif not dm_panel_ok:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=p_txt_av,
+                    inline_keyboard=p_kb_av,
+                )
             return
 
         # ==============================================================
@@ -4734,11 +5172,7 @@ def toggle_pin_item(request):
     tg_id = resolve_secure_tg_id(request)
     if not tg_id:
         raw_tg = request.POST.get('tg_id') or request.GET.get('tg_id')
-        if raw_tg:
-            try:
-                tg_id = int(raw_tg)
-            except (ValueError, TypeError):
-                pass
+        tg_id = _safe_tg_int(raw_tg)
     if not tg_id:
         return JsonResponse({'success': False, 'error': 'No autorizado. Se requiere identificación de Telegram.'}, status=401)
     
