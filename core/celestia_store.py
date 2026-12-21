@@ -9885,7 +9885,7 @@ def save_staff_notice_panel_ctx(ctx):
             'group_chat_id': int(ctx.get('group_chat_id') or 0),
             'thread_id': int(ctx.get('thread_id') or 0),
             'reply_to_msg_id': int(ctx.get('reply_to_msg_id') or 0),
-            'also_group': bool(ctx.get('also_group', True)),
+            'also_group': False,
             'staff_uid': int(ctx.get('staff_uid') or 0),
             'sent_log': [],
             'created_at': _now_iso(),
@@ -10005,7 +10005,7 @@ def dispatch_staff_quick_notice(
     group_chat_id=None,
     thread_id=None,
     reply_to_message_id=None,
-    also_group=True,
+    also_group=False,
     app_url='',
 ):
     from core.telegram_notify import send_telegram_msg_result
@@ -10030,19 +10030,8 @@ def dispatch_staff_quick_notice(
     )
     dm_ok = bool(isinstance(res_dm, dict) and res_dm.get('ok'))
 
+    # Los avisos individuales siempre se envían únicamente en privado (DM).
     grp_ok = False
-    if also_group and group_chat_id:
-        _, _, grp_txt, grp_kb = build_staff_notice_payload(
-            norm_kind, uid, resolved_lbl, app_url=app_url, for_group=True
-        )
-        res_grp = send_telegram_msg_result(
-            chat_id=int(group_chat_id),
-            text=grp_txt,
-            inline_keyboard=grp_kb or None,
-            message_thread_id=int(thread_id) if thread_id else None,
-            reply_to_message_id=int(reply_to_message_id) if reply_to_message_id else None,
-        )
-        grp_ok = bool(isinstance(res_grp, dict) and res_grp.get('ok'))
 
     ok_any = dm_ok or grp_ok
     if staff_uid:

@@ -1736,7 +1736,6 @@ def staff_panel(request):
 
             elif action == 'staff_quick_notice':
                 notice_kind = (request.POST.get('notice_kind') or 'all').strip().lower()
-                also_group = request.POST.get('also_group') == '1'
                 ident_qn = store.get_member_identity_history(uid_int)
                 t_lbl_qn = ident_qn.get('current_username') or ident_qn.get('current_name') or f"Miembro_{str(uid_int)[-4:]}"
                 ok_any, dm_ok, grp_ok, kind_lbl = store.dispatch_staff_quick_notice(
@@ -1745,19 +1744,14 @@ def staff_panel(request):
                     target_label=t_lbl_qn,
                     staff_uid=tg_id,
                     staff_label=tg_username,
-                    group_chat_id=gid if also_group else None,
-                    also_group=also_group,
+                    group_chat_id=None,
+                    also_group=False,
                     app_url=_app_url(),
                 )
-                if ok_any:
-                    channels_ok = []
-                    if grp_ok:
-                        channels_ok.append("Grupo ✅")
-                    if dm_ok:
-                        channels_ok.append("DM ✅")
-                    messages.success(request, f"Aviso '{kind_lbl}' enviado por el bot a {t_lbl_qn} ({' · '.join(channels_ok)}).")
+                if ok_any and dm_ok:
+                    messages.success(request, f"Aviso '{kind_lbl}' enviado en privado (DM ✅) a {t_lbl_qn}.")
                 else:
-                    messages.warning(request, "No se pudo entregar por DM (aún no inicia el bot) ni por grupo. Activa 'Transmitir también en el grupo oficial'.")
+                    messages.warning(request, f"No se pudo enviar por privado (DM): {t_lbl_qn} aún no inicia una conversación con el bot.")
 
             return redirect(base_redirect)
 

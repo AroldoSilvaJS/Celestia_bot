@@ -956,17 +956,11 @@ def _process_telegram_update(data):
             t_uid_p = int(p_ctx.get('target_uid') or 0)
             t_lbl_p = (p_ctx.get('target_label') or '').strip() or f"Miembro_{str(t_uid_p)[-4:]}"
             pid_p = p_ctx.get('id') or ''
-            also_grp_p = bool(p_ctx.get('also_group', True))
-            has_grp_p = bool(int(p_ctx.get('group_chat_id') or 0))
             if t_lbl_p.startswith('@'):
                 mention_p = py_html.escape(t_lbl_p)
             else:
                 mention_p = f'<a href="tg://user?id={t_uid_p}">{py_html.escape(t_lbl_p)}</a>'
-            mode_line = (
-                "📢 <b>Modo de envío:</b> Grupo + DM"
-                if (also_grp_p and has_grp_p)
-                else "📩 <b>Modo de envío:</b> Solo DM privado"
-            )
+            mode_line = "🔒 <b>Canal:</b> Solo mensaje privado (DM)"
             sent_items = list(p_ctx.get('sent_log') or [])
             log_block = ""
             if sent_items:
@@ -976,12 +970,7 @@ def _process_telegram_update(data):
                 f"━━━━━━━━━━━━━━━━━━━━\n"
                 f"👤 <b>Usuario:</b> {mention_p} (<code>{t_uid_p}</code>)\n"
                 f"{mode_line}\n\n"
-                f"Toca qué le falta completar para que el <b>bot envíe el llamado de atención</b>:{log_block}"
-            )
-            mode_btn_txt = (
-                "📢 Canal: Grupo + DM (Tocar → Solo DM)"
-                if (also_grp_p and has_grp_p)
-                else "📩 Canal: Solo DM (Tocar → Grupo + DM)"
+                f"Toca qué le falta completar para que el <b>bot le envíe el aviso por privado</b>:{log_block}"
             )
             panel_kb = [
                 [
@@ -992,10 +981,10 @@ def _process_telegram_update(data):
                 [
                     {'text': '⚠️ Faltan los 3', 'callback_data': f'snot:{pid_p}:all'},
                 ],
+                [
+                    {'text': '✖️ Cerrar panel', 'callback_data': f'snot:{pid_p}:close'},
+                ],
             ]
-            if has_grp_p:
-                panel_kb.append([{'text': mode_btn_txt, 'callback_data': f'snot:{pid_p}:mode_toggle'}])
-            panel_kb.append([{'text': '✖️ Cerrar panel', 'callback_data': f'snot:{pid_p}:close'}])
             return panel_txt, panel_kb
 
         # 1. CALLBACK QUERIES (Botones Aprobar/Rechazar solicitudes de ingreso)
@@ -1924,13 +1913,12 @@ def _process_telegram_update(data):
                     return
                 if cmd_sn == 'mode_toggle':
                     upd_ctx = store.update_staff_notice_panel_ctx(
-                        pid_sn, lambda c: {**c, 'also_group': not bool(c.get('also_group', True))}
+                        pid_sn, lambda c: {**c, 'also_group': False}
                     )
                     if upd_ctx and cb_chat_id and cb_msg_id:
                         pt_sn, pk_sn = _build_staff_notice_panel_ui(upd_ctx)
                         edit_message_text(cb_chat_id, cb_msg_id, pt_sn, inline_keyboard=pk_sn)
-                    m_lbl = "Grupo + DM" if (upd_ctx and upd_ctx.get('also_group')) else "Solo DM"
-                    answer_callback_query(cb_id, f"Modo cambiado a: {m_lbl}")
+                    answer_callback_query(cb_id, "🔒 Los avisos individuales siempre se envían por privado (DM).")
                     return
                 if cmd_sn in ('name', 'photo', 'sheet', 'all'):
                     staff_lbl_cb = (
@@ -1944,16 +1932,16 @@ def _process_telegram_update(data):
                         target_label=p_ctx.get('target_label', ''),
                         staff_uid=cb_uid,
                         staff_label=staff_lbl_cb,
-                        group_chat_id=p_ctx.get('group_chat_id') or None,
-                        thread_id=p_ctx.get('thread_id') or None,
-                        reply_to_message_id=p_ctx.get('reply_to_msg_id') or None,
-                        also_group=bool(p_ctx.get('also_group', True)),
+                        group_chat_id=None,
+                        thread_id=None,
+                        reply_to_message_id=None,
+                        also_group=False,
                         app_url=_app_url(),
                     )
                     if not ok_any:
                         answer_callback_query(
                             cb_id,
-                            "⚠️ No se pudo enviar por DM (no inició el bot). Activa 'Grupo + DM'.",
+                            "⚠️ No se pudo enviar por privado: este usuario aún no inicia el bot por DM.",
                             show_alert=True,
                         )
                         return
@@ -2472,8 +2460,9 @@ def _process_telegram_update(data):
                 elif not dm_ok_act:
                     send_telegram_msg(
                         chat_id=chat_id,
-                        text=rep_txt,
-                        inline_keyboard=rep_kb,
+                        text="📩 Para enviarte este reporte en privado, inicia primero una conversación con el bot.",
+                        button_text="📩 Abrir Bot en Privado",
+                        button_url=_bot_url(),
                         message_thread_id=message_thread_id,
                     )
             return
@@ -2548,10 +2537,10 @@ def _process_telegram_update(data):
             pid_av = store.save_staff_notice_panel_ctx({
                 'target_uid': t_uid_av,
                 'target_label': t_lbl_av,
-                'group_chat_id': grp_target_id,
-                'thread_id': int(message_thread_id or 0),
-                'reply_to_msg_id': reply_mid_av,
-                'also_group': True,
+                'group_chat_id': 0,
+                'thread_id': 0,
+                'reply_to_msg_id': 0,
+                'also_group': False,
                 'staff_uid': user_id,
             })
             p_ctx_av = store.get_staff_notice_panel_ctx(pid_av)
@@ -2572,8 +2561,9 @@ def _process_telegram_update(data):
                 else:
                     send_telegram_msg(
                         chat_id=chat_id,
-                        text=p_txt_av,
-                        inline_keyboard=p_kb_av,
+                        text="📩 Para abrir el panel de avisos en privado, inicia primero una conversación con el bot.",
+                        button_text="📩 Abrir Bot en Privado",
+                        button_url=_bot_url(),
                         message_thread_id=message_thread_id,
                     )
             elif not dm_panel_ok:
@@ -2744,7 +2734,8 @@ def _process_telegram_update(data):
             arg_str = raw_text.split(None, 1)[1].strip() if len(raw_text.split(None, 1)) > 1 else ''
 
             if text.startswith('/warn'):
-                dossier = store.add_warning(t_uid, arg_str or 'Incumplimiento de normas', handle_real)
+                reason_w = arg_str or 'Incumplimiento de normas'
+                dossier = store.add_warning(t_uid, reason_w, handle_real)
                 wc = len(dossier['warnings'])
                 extra = ''
                 if wc >= 3 and mod_cfg.get('auto_mute_at_3_warns'):
@@ -2752,15 +2743,29 @@ def _process_telegram_update(data):
                     restrict_chat_member(chat_id, t_uid, minutes=mins, can_send=False)
                     store.record_sanction(t_uid, f"Auto-silencio {mins}m", arg_str, handle_real)
                     extra = f"\n🔇 Se aplicó silencio automático de <b>{mins} min</b> por llegar a 3 advertencias."
-                send_telegram_msg(
-                    chat_id=chat_id,
+                dm_warn_res = send_telegram_msg_result(
+                    chat_id=t_uid,
                     text=(
-                        f"⚠️ <b>Advertencia ({wc}/3) — Celestia</b>\n"
-                        f"👤 {py_html.escape(t_name)}\n"
-                        f"📝 {py_html.escape(arg_str or 'Incumplimiento de normas')}{extra}"
+                        f"⚠️ <b>Advertencia privada ({wc}/3) — Celestia</b>\n"
+                        f"📝 {py_html.escape(reason_w)}{extra}"
                     ),
-                    message_thread_id=message_thread_id,
                 )
+                dm_warn_ok = bool(isinstance(dm_warn_res, dict) and dm_warn_res.get('ok'))
+                if int(user_id or 0) != int(t_uid or 0):
+                    send_telegram_msg_result(
+                        chat_id=user_id,
+                        text=(
+                            f"🛡️ <b>Advertencia registrada ({wc}/3)</b>\n"
+                            f"👤 {py_html.escape(t_name)} (<code>{t_uid}</code>)\n"
+                            f"📝 {py_html.escape(reason_w)}{extra}\n"
+                            + ("📩 Aviso enviado por privado (DM)." if dm_warn_ok else "⚠️ Guardada en historial, pero el usuario aún no inicia DM con el bot.")
+                        ),
+                    )
+                if is_group and message_id:
+                    try:
+                        delete_telegram_message(chat_id, message_id)
+                    except Exception:
+                        pass
                 return
 
             if text.startswith('/mute'):
