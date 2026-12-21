@@ -38,25 +38,29 @@
     </div>
 
     <!-- Navegación Staff -->
-    <div class="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
+    <div class="grid grid-cols-6 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
         <button type="button" onclick="switchStaffTab('actividad')" id="stab-btn-actividad"
-                class="min-h-[46px] px-1 py-1.5 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'actividad' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'actividad' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             <span class="text-xs leading-none">📊</span><span>Datos</span>
         </button>
         <button type="button" onclick="switchStaffTab('estrellas')" id="stab-btn-estrellas"
-                class="min-h-[46px] px-1 py-1.5 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'estrellas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'estrellas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             <span class="text-xs leading-none">⭐</span><span class="truncate max-w-full">Estrellas{% if stars_pending_orders_count > 0 %} ({{ stars_pending_orders_count }}){% endif %}</span>
         </button>
         <button type="button" onclick="switchStaffTab('tickets')" id="stab-btn-tickets"
-                class="min-h-[46px] px-1 py-1.5 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             <span class="text-xs leading-none">📩</span><span class="truncate max-w-full">Tickets{% if open_tickets_count > 0 %} ({{ open_tickets_count }}){% endif %}</span>
         </button>
         <button type="button" onclick="switchStaffTab('moderacion')" id="stab-btn-moderacion"
-                class="min-h-[46px] px-1 py-1.5 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'moderacion' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'moderacion' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             <span class="text-xs leading-none">🛡️</span><span>Moderar</span>
         </button>
+        <button type="button" onclick="switchStaffTab('logs')" id="stab-btn-logs"
+                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'logs' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+            <span class="text-xs leading-none">📜</span><span>Logs</span>
+        </button>
         <button type="button" onclick="switchStaffTab('herramientas')" id="stab-btn-herramientas"
-                class="min-h-[46px] px-1 py-1.5 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'herramientas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
+                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'herramientas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
             <span class="text-xs leading-none">⚙️</span><span>Grupo</span>
         </button>
     </div>
@@ -424,31 +428,54 @@
 
             {% for iv in interviews %}
             <div class="p-3.5 rounded-xl bg-slate-950/85 border {% if iv.status == 'pending' %}border-amber-400/40{% elif iv.status == 'needs_changes' %}border-sky-400/45{% elif iv.status == 'approved' %}border-emerald-500/30{% else %}border-rose-500/25{% endif %} flex flex-col gap-2.5">
-                <div class="flex items-center justify-between gap-2 text-xs">
-                    <div class="min-w-0">
-                        <span class="font-bold text-white">{{ iv.full_name|default:iv.username }}</span>
-                        <span class="text-slate-400 font-normal">({{ iv.username }})</span>
-                        {% if iv.source_channel == 'bot_chat' %}
-                        <span class="ml-1 px-1.5 py-0.5 rounded bg-sky-500/15 text-[9.5px] text-sky-300 font-semibold">💬 Chat</span>
+                <div class="flex items-center justify-between gap-2.5 text-xs">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        {% if iv.signals and iv.signals.tg_photo_data %}
+                        <img src="{{ iv.signals.tg_photo_data }}" alt="Foto Telegram" onclick="openImageLightbox(this.src, 'Foto de perfil en Telegram ({{ iv.username|escapejs }})')" class="w-10 h-10 rounded-full object-cover border border-emerald-400/60 shrink-0 cursor-pointer">
+                        {% elif iv.signals and iv.signals.has_public_photo == False %}
+                        <div title="Sin foto de perfil pública en Telegram" class="w-10 h-10 rounded-full bg-rose-950/80 border border-rose-500/50 flex items-center justify-center text-[10px] font-bold text-rose-200 shrink-0">Sin foto</div>
+                        {% else %}
+                        <div title="Foto de Telegram pendiente de verificar" class="w-10 h-10 rounded-full bg-slate-900 border border-white/15 flex items-center justify-center text-xs text-slate-400 shrink-0">👤</div>
                         {% endif %}
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-1">
+                                <span class="font-bold text-white truncate">{{ iv.full_name|default:iv.username }}</span>
+                                <span class="text-slate-400 font-normal truncate">({{ iv.username }})</span>
+                                {% if iv.source_channel == 'bot_chat' %}
+                                <span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-[9.5px] text-sky-300 font-semibold">💬 Chat</span>
+                                {% endif %}
+                            </div>
+                            {% if iv.signals and iv.signals.tg_full_name and iv.signals.tg_full_name != iv.full_name %}
+                            <p class="text-[10px] text-sky-300/90 truncate">Nombre real TG: {{ iv.signals.tg_full_name }}</p>
+                            {% endif %}
+                        </div>
                     </div>
                     <span class="text-[10.5px] font-bold uppercase shrink-0 {% if iv.status == 'pending' %}text-amber-300{% elif iv.status == 'needs_changes' %}text-sky-300{% elif iv.status == 'approved' %}text-emerald-300{% else %}text-rose-300{% endif %}">
-                        {% if iv.status == 'pending' %}Pendiente
-                        {% elif iv.status == 'needs_changes' %}En corrección
-                        {% elif iv.status == 'approved' %}Aprobada
-                        {% elif iv.status == 'revoked' %}Revocada
-                        {% else %}Rechazada{% endif %}
+                        {% if iv.status == 'pending' %}Pendiente{% elif iv.status == 'needs_changes' %}En corrección{% elif iv.status == 'approved' %}Aprobada{% elif iv.status == 'revoked' %}Revocada{% else %}Rechazada{% endif %}
                     </span>
                 </div>
 
                 <!-- Semáforo de Verificación Automática -->
                 {% if iv.signals %}
                 <div class="p-2.5 rounded-xl border {% if iv.signals.level == 'red' %}bg-rose-950/55 border-rose-500/40{% elif iv.signals.level == 'amber' %}bg-amber-950/45 border-amber-400/35{% else %}bg-emerald-950/35 border-emerald-500/30{% endif %} flex flex-col gap-1">
-                    <div class="flex items-center justify-between text-[10.5px]">
+                    <div class="flex items-center justify-between gap-2 text-[10.5px]">
                         <span class="font-bold {% if iv.signals.level == 'red' %}text-rose-200{% elif iv.signals.level == 'amber' %}text-amber-200{% else %}text-emerald-200{% endif %}">
                             🚦 {{ iv.signals.badge }}
                         </span>
-                        <span class="font-mono text-[10px] text-slate-400">ID {{ iv.tg_id }}</span>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            {% if iv.status == 'pending' or iv.status == 'needs_changes' %}
+                            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                                <input type="hidden" name="back_tab" value="tickets">
+                                <input type="hidden" name="action" value="recheck_interview_tg_profile">
+                                <input type="hidden" name="target_tg_id" value="{{ iv.tg_id }}">
+                                <button type="submit" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[9.5px] font-semibold text-slate-200">🔄 Verificar TG</button>
+                            </form>
+                            {% endif %}
+                            <span class="font-mono text-[10px] text-slate-400">ID {{ iv.tg_id }}</span>
+                        </div>
                     </div>
                     <div class="flex flex-wrap gap-1">
                         {% for fl in iv.signals.flags %}
@@ -1167,6 +1194,172 @@
     </section>
 
     <!-- ========================================================= -->
+    <!-- TAB LOGS: REGISTRO VISUAL DE LOGS Y CAMBIOS DE IDOLS      -->
+    <!-- ========================================================= -->
+    <section id="stab-logs" class="flex flex-col gap-4 {% if active_tab != 'logs' %}hidden{% endif %}">
+
+        <!-- KPIs de Auditoría -->
+        <div class="grid grid-cols-4 gap-2 p-3 rounded-2xl bg-[#0b1930] border border-white/10 text-center">
+            <button type="button" onclick="setAuditCatFilter('all')" class="rounded-xl bg-slate-950/75 border border-white/10 py-1.5 hover:border-amber-300/40 transition-colors">
+                <p class="font-mono text-base font-bold text-white tabular-nums">{{ audit_timeline.counts.total|default:0 }}</p>
+                <p class="text-[10px] text-slate-400">Eventos</p>
+            </button>
+            <button type="button" onclick="setAuditCatFilter('idols')" class="rounded-xl bg-fuchsia-950/45 border border-fuchsia-400/30 py-1.5 hover:bg-fuchsia-900/40 transition-colors">
+                <p class="font-mono text-base font-bold text-fuchsia-200 tabular-nums">{{ audit_timeline.counts.idols|default:0 }}</p>
+                <p class="text-[10px] text-fuchsia-200/90">Idols</p>
+            </button>
+            <button type="button" onclick="setAuditCatFilter('mod')" class="rounded-xl bg-amber-950/45 border border-amber-400/30 py-1.5 hover:bg-amber-900/40 transition-colors">
+                <p class="font-mono text-base font-bold text-amber-200 tabular-nums">{{ audit_timeline.counts.mod|default:0 }}</p>
+                <p class="text-[10px] text-amber-200/90">Moderar</p>
+            </button>
+            <button type="button" onclick="setAuditCatFilter('stars')" class="rounded-xl bg-yellow-950/45 border border-yellow-400/30 py-1.5 hover:bg-yellow-900/40 transition-colors">
+                <p class="font-mono text-base font-bold text-yellow-200 tabular-nums">{{ audit_timeline.counts.stars|default:0 }}</p>
+                <p class="text-[10px] text-yellow-200/90">Canjes ⭐</p>
+            </button>
+        </div>
+
+        <!-- Resumen Mensual de Cambios de Idol (Cuota 3/mes + Transiciones) -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-fuchsia-400/30 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-bold text-fuchsia-200">🔄 Cambios de Idol este mes ({{ audit_timeline.month_label|default:"Mes actual" }})</h2>
+                    <p class="text-[11px] text-slate-400">Control de cupos mensuales (máx. 3 + extras) y transiciones de personaje.</p>
+                </div>
+                <span class="px-2 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 text-[10.5px] font-mono font-bold text-fuchsia-200 tabular-nums shrink-0">{{ idol_swaps_month|length }}</span>
+            </div>
+
+            {% if idol_swaps_month %}
+            <div class="flex flex-col gap-2 max-h-[260px] overflow-y-auto pr-1">
+                {% for sw in idol_swaps_month %}
+                <div class="p-3 rounded-xl bg-slate-950/85 border border-white/10 flex flex-col gap-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-white truncate">{{ sw.display_name }}</p>
+                            <p class="text-[10px] font-mono text-slate-400">ID: {{ sw.tg_id }}</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold {% if sw.at_limit %}bg-rose-500/20 border border-rose-400/40 text-rose-200{% else %}bg-sky-500/20 border border-sky-400/35 text-sky-200{% endif %}">
+                                {{ sw.used }}/{{ sw.limit }} cambios
+                            </span>
+                            {% if sw.bonus > 0 %}
+                            <span class="px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/40 text-[9.5px] font-bold text-amber-200">+{{ sw.bonus }}</span>
+                            {% endif %}
+                            <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ sw.tg_id }}')"
+                                    class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[10px] font-semibold text-slate-200">
+                                Ficha →
+                            </button>
+                        </div>
+                    </div>
+                    {% if sw.history %}
+                    <div class="flex flex-col gap-1 pt-1.5 border-t border-white/10">
+                        {% for h in sw.history %}
+                        <div class="flex items-center justify-between gap-2 text-[11px]">
+                            <span class="text-slate-300 truncate">
+                                <span class="text-rose-300/90">{{ h.old }}</span>
+                                <span class="text-slate-500 mx-1">➜</span>
+                                <span class="text-emerald-300 font-semibold">{{ h.new }}</span>
+                            </span>
+                            <span class="text-[10px] font-mono text-slate-500 shrink-0">{{ h.date }}</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs text-slate-400 py-2 text-center">Ningún miembro ha consumido cambios mensuales de Idol este mes todavía.</p>
+            {% endif %}
+        </div>
+
+        <!-- Línea de Tiempo Visual de Auditoría -->
+        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-bold text-white">📜 Línea de Tiempo de Eventos</h2>
+                    <p class="text-[11px] text-slate-400">Mostrando <span id="auditVisibleCount" class="text-amber-300 font-mono font-bold">{{ audit_timeline.items|length }}</span> registros recientes.</p>
+                </div>
+            </div>
+
+            <input type="search" id="auditSearchInput" oninput="filterAuditTimeline()" placeholder="🔍 Buscar @usuario, Idol, acción o detalle..."
+                   class="w-full min-h-[38px] px-3 rounded-xl bg-slate-950/90 border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400">
+
+            <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="setAuditCatFilter('all')" data-audit-cat="all"
+                        class="audit-cat-btn px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-amber-400 text-slate-950">
+                    Todos
+                </button>
+                <button type="button" onclick="setAuditCatFilter('idols')" data-audit-cat="idols"
+                        class="audit-cat-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-fuchsia-200">
+                    🎀 Idols
+                </button>
+                <button type="button" onclick="setAuditCatFilter('mod')" data-audit-cat="mod"
+                        class="audit-cat-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-amber-200">
+                    🛡️ Moderación
+                </button>
+                <button type="button" onclick="setAuditCatFilter('stars')" data-audit-cat="stars"
+                        class="audit-cat-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-yellow-200">
+                    ⭐ Estrellas
+                </button>
+                <button type="button" onclick="setAuditCatFilter('ingresos')" data-audit-cat="ingresos"
+                        class="audit-cat-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-emerald-200">
+                    📝 Ingresos
+                </button>
+                <button type="button" onclick="setAuditCatFilter('sistema')" data-audit-cat="sistema"
+                        class="audit-cat-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300">
+                    ⚙️ Sistema
+                </button>
+            </div>
+
+            {% if audit_timeline.items %}
+            <div id="auditTimelineList" class="relative pl-4 border-l border-white/15 flex flex-col gap-2.5 max-h-[540px] overflow-y-auto pr-1">
+                {% for ev in audit_timeline.items %}
+                <div class="audit-timeline-row relative p-3 rounded-xl bg-slate-950/90 border border-white/10 hover:border-white/20 transition-colors"
+                     data-cat="{{ ev.category }}"
+                     data-search="{{ ev.search_blob|escape }}">
+                    <span class="absolute -left-[21px] top-4 w-2.5 h-2.5 rounded-full {{ ev.dot_cls }} ring-4 ring-[#0b1930]"></span>
+
+                    <div class="flex items-start justify-between gap-2">
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold {{ ev.pill_cls }}">
+                            <span>{{ ev.icon }}</span>
+                            <span>{{ ev.title }}</span>
+                        </span>
+                        <span class="text-[10px] font-mono text-slate-400 whitespace-nowrap shrink-0" title="{{ ev.date_str }}">
+                            {{ ev.rel_str }} · {{ ev.date_str }}
+                        </span>
+                    </div>
+
+                    <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
+                        <p class="text-[11.5px] text-white font-semibold">
+                            <span>{{ ev.actor_label }}</span>
+                            {% if ev.target_label and not ev.same_person %}
+                            <span class="text-slate-500 mx-1">➜</span>
+                            <span class="text-amber-200">{{ ev.target_label }}</span>
+                            {% endif %}
+                        </p>
+                        {% if ev.inspect_uid %}
+                        <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ ev.inspect_uid }}')"
+                                class="px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-[10px] font-semibold text-sky-200 shrink-0">
+                            🔍 Ver ficha
+                        </button>
+                        {% endif %}
+                    </div>
+
+                    {% if ev.details %}
+                    <p class="text-[11px] text-slate-300 mt-1 leading-relaxed break-words">
+                        {{ ev.details }}
+                    </p>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs text-slate-400 py-4 text-center">Aún no hay eventos registrados en la línea de tiempo.</p>
+            {% endif %}
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
     <!-- TAB 4: GUÍA, ENLACES DE INVITACIÓN Y ANUNCIOS              -->
     <!-- ========================================================= -->
     <section id="stab-herramientas" class="flex flex-col gap-4 {% if active_tab != 'herramientas' %}hidden{% endif %}">
@@ -1441,6 +1634,14 @@
                     <label class="flex items-center justify-between min-h-[34px] text-xs text-slate-200 cursor-pointer">
                         <span>Borrar bienvenida anterior al entrar alguien nuevo</span>
                         <input type="checkbox" name="welcome_delete_previous" value="1" {% if guide_config.welcome_delete_previous %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                    </label>
+                    <label class="flex items-center justify-between min-h-[34px] text-xs text-slate-200 cursor-pointer">
+                        <span>Usar foto de su Idol en la bienvenida oficial (si tiene)</span>
+                        <input type="checkbox" name="welcome_use_idol_photo" value="1" {% if guide_config.welcome_use_idol_photo %}checked{% endif %} class="w-4 h-4 accent-amber-400">
+                    </label>
+                    <label class="flex items-center justify-between min-h-[34px] text-xs text-slate-200 cursor-pointer">
+                        <span>Incluir extracto de presentación de su entrevista</span>
+                        <input type="checkbox" name="welcome_include_interview_bio" value="1" {% if guide_config.welcome_include_interview_bio %}checked{% endif %} class="w-4 h-4 accent-amber-400">
                     </label>
                 </div>
 
@@ -2508,15 +2709,15 @@
 
 <script>
 function switchStaffTab(tab) {
-    ['actividad', 'estrellas', 'tickets', 'moderacion', 'herramientas'].forEach(t => {
+    ['actividad', 'estrellas', 'tickets', 'moderacion', 'logs', 'herramientas'].forEach(t => {
         const panel = document.getElementById('stab-' + t);
         const btn = document.getElementById('stab-btn-' + t);
         if (!panel || !btn) return;
         const active = (t === tab);
         panel.classList.toggle('hidden', !active);
         btn.className = active
-            ? 'min-h-[46px] px-1 py-1.5 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight bg-amber-400 text-slate-950'
-            : 'min-h-[46px] px-1 py-1.5 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight text-slate-400 hover:text-white';
+            ? 'min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight bg-amber-400 text-slate-950'
+            : 'min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight text-slate-400 hover:text-white';
     });
     try {
         const u = new URL(window.location.href);
@@ -2723,6 +2924,41 @@ function applyStaffMemberView() {
     const visEl = document.getElementById('cmpVisibleCount');
     if (chkEl) chkEl.textContent = String(checkedInTotal);
     if (visEl) visEl.textContent = String(visibleCount);
+}
+
+let auditCatFilter = 'all';
+function setAuditCatFilter(catKey) {
+    auditCatFilter = catKey;
+    document.querySelectorAll('.audit-cat-btn').forEach(btn => {
+        const k = btn.getAttribute('data-audit-cat');
+        const active = (k === catKey);
+        if (active) {
+            btn.className = 'audit-cat-btn px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-amber-400 text-slate-950';
+        } else {
+            const cls = k === 'idols' ? 'text-fuchsia-200'
+                : k === 'mod' ? 'text-amber-200'
+                : k === 'stars' ? 'text-yellow-200'
+                : k === 'ingresos' ? 'text-emerald-200'
+                : 'text-slate-300';
+            btn.className = 'audit-cat-btn px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 ' + cls;
+        }
+    });
+    filterAuditTimeline();
+}
+
+function filterAuditTimeline() {
+    const q = (document.getElementById('auditSearchInput')?.value || '').trim().toLowerCase();
+    const rows = document.querySelectorAll('#auditTimelineList .audit-timeline-row');
+    let shown = 0;
+    rows.forEach(r => {
+        const cat = r.getAttribute('data-cat') || 'sistema';
+        const hay = r.getAttribute('data-search') || '';
+        const ok = (auditCatFilter === 'all' || cat === auditCatFilter) && (!q || hay.includes(q));
+        r.classList.toggle('hidden', !ok);
+        if (ok) shown++;
+    });
+    const cntEl = document.getElementById('auditVisibleCount');
+    if (cntEl) cntEl.textContent = String(shown);
 }
 
 function filterStaffMembers() { applyStaffMemberView(); }

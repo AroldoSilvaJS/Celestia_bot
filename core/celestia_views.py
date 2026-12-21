@@ -526,16 +526,19 @@ def idols_directory(request):
                 defaults={'username': tg_username},
             )
 
-            if was_client:
-                try:
-                    AdminAuditLog.objects.create(
-                        admin_tg_id=tg_id,
-                        action='CLIENT_TO_IDOL',
-                        target_tg_id=tg_id,
-                        details=f"Autodebut Cliente -> Idol: registró a «{new_idol.stage_name}» ({group_name or 'Solista'}).",
-                    )
-                except Exception:
-                    pass
+            try:
+                AdminAuditLog.objects.create(
+                    admin_tg_id=tg_id,
+                    action='CLIENT_TO_IDOL' if was_client else 'REGISTER_IDOL',
+                    target_tg_id=tg_id,
+                    details=(
+                        f"Autodebut Cliente -> Idol: registró a «{new_idol.stage_name}» ({group_name or 'Solista'})."
+                        if was_client
+                        else f"Registró a «{new_idol.stage_name}» ({group_name or 'Solista'})" + (" [contó como cambio mensual]" if counts_as_swap else "")
+                    ),
+                )
+            except Exception:
+                pass
 
             if counts_as_swap:
                 updated_q = store.record_idol_change_usage(
@@ -733,6 +736,16 @@ def idols_directory(request):
                     target_tg_id=owner_tg,
                     details=f"Liberó la Idol «{released_name}» en Celestia."
                 )
+            else:
+                try:
+                    AdminAuditLog.objects.create(
+                        admin_tg_id=tg_id,
+                        action='SELF_RELEASE_IDOL',
+                        target_tg_id=owner_tg,
+                        details=f"Liberó su cupo de «{released_name}» en Celestia."
+                    )
+                except Exception:
+                    pass
                 send_telegram_msg(
                     chat_id=owner_tg,
                     text=f"ℹ️ El Staff de <b>Celestia</b> ha liberado el cupo de <b>{py_html.escape(released_name)}</b>."
@@ -1404,7 +1417,7 @@ def staff_panel(request):
         return redirect(f"/celestia/portal/?tg_id={tg_id}&tg_username={encode_param(tg_username)}")
 
     active_tab = request.GET.get('tab', 'actividad')
-    if active_tab not in ('actividad', 'tickets', 'moderacion', 'herramientas', 'estrellas'):
+    if active_tab not in ('actividad', 'tickets', 'moderacion', 'herramientas', 'estrellas', 'logs'):
         active_tab = 'actividad'
     inspect_tg_raw = request.GET.get('inspect', '').strip()
     gid = _group_id_or_none()
@@ -1522,6 +1535,16 @@ def staff_panel(request):
             if uid_cl:
                 store.clear_interview_cooldown(uid_cl)
                 messages.success(request, f"🔓 Periodo de espera retirado para el usuario {target_uid}.")
+            return redirect(base_redirect)
+        elif action == 'recheck_interview_tg_profile':
+            target_uid = request.POST.get('target_tg_id', '').strip()
+            uid_rc = _safe_tg_int(target_uid)
+            if uid_rc:
+                _, ok_rc, msg_rc = store.refresh_interview_tg_profile(uid_rc)
+                if ok_rc:
+                    messages.success(request, msg_rc)
+                else:
+                    messages.error(request, msg_rc)
             return redirect(base_redirect)
 
         elif action == 'remind_approved_interview':
@@ -1871,6 +1894,8 @@ def staff_panel(request):
                 welcome_auto_delete_minutes = 0
             welcome_dm_enabled = request.POST.get('welcome_dm_enabled') == '1'
             welcome_dm_note = request.POST.get('welcome_dm_note', '').strip()[:300]
+            welcome_use_idol_photo = request.POST.get('welcome_use_idol_photo') == '1'
+            welcome_include_interview_bio = request.POST.get('welcome_include_interview_bio') == '1'
             tagline = request.POST.get('tagline', '').strip()[:120]
             raw_steps = [s.strip() for s in request.POST.get('steps_text', '').splitlines() if s.strip()]
             raw_rules = [r.strip() for r in request.POST.get('rules_text', '').splitlines() if r.strip()]
@@ -1889,6 +1914,8 @@ def staff_panel(request):
                 'welcome_auto_delete_minutes': welcome_auto_delete_minutes,
                 'welcome_dm_enabled': welcome_dm_enabled,
                 'welcome_dm_note': welcome_dm_note,
+                'welcome_use_idol_photo': welcome_use_idol_photo,
+                'welcome_include_interview_bio': welcome_include_interview_bio,
                 'steps': raw_steps[:8],
                 'rules': raw_rules[:15],
             })
@@ -2483,6 +2510,14 @@ def staff_panel(request):
     invites = store.list_invites()
     announcements = store.list_announcements()
     recent_logs = AdminAuditLog.objects.all().order_by('-created_at')[:15]
+    try:
+        audit_timeline = store.build_staff_audit_timeline(limit=150)
+    except Exception:
+        audit_timeline = {'items': [], 'counts': {'total': 0, 'idols': 0, 'mod': 0, 'stars': 0, 'ingresos': 0, 'sistema': 0}, 'month_label': ''}
+    try:
+        idol_swaps_month = store.list_monthly_idol_changes_summary()
+    except Exception:
+        idol_swaps_month = []
 
     current_month_label = analytics.get('month_label') or store._format_month_label_es()
     inactive_count = sum(1 for m in members if m['status'] == 'inactive')
@@ -2590,6 +2625,8 @@ def staff_panel(request):
         'invites': invites,
         'announcements': announcements,
         'recent_logs': recent_logs,
+        'audit_timeline': audit_timeline,
+        'idol_swaps_month': idol_swaps_month,
         'inactive_count': inactive_count,
         'warning_count': warning_count,
         'inactive_or_warning_count': inactive_or_warning_count,
@@ -2818,7 +2855,11 @@ def interview_view(request):
         )
         store.notify_staff_synced(f'interview:{tg_id}', staff_msg, inline_keyboard=kb)
 
-        messages.success(request, 'Entrevista enviada al Staff de Celestia. Te avisaremos por el bot en cuanto sea revisada.')
+        iv_chk = iv.get('tg_profile_check') if isinstance(iv.get('tg_profile_check'), dict) else {}
+        if iv_chk.get('has_public_photo') is False:
+            messages.warning(request, 'Entrevista enviada al Staff. ⚠️ No detectamos tu foto de perfil pública en Telegram; actívala para todos para evitar demoras en tu aprobación.')
+        else:
+            messages.success(request, 'Entrevista enviada al Staff de Celestia. Te avisaremos por el bot en cuanto sea revisada.')
         return redirect(redir)
 
     cooldown_info = store.get_interview_cooldown_info(existing_interview)

@@ -1676,11 +1676,17 @@ def _process_telegram_update(data):
                     store.notify_staff_synced(f'interview:{cb_uid}', staff_msg, inline_keyboard=staff_kb)
                     answer_callback_query(cb_id, "✅ ¡Entrevista enviada al Staff!")
                     if cb_chat_id and cb_msg_id:
+                        chk_cb = iv_saved.get('tg_profile_check') if isinstance(iv_saved.get('tg_profile_check'), dict) else {}
+                        photo_warn_cb = (
+                            "\n\n⚠️ <i>Nota: no detectamos tu foto de perfil pública en Telegram. Actívala como visible para todos para evitar demoras.</i>"
+                            if chk_cb.get('has_public_photo') is False else ""
+                        )
                         edit_message_text(
                             cb_chat_id,
                             cb_msg_id,
                             "✅ <b>¡Entrevista enviada al Staff de Celestia!</b>\n\n"
-                            "En cuanto la revisen, te llegará el resultado (y tu enlace personal de acceso) por este mismo chat.",
+                            "En cuanto la revisen, te llegará el resultado (y tu enlace personal de acceso) por este mismo chat."
+                            + photo_warn_cb,
                             inline_keyboard=[],
                         )
                     return
@@ -2763,6 +2769,15 @@ def _process_telegram_update(data):
             if text.startswith('/warn'):
                 reason_w = arg_str or 'Incumplimiento de normas'
                 dossier = store.add_warning(t_uid, reason_w, handle_real)
+                try:
+                    AdminAuditLog.objects.create(
+                        admin_tg_id=int(user_id or 0),
+                        action='WARN_MEMBER',
+                        target_tg_id=int(t_uid or 0),
+                        details=f"Advertencia ({len(dossier['warnings'])}/3): {reason_w}",
+                    )
+                except Exception:
+                    pass
                 wc = len(dossier['warnings'])
                 extra = ''
                 if wc >= 3 and mod_cfg.get('auto_mute_at_3_warns'):
@@ -2802,6 +2817,15 @@ def _process_telegram_update(data):
                 mins = max(5, min(43200, mins))
                 restrict_chat_member(chat_id, t_uid, minutes=mins, can_send=False)
                 store.record_sanction(t_uid, f"Silencio {mins}m", reason, handle_real)
+                try:
+                    AdminAuditLog.objects.create(
+                        admin_tg_id=int(user_id or 0),
+                        action='MUTE_MEMBER',
+                        target_tg_id=int(t_uid or 0),
+                        details=f"Silenciado {mins}m en grupo" + (f": {reason}" if reason else ""),
+                    )
+                except Exception:
+                    pass
                 send_telegram_msg(
                     chat_id=chat_id,
                     text=f"🔇 <b>{py_html.escape(t_name)}</b> ha sido silenciado por <b>{mins} min</b>." + (f"\n📝 {py_html.escape(reason)}" if reason else ""),
@@ -2812,6 +2836,15 @@ def _process_telegram_update(data):
             if text.startswith('/unmute'):
                 restrict_chat_member(chat_id, t_uid, minutes=0, can_send=True)
                 store.record_sanction(t_uid, "Silencio retirado", arg_str, handle_real)
+                try:
+                    AdminAuditLog.objects.create(
+                        admin_tg_id=int(user_id or 0),
+                        action='UNMUTE_MEMBER',
+                        target_tg_id=int(t_uid or 0),
+                        details="Silencio retirado en el grupo",
+                    )
+                except Exception:
+                    pass
                 send_telegram_msg(
                     chat_id=chat_id,
                     text=f"🔊 Permisos de chat restaurados para <b>{py_html.escape(t_name)}</b>.",
@@ -2826,6 +2859,15 @@ def _process_telegram_update(data):
                     defaults={'is_banned': True, 'ban_reason': arg_str or 'Expulsado por Staff de Celestia'}
                 )
                 store.record_sanction(t_uid, "Expulsión", arg_str, handle_real)
+                try:
+                    AdminAuditLog.objects.create(
+                        admin_tg_id=int(user_id or 0),
+                        action='BAN_MEMBER',
+                        target_tg_id=int(t_uid or 0),
+                        details=f"Expulsado del grupo: {arg_str or 'Normas Celestia'}",
+                    )
+                except Exception:
+                    pass
                 send_telegram_msg(
                     chat_id=chat_id,
                     text=f"⛔ <b>{py_html.escape(t_name)}</b> ha sido expulsado de <b>Celestia</b>.",
@@ -5128,11 +5170,17 @@ def _process_telegram_update(data):
                         is_resubmission=iv_saved.get('was_resubmission', False),
                     )
                     store.notify_staff_synced(f'interview:{user_id}', staff_msg, inline_keyboard=staff_kb)
+                    chk_msg = iv_saved.get('tg_profile_check') if isinstance(iv_saved.get('tg_profile_check'), dict) else {}
+                    photo_warn_msg = (
+                        "\n\n⚠️ <i>Nota: no detectamos tu foto de perfil pública en Telegram. Actívala como visible para todos para evitar demoras.</i>"
+                        if chk_msg.get('has_public_photo') is False else ""
+                    )
                     send_telegram_msg(
                         chat_id=chat_id,
                         text=(
                             "✅ <b>¡Entrevista enviada al Staff de Celestia!</b>\n\n"
                             "En cuanto la revisen, te avisaremos por este mismo chat con el resultado y tu enlace personal."
+                            + photo_warn_msg
                         ),
                     )
                     return

@@ -458,7 +458,197 @@ def send_telegram_photo(
         retry_p = dict(payload)
         retry_p.pop('message_thread_id', None)
         res = tg_api_call('sendPhoto', retry_p, timeout=10)
+    if not res.get('ok') and any(k in str(res.get('error', '')).lower() for k in ('parse entities', "can't parse", 'unsupported start tag')):
+        plain_p = dict(payload)
+        plain_p.pop('parse_mode', None)
+        plain_p['caption'] = _safe_clip_tg_text(_strip_tg_html(caption or ''), 1020)
+        res = tg_api_call('sendPhoto', plain_p, timeout=10)
     return res
+
+
+def _post_tg_multipart(method, fields, file_field, filename, file_bytes, content_type='image/jpeg', timeout=12):
+    """Envía una petición multipart/form-data a Telegram Bot API sin dependencias externas."""
+    token = getattr(settings, 'TELEGRAM_BOT_TOKEN', None)
+    if not token:
+        return {'ok': False, 'error': 'TELEGRAM_BOT_TOKEN no configurado'}
+    import uuid as _uuid
+    boundary = f"----CelestiaBoundary{_uuid.uuid4().hex}"
+    chunks = []
+    for k, v in (fields or {}).items():
+        if v is None:
+            continue
+        chunks.append(f"--{boundary}\r\n".encode('utf-8'))
+        chunks.append(f'Content-Disposition: form-data; name="{k}"\r\n\r\n'.encode('utf-8'))
+        chunks.append(str(v).encode('utf-8'))
+        chunks.append(b"\r\n")
+    safe_fn = _re.sub(r'[^A-Za-z0-9_.-]+', '_', str(filename or 'photo.jpg'))[:64] or 'photo.jpg'
+    chunks.append(f"--{boundary}\r\n".encode('utf-8'))
+    chunks.append(
+        f'Content-Disposition: form-data; name="{file_field}"; filename="{safe_fn}"\r\n'
+        f'Content-Type: {content_type}\r\n\r\n'.encode('utf-8')
+    )
+    chunks.append(bytes(file_bytes))
+    chunks.append(b"\r\n")
+    chunks.append(f"--{boundary}--\r\n".encode('utf-8'))
+    body = b"".join(chunks)
+    url = f"https://api.telegram.org/bot{token}/{method}"
+    try:
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={'Content-Type': f'multipart/form-data; boundary={boundary}'},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as he:
+        try:
+            err_body = he.read().decode('utf-8')
+            parsed = json.loads(err_body)
+            return {'ok': False, 'status': he.code, 'error': parsed.get('description', err_body)}
+        except Exception:
+            return {'ok': False, 'status': he.code, 'error': str(he)}
+    except Exception as e:
+        print(f"⚠️ Error Telegram multipart ({method}): {e}")
+        return {'ok': False, 'error': str(e)}
+
+
+def send_telegram_photo_bytes(
+    chat_id,
+    photo_bytes,
+    filename='idol.jpg',
+    caption='',
+    button_text=None,
+    button_url=None,
+    message_thread_id=None,
+    inline_keyboard=None,
+):
+    """Envía una imagen en bytes (ej. archivo local o base64) por Telegram sendPhoto."""
+    if not chat_id or not photo_bytes:
+        return {'ok': False, 'error': 'Faltan parámetros'}
+    ext = str(filename or '').lower().rsplit('.', 1)[-1]
+    ctype = {
+        'png': 'image/png',
+        'webp': 'image/webp',
+        'jpeg': 'image/jpeg',
+        'jpg': 'image/jpeg',
+    }.get(ext, 'image/jpeg')
+    fields = {
+        'chat_id': str(chat_id),
+        'caption': _safe_clip_tg_text(caption or '', 1020),
+        'parse_mode': 'HTML',
+    }
+    if message_thread_id is not None:
+        try:
+            tid = int(message_thread_id)
+            if tid > 1:
+                fields['message_thread_id'] = str(tid)
+        except (ValueError, TypeError):
+            pass
+    if inline_keyboard:
+        fields['reply_markup'] = json.dumps({'inline_keyboard': inline_keyboard}, ensure_ascii=False)
+    elif button_text and button_url:
+        fields['reply_markup'] = json.dumps({'inline_keyboard': [[{'text': button_text, 'url': button_url}]]}, ensure_ascii=False)
+    res = _post_tg_multipart('sendPhoto', fields, 'photo', filename, photo_bytes, content_type=ctype, timeout=12)
+    if not res.get('ok') and 'message_thread_id' in fields and 'thread' in str(res.get('error', '')).lower():
+        retry_f = dict(fields)
+        retry_f.pop('message_thread_id', None)
+        res = _post_tg_multipart('sendPhoto', retry_f, 'photo', filename, photo_bytes, content_type=ctype, timeout=12)
+    if not res.get('ok') and any(k in str(res.get('error', '')).lower() for k in ('parse entities', "can't parse", 'unsupported start tag')):
+        plain_f = dict(fields)
+        plain_f.pop('parse_mode', None)
+        plain_f['caption'] = _safe_clip_tg_text(_strip_tg_html(caption or ''), 1020)
+        res = _post_tg_multipart('sendPhoto', plain_f, 'photo', filename, photo_bytes, content_type=ctype, timeout=12)
+    return res
+
+
+def inspect_telegram_user_profile(user_id, fetch_photo_b64=True, timeout=4):
+    """
+    Consulta getChat y getUserProfilePhotos en Telegram para verificar:
+    - Si el usuario tiene foto de perfil pública visible (no vacía ni oculta por privacidad)
+    - Su nombre actual en Telegram (first_name + last_name) y @username
+    - Miniatura base64 segura para mostrar al Staff sin exponer el token del bot
+    """
+    out = {
+        'has_public_photo': None,
+        'photo_count': 0,
+        'tg_photo_data': '',
+        'tg_full_name': '',
+        'tg_username': '',
+        'api_error': '',
+    }
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        out['api_error'] = 'ID inválido'
+        return out
+    if uid <= 0:
+        out['api_error'] = 'ID inválido'
+        return out
+    token = getattr(settings, 'TELEGRAM_BOT_TOKEN', None)
+    if not token:
+        out['api_error'] = 'Sin token configurado'
+        return out
+    chosen_file_id = ''
+    try:
+        chat_res = tg_api_call('getChat', {'chat_id': uid}, timeout=timeout)
+        if chat_res.get('ok') and isinstance(chat_res.get('result'), dict):
+            ch = chat_res['result']
+            fn = (ch.get('first_name') or '').strip()
+            ln = (ch.get('last_name') or '').strip()
+            out['tg_full_name'] = f"{fn} {ln}".strip()
+            uname = (ch.get('username') or '').strip().lstrip('@')
+            if uname:
+                out['tg_username'] = f"@{uname}"
+            ch_photo = ch.get('photo')
+            if isinstance(ch_photo, dict) and ch_photo.get('small_file_id'):
+                chosen_file_id = ch_photo['small_file_id']
+                out['has_public_photo'] = True
+    except Exception:
+        pass
+    try:
+        ph_res = tg_api_call('getUserProfilePhotos', {'user_id': uid, 'limit': 1}, timeout=timeout)
+        if ph_res.get('ok') and isinstance(ph_res.get('result'), dict):
+            res_obj = ph_res['result']
+            total_c = int(res_obj.get('total_count') or 0)
+            photos = res_obj.get('photos') or []
+            out['photo_count'] = total_c
+            if total_c > 0 and photos and isinstance(photos[0], list) and photos[0]:
+                out['has_public_photo'] = True
+                sizes = photos[0]
+                # Elegir miniatura mediana (~160-320px) para que cargue nítida y ligera
+                best_sz = sizes[0]
+                for sz in sizes:
+                    w = int((sz or {}).get('width') or 0)
+                    if 140 <= w <= 360:
+                        best_sz = sz
+                        break
+                if (best_sz or {}).get('file_id'):
+                    chosen_file_id = best_sz['file_id']
+            elif total_c == 0 and not chosen_file_id:
+                out['has_public_photo'] = False
+        elif not ph_res.get('ok') and out['has_public_photo'] is None:
+            out['api_error'] = str(ph_res.get('error') or '')
+    except Exception as _pe:
+        if out['has_public_photo'] is None:
+            out['api_error'] = str(_pe)
+
+    if fetch_photo_b64 and chosen_file_id:
+        try:
+            import base64 as _b64
+            gf = tg_api_call('getFile', {'file_id': chosen_file_id}, timeout=timeout)
+            fpath = ((gf.get('result') or {}).get('file_path') or '').strip()
+            if gf.get('ok') and fpath:
+                dl_url = f"https://api.telegram.org/file/bot{token}/{fpath}"
+                with urllib.request.urlopen(dl_url, timeout=timeout) as rimg:
+                    raw_img = rimg.read(95000)
+                if raw_img and len(raw_img) <= 85000:
+                    ext_l = fpath.lower().rsplit('.', 1)[-1]
+                    mime = 'image/png' if ext_l == 'png' else ('image/webp' if ext_l == 'webp' else 'image/jpeg')
+                    out['tg_photo_data'] = f"data:{mime};base64,{_b64.b64encode(raw_img).decode('ascii')}"
+        except Exception:
+            pass
+    return out
+
 
 
 def send_telegram_animation_result(

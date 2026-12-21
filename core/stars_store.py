@@ -786,6 +786,19 @@ def _append_history(w, delta, label, kind='earn'):
     w['history'] = hist[:25]
 
 
+def _log_star_audit(uid, action_code, details_txt):
+    try:
+        from core.models import AdminAuditLog
+        AdminAuditLog.objects.create(
+            admin_tg_id=int(uid or 0),
+            action=str(action_code)[:50],
+            target_tg_id=int(uid or 0),
+            details=str(details_txt)[:400],
+        )
+    except Exception:
+        pass
+
+
 def _notify_idol_dm_silent(tg_id, text):
     """Envía aviso únicamente por chat privado (DM) a la Idol, jamás al grupo."""
     try:
@@ -1463,6 +1476,7 @@ def redeem_shop_item(tg_id, item_id, idol_id=None, note='', username=''):
         w['updated_at'] = cstore._now_iso()
         wallets[uid_str] = w
         _save_wallets(wallets)
+    _log_star_audit(uid, 'STAR_SHOP_REDEEM', f"Canjeó «{item['title']}» ({cost} ⭐)" + (f" — {clean_note}" if clean_note else ""))
 
     # Paso 2: Aplicar efecto externo (si falla, reembolsamos atómicamente)
     try:

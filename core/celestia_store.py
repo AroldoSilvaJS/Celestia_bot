@@ -33,6 +33,8 @@ DEFAULT_GUIDE = {
     'welcome_auto_delete_minutes': 0,
     'welcome_dm_enabled': True,
     'welcome_dm_note': '',
+    'welcome_use_idol_photo': True,
+    'welcome_include_interview_bio': True,
     'steps': [
         'Lee las normas básicas de convivencia y respeto del grupo.',
         'Revisa la Lista Oficial de Idols (/ocupadas) para ver qué personajes están disponibles.',
@@ -1535,6 +1537,108 @@ def get_pending_interview_idol_names(exclude_tg_id=None):
     return out
 
 
+_INVISIBLE_NAME_CHARS_RE = re.compile(r'[\u200b-\u200f\u202a-\u202e\ufeff\u2800\u034f\u3164\u00ad\u115f\u1160\uffa0]')
+_LATIN_ALNUM_RE = re.compile(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]')
+
+
+def evaluate_readable_name(raw_name, tg_full_name=''):
+    """Evalúa si el nombre del usuario en Telegram es legible y no está vacío o hecho solo de símbolos/espacios invisibles."""
+    cand = (tg_full_name or '').strip() or (raw_name or '').strip()
+    visible = _INVISIBLE_NAME_CHARS_RE.sub('', cand).strip()
+    if not visible or re.match(r'^(Usuario|Miembro|Noble)_\d+$', visible, re.IGNORECASE):
+        return {
+            'status': 'invalid',
+            'checked_name': visible or cand,
+            'reason': 'Sin nombre visible o legible en Telegram',
+        }
+    nfkc = unicodedata.normalize('NFKC', visible)
+    alnum_nfkc = _LATIN_ALNUM_RE.findall(nfkc)
+    alnum_raw = _LATIN_ALNUM_RE.findall(visible)
+    if len(alnum_nfkc) < 2:
+        return {
+            'status': 'invalid',
+            'checked_name': visible[:48],
+            'reason': f'Nombre ilegible o solo símbolos («{visible[:24]}»)',
+        }
+    if len(alnum_raw) < 2 and len(alnum_nfkc) >= 2:
+        return {
+            'status': 'fancy',
+            'checked_name': visible[:48],
+            'reason': f'Nombre con tipografía especial («{visible[:28]}»)',
+        }
+    non_space_len = max(1, len(re.sub(r'\s+', '', visible)))
+    if (len(alnum_raw) / non_space_len) < 0.35:
+        return {
+            'status': 'fancy',
+            'checked_name': visible[:48],
+            'reason': f'Nombre con muchos símbolos decorativos («{visible[:28]}»)',
+        }
+    return {
+        'status': 'ok',
+        'checked_name': visible[:48],
+        'reason': 'Nombre legible en Telegram',
+    }
+
+
+def _safe_int(val, default=0):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def run_interview_tg_profile_check(tg_id, fallback_full_name=''):
+    """Verifica en tiempo real foto de perfil pública y legibilidad de nombre en Telegram."""
+    tg_info = {}
+    try:
+        from core.telegram_notify import inspect_telegram_user_profile
+        tg_info = inspect_telegram_user_profile(tg_id, fetch_photo_b64=True, timeout=2.5) or {}
+    except Exception:
+        tg_info = {}
+    tg_fname = (tg_info.get('tg_full_name') or '').strip()
+    name_eval = evaluate_readable_name(fallback_full_name, tg_full_name=tg_fname)
+    raw_ph_b64 = (tg_info.get('tg_photo_data') or '').strip()
+    if not raw_ph_b64.startswith('data:image/') or len(raw_ph_b64) > 120000:
+        raw_ph_b64 = ''
+    return {
+        'checked_at': _now_iso(),
+        'has_public_photo': tg_info.get('has_public_photo'),
+        'photo_count': _safe_int(tg_info.get('photo_count'), 0),
+        'tg_photo_data': raw_ph_b64,
+        'tg_full_name': tg_fname[:80],
+        'tg_username': (tg_info.get('tg_username') or '')[:64],
+        'name_status': name_eval['status'],
+        'name_reason': name_eval['reason'],
+        'checked_name': name_eval['checked_name'],
+        'api_error': (tg_info.get('api_error') or '')[:120],
+    }
+
+
+def refresh_interview_tg_profile(tg_id):
+    """Re-verifica bajo demanda la foto pública y el nombre legible en Telegram de una entrevista."""
+    iv = get_interview(tg_id)
+    if not isinstance(iv, dict):
+        return None, False, 'No se encontró la entrevista solicitada.'
+    uid = int(tg_id)
+    fallback_n = iv.get('full_name') or iv.get('username') or ''
+    chk = run_interview_tg_profile_check(uid, fallback_full_name=fallback_n)
+    iv['tg_profile_check'] = chk
+    if chk.get('tg_full_name') and (not iv.get('full_name') or iv['full_name'].startswith(('Usuario_', 'Miembro_'))):
+        iv['full_name'] = chk['tg_full_name']
+    if chk.get('tg_username') and (not iv.get('username') or iv['username'].startswith(('Usuario_', 'Miembro_'))):
+        iv['username'] = chk['tg_username']
+    _set_json(f"interview:{uid}", iv)
+    ph_txt = (
+        'con foto pública ✅' if chk.get('has_public_photo') is True
+        else ('SIN foto visible 🚫' if chk.get('has_public_photo') is False else 'foto no accesible ⚠️')
+    )
+    nm_txt = (
+        'nombre legible ✅' if chk.get('name_status') == 'ok'
+        else ('nombre con símbolos ⚠️' if chk.get('name_status') == 'fancy' else 'nombre ilegible ⛔')
+    )
+    return iv, True, f"🔍 Perfil Telegram verificado: {ph_txt} · {nm_txt}."
+
+
 def build_interview_verification_signals(iv, all_interviews=None, taken_idols_lower=None):
     """
     Calcula el semáforo de verificación automática para el Staff:
@@ -1544,7 +1648,7 @@ def build_interview_verification_signals(iv, all_interviews=None, taken_idols_lo
     - Conflicto de Idol (ya ocupada o pedida en otra entrevista pendiente)
     - Comprobante adjunto
     """
-    uid = int(iv.get('tg_id') or 0)
+    uid = _safe_int(iv.get('tg_id'), 0)
     age_info = estimate_telegram_account_age(uid)
     flags = []
     red_count = 0
@@ -1570,8 +1674,8 @@ def build_interview_verification_signals(iv, all_interviews=None, taken_idols_lo
         flags.append({'tone': 'green', 'text': f'🏷️ Handle público ({uname})'})
 
     # 3. Intentos / rechazos previos / expediente
-    attempts = int(iv.get('attempts_count') or 1)
-    rejections = int(iv.get('rejections_count') or 0)
+    attempts = _safe_int(iv.get('attempts_count'), 1)
+    rejections = _safe_int(iv.get('rejections_count'), 0)
     if rejections > 0:
         amber_count += 1
         flags.append({'tone': 'amber', 'text': f'🔁 {rejections} rechazo(s) previo(s) ({attempts} intentos)'})
@@ -1620,7 +1724,31 @@ def build_interview_verification_signals(iv, all_interviews=None, taken_idols_lo
                 other_u = pending_conflict.get('username') or f"ID {pending_conflict.get('tg_id')}"
                 flags.append({'tone': 'amber', 'text': f"⚠️ Otra entrevista pendiente ({other_u}) también pidió a {iv['idol_name']}"})
 
-    # 5. Comprobante
+    # 5. Verificación automática de Foto de Perfil Pública y Nombre Legible en Telegram
+    tg_chk = iv.get('tg_profile_check') if isinstance(iv.get('tg_profile_check'), dict) else {}
+    has_pub_photo = tg_chk.get('has_public_photo', None)
+    tg_photo_data = (tg_chk.get('tg_photo_data') or '').strip()
+    if has_pub_photo is True:
+        flags.append({'tone': 'green', 'text': '📸 Foto de perfil pública en Telegram'})
+    elif has_pub_photo is False:
+        red_count += 1
+        flags.append({'tone': 'red', 'text': '🚫 Sin foto de perfil visible en Telegram (vacía u oculta)'})
+    else:
+        amber_count += 1
+        flags.append({'tone': 'amber', 'text': '⚠️ Foto de perfil TG sin verificar (pulsa Verificar TG)'})
+
+    tg_live_name = (tg_chk.get('tg_full_name') or '').strip()
+    name_eval = evaluate_readable_name(iv.get('full_name') or '', tg_full_name=tg_live_name)
+    if name_eval['status'] == 'invalid':
+        red_count += 1
+        flags.append({'tone': 'red', 'text': f"⛔ {name_eval['reason']}"})
+    elif name_eval['status'] == 'fancy':
+        amber_count += 1
+        flags.append({'tone': 'amber', 'text': f"⚠️ {name_eval['reason']}"})
+    else:
+        flags.append({'tone': 'green', 'text': f"✅ Nombre legible: «{name_eval['checked_name'][:28]}»"})
+
+    # 6. Comprobante
     if iv.get('proof_image_data') or (iv.get('proof_note') or '').strip():
         flags.append({'tone': 'green', 'text': '📎 Comprobante / referencia adjunta'})
 
@@ -1637,6 +1765,12 @@ def build_interview_verification_signals(iv, all_interviews=None, taken_idols_lo
         'flags': flags,
         'account_age': age_info,
         'has_public_handle': has_public_handle,
+        'has_public_photo': has_pub_photo,
+        'tg_photo_data': tg_photo_data,
+        'name_status': name_eval['status'],
+        'checked_name': name_eval['checked_name'],
+        'tg_full_name': tg_live_name,
+        'tg_checked_at': tg_chk.get('checked_at', ''),
     }
 
 
@@ -1693,7 +1827,11 @@ def build_interview_staff_alert_payload(iv, already_member=False, is_resubmissio
     source_ch = "💬 Chat Bot" if iv.get('source_channel') == 'bot_chat' else "🌐 Formulario Web"
 
     signals = build_interview_verification_signals(iv)
-    sig_lines = "\n".join(f"  • {py_html.escape(f['text'])}" for f in signals['flags'][:5])
+    prio_flags = sorted(
+        signals['flags'],
+        key=lambda fl: {'red': 0, 'amber': 1, 'sky': 2, 'green': 3}.get(fl.get('tone'), 4),
+    )
+    sig_lines = "\n".join(f"  • {py_html.escape(f['text'])}" for f in prio_flags[:8])
 
     role_line = (
         f"✨ <b>Idol solicitada:</b> {py_html.escape(idol_name)} ({py_html.escape(idol_group)})"
@@ -1815,10 +1953,17 @@ def submit_interview(
     if role_clean == 'idol' and not keep_idol_photo and was_needs_changes and prev.get('idol_photo_data'):
         keep_idol_photo = prev.get('idol_photo_data')
 
+    tg_chk = run_interview_tg_profile_check(uid, fallback_full_name=full_name or username)
+    eff_full_name = (full_name or '').strip()[:80]
+    if (not eff_full_name or eff_full_name.startswith(('Usuario_', 'Miembro_'))) and tg_chk.get('tg_full_name'):
+        eff_full_name = tg_chk['tg_full_name'][:80]
+    eff_username = (username or '').strip()[:64]
+    if (not eff_username or eff_username.startswith(('Usuario_', 'Miembro_'))) and tg_chk.get('tg_username'):
+        eff_username = tg_chk['tg_username'][:64]
     data = {
         'tg_id': uid,
-        'username': (username or '').strip()[:64],
-        'full_name': (full_name or '').strip()[:80],
+        'username': eff_username,
+        'full_name': eff_full_name,
         'age': str(age or '').strip()[:16],
         'role_choice': role_clean,
         'experience': (experience or '').strip()[:240],
@@ -1845,6 +1990,7 @@ def submit_interview(
         'attempts_count': attempts,
         'rejections_count': rejections,
         'was_resubmission': bool(was_needs_changes or attempts > 1),
+        'tg_profile_check': tg_chk,
         'created_at': _now_iso(),
         'resolved_at': '',
     }
@@ -2137,7 +2283,7 @@ def reject_interview_and_notify(tg_id, reviewer, group_id=None, staff_note=''):
     cfg = get_interview_config()
     cd_hours = max(0, int(cfg.get('reject_cooldown_hours', 12) or 0))
     cd_until = (timezone.now() + timedelta(hours=cd_hours)).isoformat() if cd_hours > 0 else ''
-    prev_rejs = int(iv.get('rejections_count') or 0)
+    prev_rejs = _safe_int(iv.get('rejections_count'), 0)
 
     resolve_join_request(uid, 'declined')
     iv = resolve_interview(
@@ -2300,7 +2446,7 @@ def run_interview_join_reminder_check():
         app_dt = _parse_iso(iv.get('approved_at') or iv.get('resolved_at'))
         if not app_dt or (now - app_dt).total_seconds() < remind_hrs * 3600:
             continue
-        uid = int(iv.get('tg_id') or 0)
+        uid = _safe_int(iv.get('tg_id'), 0)
         if not uid:
             continue
         try:
@@ -7569,8 +7715,42 @@ def _get_cached_member_count(chat_id=None):
     return int(count or 0)
 
 
-def resolve_welcome_member_context(telegram_id, first_name='', username='', chat_id=None, override_role=None):
-    """Resuelve rol (Idol vs Cliente), Idols asignadas, mención HTML y conteo de comunidad."""
+def _clip_welcome_bio(raw_text, max_chars=180):
+    clean = re.sub(r'\s+', ' ', str(raw_text or '')).strip()
+    if len(clean) <= max_chars:
+        return clean
+    cut = clean[:max_chars - 1].rsplit(' ', 1)[0].rstrip('.,;: ')
+    return (cut or clean[:max_chars - 1]) + '…'
+
+
+def _read_idol_photo_bytes(idol_obj=None, iv_dict=None):
+    """Obtiene bytes de imagen (IdolProfile.photo o data URL de entrevista) para enviar con sendPhoto."""
+    if idol_obj is not None and getattr(idol_obj, 'photo', None):
+        try:
+            ph_field = idol_obj.photo
+            fn = str(getattr(ph_field, 'name', '') or 'idol_welcome.jpg').rsplit('/', 1)[-1]
+            with ph_field.open('rb') as fp:
+                raw_b = fp.read(2 * 1024 * 1024)
+            if raw_b:
+                return raw_b, fn
+        except Exception:
+            pass
+    if isinstance(iv_dict, dict):
+        raw_d = (iv_dict.get('idol_photo_data') or '').strip()
+        if raw_d.startswith('data:image/') and ';base64,' in raw_d:
+            try:
+                hdr, b64p = raw_d.split(';base64,', 1)
+                ext = 'png' if 'png' in hdr else ('webp' if 'webp' in hdr else 'jpg')
+                raw_b = base64.b64decode(b64p, validate=False)
+                if raw_b and len(raw_b) <= 2 * 1024 * 1024:
+                    return raw_b, f"idol_welcome.{ext}"
+            except Exception:
+                pass
+    return None, ''
+
+
+def resolve_welcome_member_context(telegram_id, first_name='', username='', chat_id=None, override_role=None, is_preview=False):
+    """Resuelve rol (Idol vs Cliente), Idols asignadas, foto de Idol, presentación de entrevista y conteo."""
     import html as _html
     uid = int(telegram_id) if str(telegram_id).isdigit() else 0
     clean_fname = (first_name or '').strip() or (f"Usuario_{uid}" if uid else "Miembro")
@@ -7580,11 +7760,22 @@ def resolve_welcome_member_context(telegram_id, first_name='', username='', chat
 
     is_idol = False
     idol_names = []
+    idol_photo_bytes = None
+    idol_photo_filename = ''
+    interview_presentation = ''
+
+    iv = get_interview(uid) if uid else None
+    if isinstance(iv, dict) and iv.get('status') in ('approved', 'pending'):
+        interview_presentation = _clip_welcome_bio(iv.get('presentation') or '', max_chars=180)
 
     if override_role in ('idol', 'client'):
         is_idol = (override_role == 'idol')
         if is_idol:
             idol_names = ['Karina (aespa)']
+            if not interview_presentation:
+                interview_presentation = '¡Hola Celestia! Me encanta rolear conciertos, backstage y momentos tiernos con el grupo ✨'
+        elif not interview_presentation and is_preview:
+            interview_presentation = '¡Hola a todos! Vengo con muchas ganas de conocer Idols y compartir buenos roles en Celestia ✨'
     else:
         try:
             owned = list(IdolProfile.objects.filter(telegram_user_id=uid).order_by('id'))
@@ -7593,6 +7784,10 @@ def resolve_welcome_member_context(telegram_id, first_name='', username='', chat
                 n = (getattr(ip, 'stage_name', '') or getattr(ip, 'name', '') or '').strip()
                 if n:
                     idol_names.append(f"{n} ({g})" if g else n)
+                if idol_photo_bytes is None and getattr(ip, 'photo', None):
+                    b_img, fn_img = _read_idol_photo_bytes(idol_obj=ip, iv_dict=None)
+                    if b_img:
+                        idol_photo_bytes, idol_photo_filename = b_img, fn_img
             if idol_names:
                 is_idol = True
         except Exception:
@@ -7606,18 +7801,19 @@ def resolve_welcome_member_context(telegram_id, first_name='', username='', chat
             except Exception:
                 pass
 
-        if uid and (not is_idol or not idol_names):
-            try:
-                iv = get_interview(uid)
-                if iv and iv.get('status') in ('approved', 'pending'):
-                    if iv.get('desired_role') == 'idol':
-                        is_idol = True
-                        iv_in = (iv.get('idol_name') or '').strip()
-                        iv_ig = (iv.get('idol_group') or '').strip()
-                        if iv_in and not idol_names:
-                            idol_names.append(f"{iv_in} ({iv_ig})" if iv_ig else iv_in)
-            except Exception:
-                pass
+        if uid and isinstance(iv, dict) and iv.get('status') in ('approved', 'pending'):
+            iv_role = (iv.get('role_choice') or iv.get('desired_role') or '').strip().lower()
+            if iv_role == 'idol':
+                if not is_idol:
+                    is_idol = True
+                iv_in = (iv.get('idol_name') or '').strip()
+                iv_ig = (iv.get('idol_group') or '').strip()
+                if iv_in and not idol_names:
+                    idol_names.append(f"{iv_in} ({iv_ig})" if iv_ig else iv_in)
+        if is_idol and idol_photo_bytes is None and isinstance(iv, dict):
+            b_img, fn_img = _read_idol_photo_bytes(idol_obj=None, iv_dict=iv)
+            if b_img:
+                idol_photo_bytes, idol_photo_filename = b_img, fn_img
 
     role_label = 'Idol' if is_idol else 'Cliente'
     idol_primary = ', '.join(idol_names) if idol_names else ('Tu Idol' if is_idol else 'Celestia')
@@ -7633,6 +7829,9 @@ def resolve_welcome_member_context(telegram_id, first_name='', username='', chat
         'role_label': role_label,
         'idol_names': idol_names,
         'idol_primary': idol_primary,
+        'idol_photo_bytes': idol_photo_bytes,
+        'idol_photo_filename': idol_photo_filename,
+        'interview_presentation': interview_presentation,
         'member_count': member_count,
     }
 
@@ -7684,6 +7883,7 @@ def build_group_welcome_payload(
         username=username,
         chat_id=chat_id,
         override_role=override_role,
+        is_preview=is_preview,
     )
 
     if ctx['is_idol']:
@@ -7712,11 +7912,19 @@ def build_group_welcome_payload(
         meta_lines.append(f"👥 <b>Comunidad:</b> Miembro #{ctx['member_count']}")
 
     preview_banner = "🧪 <i>VISTA PREVIA — Así se verá en el grupo</i>\n\n" if is_preview else ""
+    bio_block = ''
+    if cfg.get('welcome_include_interview_bio', True) and ctx.get('interview_presentation'):
+        bio_block = (
+            f"\n\n💬 <b>Presentación de ingreso:</b>\n"
+            f"<blockquote><i>«{_html.escape(ctx['interview_presentation'])}»</i></blockquote>"
+        )
+
     text = (
         f"{preview_banner}{header}\n"
         f"────────────\n\n"
         f"<blockquote>{body}</blockquote>\n\n"
         + "\n".join(meta_lines)
+        + bio_block
     )
 
     if ctx['is_idol']:
@@ -7733,17 +7941,30 @@ def build_group_welcome_payload(
         is_preview=is_preview,
     )
 
-    media_type = (cfg.get('welcome_media_type') or 'none').strip().lower()
-    media_url = (cfg.get('welcome_media_url') or '').strip()
-    if media_type not in ('photo', 'animation') or not media_url:
-        media_type = 'none'
-        media_url = ''
+    fallback_media_type = (cfg.get('welcome_media_type') or 'none').strip().lower()
+    fallback_media_url = (cfg.get('welcome_media_url') or '').strip()
+    if fallback_media_type not in ('photo', 'animation') or not fallback_media_url:
+        fallback_media_type = 'none'
+        fallback_media_url = ''
+
+    media_type = fallback_media_type
+    media_url = fallback_media_url
+    media_bytes = None
+    media_filename = ''
+    if cfg.get('welcome_use_idol_photo', True) and ctx.get('idol_photo_bytes'):
+        media_type = 'photo_bytes'
+        media_bytes = ctx['idol_photo_bytes']
+        media_filename = ctx.get('idol_photo_filename') or 'idol_welcome.jpg'
 
     return {
         'text': text,
         'inline_keyboard': kb,
         'media_type': media_type,
         'media_url': media_url,
+        'media_bytes': media_bytes,
+        'media_filename': media_filename,
+        'fallback_media_type': fallback_media_type,
+        'fallback_media_url': fallback_media_url,
         'ctx': ctx,
         'cfg': cfg,
     }
@@ -7861,19 +8082,38 @@ def record_welcome_greet(welcome_token, greeter_uid, greeter_name='', bot_userna
 
 
 def _deliver_welcome_card(target_chat_id, payload, thread_id=None):
-    """Envía tarjeta como foto, GIF o texto con respaldo automático a texto si el medio falla."""
+    """Envía tarjeta como foto de Idol, banner, GIF o texto con respaldo automático si el medio falla."""
     from core.telegram_notify import (
         send_telegram_msg_result,
         send_telegram_photo,
+        send_telegram_photo_bytes,
         send_telegram_animation_result,
     )
     m_type = payload.get('media_type', 'none')
     m_url = payload.get('media_url', '')
+    m_bytes = payload.get('media_bytes')
+    m_filename = payload.get('media_filename') or 'idol_welcome.jpg'
     text = payload.get('text', '')
     kb = payload.get('inline_keyboard')
 
     res = None
-    if m_type == 'photo' and m_url:
+    if m_type == 'photo_bytes' and m_bytes:
+        res = send_telegram_photo_bytes(
+            chat_id=target_chat_id,
+            photo_bytes=m_bytes,
+            filename=m_filename,
+            caption=text,
+            message_thread_id=thread_id,
+            inline_keyboard=kb,
+        )
+        if not (isinstance(res, dict) and res.get('ok')):
+            fb_type = payload.get('fallback_media_type', 'none')
+            fb_url = payload.get('fallback_media_url', '')
+            if fb_type == 'photo' and fb_url:
+                res = send_telegram_photo(chat_id=target_chat_id, photo_url=fb_url, caption=text, message_thread_id=thread_id, inline_keyboard=kb)
+            elif fb_type == 'animation' and fb_url:
+                res = send_telegram_animation_result(chat_id=target_chat_id, animation=fb_url, caption=text, message_thread_id=thread_id, inline_keyboard=kb)
+    elif m_type == 'photo' and m_url:
         res = send_telegram_photo(
             chat_id=target_chat_id,
             photo_url=m_url,
@@ -10334,3 +10574,223 @@ def build_staff_individual_activity_payload(target_uid, app_url='', staff_uid=0)
         row1.append({'text': '🛡️ Abrir Ficha Web', 'url': f"{clean_app}/celestia/staff/?tg_id={int(staff_uid)}&tab=moderacion&inspect={uid}"})
     kb.append(row1)
     return txt, kb
+# ==============================================================================
+# REGISTRO VISUAL DE LOGS Y CAMBIOS DE IDOLS (LÍNEA DE TIEMPO STAFF)
+# ==============================================================================
+
+AUDIT_ACTION_META = {
+    'CLIENT_TO_IDOL': ('idols', 'Idols', 'Autodebut a Idol', '🌟', 'bg-fuchsia-400', 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/40'),
+    'IDOL_TO_CLIENT': ('idols', 'Idols', 'Cambio a Cliente', '🥂', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'REGISTER_IDOL': ('idols', 'Idols', 'Registro de Idol', '🎀', 'bg-fuchsia-400', 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/40'),
+    'CHANGE_IDOL': ('idols', 'Idols', 'Cambio de Personaje', '🔄', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
+    'RELEASE_IDOL': ('idols', 'Idols', 'Cupo Liberado (Staff)', '📤', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'SELF_RELEASE_IDOL': ('idols', 'Idols', 'Cupo Liberado', '📤', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'edit_idol_details': ('idols', 'Idols', 'Edición de Idol', '✏️', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
+    'assign_idol': ('idols', 'Idols', 'Idol Asignada', '🎀', 'bg-fuchsia-400', 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/40'),
+    'remove_idol': ('idols', 'Idols', 'Idol Retirada', '🗑️', 'bg-rose-400', 'bg-rose-500/20 text-rose-200 border-rose-400/40'),
+    'REFUND_IDOL_CHANGE_QUOTA': ('idols', 'Idols', 'Reembolso de Cambio', '↩️', 'bg-emerald-400', 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'),
+    'RESET_IDOL_CHANGE_QUOTA': ('idols', 'Idols', 'Cuota Reiniciada', '🔁', 'bg-emerald-400', 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'),
+    'CELESTIA_RESET_IDOLS': ('idols', 'Idols', 'Reinicio Catálogo', '🧹', 'bg-rose-500', 'bg-rose-500/20 text-rose-200 border-rose-400/40'),
+
+    'WARN_MEMBER': ('mod', 'Moderación', 'Advertencia', '⚠️', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'MUTE_MEMBER': ('mod', 'Moderación', 'Silencio Aplicado', '🔇', 'bg-orange-400', 'bg-orange-500/20 text-orange-200 border-orange-400/40'),
+    'UNMUTE_MEMBER': ('mod', 'Moderación', 'Silencio Retirado', '🔊', 'bg-emerald-400', 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'),
+    'BAN_MEMBER': ('mod', 'Moderación', 'Expulsión / Ban', '⛔', 'bg-rose-500', 'bg-rose-500/20 text-rose-200 border-rose-400/40'),
+    'ban_toggle': ('mod', 'Moderación', 'Estado de Ban', '⚖️', 'bg-rose-400', 'bg-rose-500/20 text-rose-200 border-rose-400/40'),
+    'STAFF_QUICK_NOTICE': ('mod', 'Moderación', 'Aviso Privado DM', '📩', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
+    'WARN_IDOL_ACTIVITY': ('mod', 'Moderación', 'Aviso Actividad Idol', '⏳', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'WARN_ALL_INACTIVE_IDOLS': ('mod', 'Moderación', 'Avisos Idols Inactivas', '📣', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'PING_INACTIVE_MEMBER': ('mod', 'Moderación', 'Ping de Actividad', '🔔', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
+    'NOTIFY_INACTIVE_MEMBERS': ('mod', 'Moderación', 'Aviso Lote Silenciosos', '📨', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
+    'DELETE_USER': ('mod', 'Moderación', 'Usuario Eliminado', '🗑️', 'bg-rose-500', 'bg-rose-500/20 text-rose-200 border-rose-400/40'),
+    'RP_FORCE_CLOSE': ('mod', 'Moderación', 'Cierre Forzado de Rol', '⏹️', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'grant_shield': ('mod', 'Moderación', 'Hiatus / Escudo', '🌙', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
+
+    'STAR_SHOP_REDEEM': ('stars', 'Estrellas', 'Canje en Tienda ⭐', '🛍️', 'bg-yellow-400', 'bg-yellow-500/20 text-yellow-200 border-yellow-400/45'),
+    'STAR_ORDER_DELIVER': ('stars', 'Estrellas', 'Pedido ⭐ Gestionado', '🎁', 'bg-yellow-400', 'bg-yellow-500/20 text-yellow-200 border-yellow-400/45'),
+    'STAR_STAFF_ADJUST': ('stars', 'Estrellas', 'Ajuste de Estrellas', '⭐', 'bg-yellow-400', 'bg-yellow-500/20 text-yellow-200 border-yellow-400/45'),
+
+    'CELESTIA_INTERVIEW_APPROVED': ('ingresos', 'Ingresos', 'Entrevista Aprobada', '✅', 'bg-emerald-400', 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'),
+    'CELESTIA_INTERVIEW_REJECTED': ('ingresos', 'Ingresos', 'Entrevista Rechazada', '❌', 'bg-rose-400', 'bg-rose-500/20 text-rose-200 border-rose-400/40'),
+    'CELESTIA_INTERVIEW_CHANGES_REQ': ('ingresos', 'Ingresos', 'Cambios Solicitados', '📝', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'CELESTIA_INTERVIEW_REVOKED': ('ingresos', 'Ingresos', 'Invitación Revocada', '🚫', 'bg-rose-400', 'bg-rose-500/20 text-rose-200 border-rose-400/40'),
+    'CELESTIA_MEMBER_SELF_REGISTER': ('ingresos', 'Ingresos', 'Registro Inicial', '✨', 'bg-emerald-400', 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'),
+    'REPLY_TICKET': ('ingresos', 'Ingresos', 'Ticket Respondido', '💬', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
+}
+
+
+def list_monthly_idol_changes_summary():
+    """Lista el resumen mensual de cambios de Idol usados y su historial de transiciones."""
+    m_key = _current_month_key()
+    all_q = _get_json('celestia_idol_changes_v1', {})
+    if not isinstance(all_q, dict):
+        return []
+
+    rows = []
+    uids = []
+    for k, rec in all_q.items():
+        if not str(k).isdigit() or not isinstance(rec, dict):
+            continue
+        if rec.get('month_key') != m_key:
+            continue
+        used = int(rec.get('used', 0) or 0)
+        bonus = int(rec.get('bonus', 0) or 0)
+        hist = list(rec.get('history') or [])
+        if used <= 0 and bonus <= 0 and not hist:
+            continue
+        uids.append(int(k))
+        rows.append((int(k), rec))
+
+    if not rows:
+        return []
+
+    prof_map = {}
+    try:
+        for p in UserProfile.objects.filter(telegram_user_id__in=uids):
+            prof_map[int(p.telegram_user_id)] = (p.username or '').strip()
+    except Exception:
+        pass
+
+    out = []
+    for uid, rec in rows:
+        used = int(rec.get('used', 0) or 0)
+        bonus = int(rec.get('bonus', 0) or 0)
+        limit = IDOL_MONTHLY_CHANGE_LIMIT + max(0, bonus)
+        disp = prof_map.get(uid) or ''
+        if not disp or disp.lower().startswith('noble_'):
+            ident = get_member_identity_history(uid)
+            disp = ident.get('current_username') or ident.get('current_name') or f"Miembro #{str(uid)[-4:]}"
+        clean_hist = []
+        for h in (rec.get('history') or []):
+            if isinstance(h, dict):
+                clean_hist.append({
+                    'old': str(h.get('old') or '-'),
+                    'new': str(h.get('new') or '-'),
+                    'date': str(h.get('date') or ''),
+                })
+        out.append({
+            'tg_id': uid,
+            'display_name': disp,
+            'used': used,
+            'bonus': bonus,
+            'limit': limit,
+            'remaining': max(0, limit - used),
+            'history': clean_hist,
+            'at_limit': used >= limit,
+        })
+    out.sort(key=lambda r: (-r['used'], -len(r['history']), r['display_name'].lower()))
+    return out
+
+
+def build_staff_audit_timeline(limit=150):
+    """Construye la línea de tiempo visual de eventos y cambios para el Panel Staff."""
+    safe_lim = max(10, min(300, int(limit or 150)))
+    try:
+        logs = list(AdminAuditLog.objects.all().order_by('-created_at')[:safe_lim])
+    except Exception:
+        logs = []
+
+    uids = set()
+    for lg in logs:
+        if lg.admin_tg_id:
+            uids.add(int(lg.admin_tg_id))
+        if lg.target_tg_id:
+            uids.add(int(lg.target_tg_id))
+
+    prof_map = {}
+    if uids:
+        try:
+            for p in UserProfile.objects.filter(telegram_user_id__in=list(uids)):
+                prof_map[int(p.telegram_user_id)] = (p.username or '').strip()
+        except Exception:
+            pass
+
+    def _lbl(uid_val):
+        if not uid_val:
+            return ''
+        u_int = int(uid_val)
+        raw_u = prof_map.get(u_int, '')
+        if raw_u and not raw_u.lower().startswith('noble_'):
+            return raw_u
+        ident = get_member_identity_history(u_int)
+        cand = ident.get('current_username') or ident.get('current_name') or ''
+        if cand:
+            return cand
+        return f"Miembro #{str(u_int)[-4:]}"
+
+    now_dt = timezone.now()
+    items = []
+    counts = {'total': 0, 'idols': 0, 'mod': 0, 'stars': 0, 'ingresos': 0, 'sistema': 0}
+
+    for lg in logs:
+        act = str(lg.action or '').strip()
+        meta = AUDIT_ACTION_META.get(act)
+        if not meta:
+            act_up = act.upper()
+            if 'IDOL' in act_up:
+                meta = ('idols', 'Idols', act.replace('_', ' ').title(), '🎀', 'bg-fuchsia-400', 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/40')
+            elif any(k in act_up for k in ('WARN', 'BAN', 'MUTE', 'NOTICE', 'DELETE')):
+                meta = ('mod', 'Moderación', act.replace('_', ' ').title(), '🛡️', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40')
+            elif 'STAR' in act_up:
+                meta = ('stars', 'Estrellas', act.replace('_', ' ').title(), '⭐', 'bg-yellow-400', 'bg-yellow-500/20 text-yellow-200 border-yellow-400/45')
+            else:
+                meta = ('sistema', 'Sistema', act.replace('_', ' ').title() or 'Acción', '⚙️', 'bg-slate-400', 'bg-slate-700/60 text-slate-200 border-white/15')
+
+        cat, cat_lbl, title, icon, dot_cls, pill_cls = meta
+        counts['total'] += 1
+        counts[cat] = counts.get(cat, 0) + 1
+
+        actor_uid = int(lg.admin_tg_id) if lg.admin_tg_id else 0
+        target_uid = int(lg.target_tg_id) if lg.target_tg_id else 0
+        actor_lbl = _lbl(actor_uid) if actor_uid else 'Sistema'
+        target_lbl = _lbl(target_uid) if target_uid else ''
+
+        dt = lg.created_at
+        date_str = ''
+        rel_str = 'Reciente'
+        if dt:
+            try:
+                loc_dt = timezone.localtime(dt)
+                date_str = loc_dt.strftime('%d/%m %H:%M')
+                secs = max(0, int((now_dt - dt).total_seconds()))
+                if secs < 60:
+                    rel_str = 'Ahora'
+                elif secs < 3600:
+                    rel_str = f"Hace {secs // 60}m"
+                elif secs < 86400:
+                    rel_str = f"Hace {secs // 3600}h"
+                else:
+                    rel_str = f"Hace {secs // 86400}d"
+            except Exception:
+                pass
+
+        det = str(lg.details or '').strip()
+        inspect_uid = target_uid or actor_uid
+        blob = f"{act} {cat_lbl} {title} {actor_lbl} {target_lbl} {actor_uid} {target_uid} {det}".lower()
+
+        items.append({
+            'id': lg.id,
+            'action': act,
+            'category': cat,
+            'category_label': cat_lbl,
+            'title': title,
+            'icon': icon,
+            'dot_cls': dot_cls,
+            'pill_cls': pill_cls,
+            'actor_uid': actor_uid,
+            'actor_label': actor_lbl,
+            'target_uid': target_uid,
+            'target_label': target_lbl,
+            'inspect_uid': inspect_uid,
+            'same_person': bool(actor_uid and target_uid and actor_uid == target_uid),
+            'details': det,
+            'date_str': date_str,
+            'rel_str': rel_str,
+            'search_blob': blob,
+        })
+
+    return {
+        'items': items,
+        'counts': counts,
+        'month_label': _format_month_label_es(),
+    }
