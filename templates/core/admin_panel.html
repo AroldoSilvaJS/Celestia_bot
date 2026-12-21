@@ -669,7 +669,11 @@
     }
 
     function universalNav(targetPath) {
-      window.location.href = `${targetPath}?tg_id=${adminId}`;
+      const dest = new URL(targetPath, window.location.origin);
+      if (adminId && !dest.searchParams.has('tg_id')) {
+        dest.searchParams.set('tg_id', adminId);
+      }
+      window.location.href = dest.pathname + dest.search + dest.hash;
     }
 
     // Mantener pestaña activa tras guardar formularios

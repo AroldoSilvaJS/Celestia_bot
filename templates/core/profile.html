@@ -271,17 +271,6 @@
 </div>
 
 <script>
-    function universalNav(targetPath) {
-        let tgId = '{{ tg_id }}';
-        try {
-            if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user) {
-                tgId = window.Telegram.WebApp.initDataUnsafe.user.id || tgId;
-            }
-        } catch(e) {}
-        const sep = targetPath.includes('?') ? '&' : '?';
-        window.location.href = tgId ? `${targetPath}${sep}tg_id=${tgId}` : targetPath;
-    }
-
     async function unpinItemFromProfile(itemType, itemId, itemName) {
         if (!confirm(`¿Deseas desanclar «${itemName}» de tu Expositor de Honor?`)) return;
         try {

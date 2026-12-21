@@ -22,7 +22,8 @@
                     const handle = tgUser.username ? `@${tgUser.username}` : (tgUser.first_name || `Miembro_${realId}`);
                     params.set('tg_id', realId);
                     params.set('tg_username', handle);
-                    window.location.replace(`/?${params.toString()}`);
+                    const nextPath = window.location.pathname && window.location.pathname !== '/' ? window.location.pathname : '/';
+                    window.location.replace(`${nextPath}?${params.toString()}${window.location.hash || ''}`);
                 }
             } catch (e) {}
         })();

@@ -131,8 +131,31 @@ def main_menu(request):
     except Exception:
         available_idols_count = 0
 
+    is_idol_eligible = False
+    stars_balance = 0
+    stars_rank_label = 'Trainee'
+    stars_claimable = 0
+    try:
+        from core import stars_store
+        is_idol_eligible = bool(stars_store.is_eligible_idol(tg_id))
+        if is_idol_eligible:
+            sp = stars_store.get_idol_stars_profile(tg_id) or {}
+            stars_balance = int(sp.get('balance', 0) or 0)
+            stars_rank_label = str((sp.get('rank') or {}).get('label') or 'Trainee')
+            stars_claimable = int(sp.get('claimable_count', 0) or 0)
+    except Exception:
+        pass
+
+    raw_disp = (user_profile.username or '').strip()
+    if not raw_disp or raw_disp.lower().startswith(('noble_', 'none', 'undefined', 'null')):
+        display_name = f"Miembro #{str(tg_id)[-4:]}"
+    else:
+        display_name = raw_disp
+
     return render(request, 'core/menu.html', {
         'tg_id': tg_id,
+        'tg_username': display_name,
+        'display_name': display_name,
         'role': role,
         'is_admin': is_admin,
         'is_mod': is_mod,
@@ -145,6 +168,10 @@ def main_menu(request):
         'pending_joins_count': pending_joins_count,
         'casino_chips': casino_chips,
         'available_idols_count': available_idols_count,
+        'is_idol_eligible': is_idol_eligible,
+        'stars_balance': stars_balance,
+        'stars_rank_label': stars_rank_label,
+        'stars_claimable': stars_claimable,
     })
 
 
@@ -5165,11 +5192,12 @@ def telegram_webhook(request):
 
 def notifications_inbox(request):
     tg_id = resolve_secure_tg_id(request)
-    role_obj = UserRole.objects.filter(telegram_id=tg_id).first()
-    is_staff = (str(tg_id) == ADMIN_TG_ID) or bool(role_obj and (role_obj.is_admin or role_obj.is_moderator))
+    role_obj = UserRole.objects.filter(telegram_id=tg_id).first() if tg_id else None
+    is_staff = bool(tg_id) and ((str(tg_id) == ADMIN_TG_ID) or bool(role_obj and (role_obj.is_admin or role_obj.is_moderator)))
+    q = f"?tg_id={tg_id}&tab=tickets" if tg_id else "?tab=tickets"
     if is_staff:
-        return redirect(f'/celestia/staff/?tg_id={tg_id}&tab=tickets')
-    return redirect(f'/celestia/portal/?tg_id={tg_id}&tab=tickets')
+        return redirect(f'/celestia/staff/{q}')
+    return redirect(f'/celestia/portal/{q}')
 
 @require_POST
 def toggle_pin_item(request):

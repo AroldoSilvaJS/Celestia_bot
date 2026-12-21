@@ -22,7 +22,7 @@
                 Salón de la Fama
             </h1>
             <p class="text-[11px] text-stone-300 mt-1 max-w-[280px]">
-                Los linajes más influyentes y las mayores fortunas del Reino.
+                Las Idols mejor valoradas y las mayores fortunas de Celestia.
             </p>
         </div>
     </div>
@@ -35,7 +35,7 @@
 
         <div class="flex flex-col gap-2">
             {% for idol in top_idols %}
-            <div onclick="universalNav('/idols/{{ idol.id }}/')" 
+            <div onclick="universalNav('/celestia/idols/?q={{ idol.stage_name|urlencode }}')" 
                class="flex items-center justify-between p-2.5 rounded-2xl bg-black/50 border border-purple-500/30 hover:border-purple-400 transition-all cursor-pointer group active:scale-98">
                 <div class="flex items-center gap-3 min-w-0">
                     <!-- Medalla -->

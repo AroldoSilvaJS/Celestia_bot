@@ -201,25 +201,46 @@
     {% endif %}
 
     <!-- Header Celestia -->
-    <header class="w-full max-w-md pt-3 pb-2 px-4 flex items-center justify-between z-20 relative">
-        <button type="button" onclick="universalNav('/')" class="flex items-center gap-2.5 text-left active:scale-95 transition-transform">
-            <img src="{% static 'img/logo_celestia.png' %}" alt="Celestia"
-                 class="w-10 h-10 rounded-xl object-cover bg-black border border-vip-gold/55 shadow-[0_0_16px_rgba(212,175,55,0.3)] shrink-0">
-            <div>
-                <h1 class="font-serif text-base font-black tracking-[0.18em] text-gold-gradient uppercase leading-none">
-                    Celestia
-                </h1>
-                <p class="text-[10px] text-stone-400 font-medium tracking-wide mt-0.5">
-                    Gestión &amp; Comunidad
-                </p>
-            </div>
-        </button>
+    <header class="w-full max-w-md pt-3 pb-2 px-4 flex items-center justify-between gap-2 z-20 relative">
+        <div class="flex items-center gap-2 min-w-0">
+            {% if not hide_bottom_nav and request.path != '/' %}
+            <button type="button" onclick="universalNav('/')"
+                    aria-label="Volver al menú principal"
+                    title="Menú principal"
+                    class="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-200 flex items-center justify-center shrink-0 active:scale-90 transition-all">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M15 18l-6-6 6-6"/>
+                </svg>
+            </button>
+            {% endif %}
+            <button type="button" onclick="universalNav('/')" class="flex items-center gap-2.5 text-left min-w-0 active:scale-95 transition-transform">
+                <img src="{% static 'img/logo_celestia.png' %}" alt="Celestia"
+                     class="w-9 h-9 rounded-xl object-cover bg-black border border-vip-gold/55 shadow-[0_0_16px_rgba(212,175,55,0.3)] shrink-0">
+                <div class="min-w-0">
+                    <h1 class="font-serif text-base font-black tracking-[0.18em] text-gold-gradient uppercase leading-none truncate">
+                        Celestia
+                    </h1>
+                    <p class="text-[10px] text-stone-400 font-medium tracking-wide mt-0.5 truncate">
+                        Gestión &amp; Comunidad
+                    </p>
+                </div>
+            </button>
+        </div>
 
         {% if not hide_bottom_nav %}
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="universalNav('/celestia/portal/?tab=perfil')"
+                    class="w-9 h-9 rounded-xl bg-black/70 hover:bg-black border border-white/15 hover:border-vip-gold/45 text-slate-200 flex items-center justify-center shadow active:scale-90 transition-all"
+                    title="Mi Perfil">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4"/>
+                    <path d="M5 20a7 7 0 0 1 14 0"/>
+                </svg>
+            </button>
+
             {% if celestia_is_staff %}
             <button type="button" onclick="universalNav('/celestia/staff/')"
-                    class="h-9 px-3 rounded-xl bg-sky-950/75 hover:bg-sky-900/80 border border-sky-400/40 text-sky-200 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 active:scale-95 transition-all"
+                    class="h-9 px-2.5 rounded-xl bg-sky-950/75 hover:bg-sky-900/80 border border-sky-400/40 text-sky-200 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 active:scale-95 transition-all"
                     title="Panel Staff">
                 <span>🛡️</span>
                 <span>Staff</span>
@@ -268,15 +289,15 @@
         {% endblock %}
     </main>
 
-    <!-- Barra de Navegación Inferior (3 Pestañas Limpias) -->
+    <!-- Barra de Navegación Inferior (5 Pestañas Principales) -->
     {% if not hide_bottom_nav %}
     <div class="fixed bottom-0 inset-x-0 z-[99999] pointer-events-none pb-[max(0.6rem,env(safe-area-inset-bottom))] px-3 pt-1.5">
-        <nav class="max-w-md mx-auto pointer-events-auto bg-[#061326]/95 border border-vip-gold/35 backdrop-blur-xl rounded-2xl p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.95)]">
-            <div class="grid grid-cols-4 gap-1 items-center justify-items-stretch" id="bottom-nav-bar">
+        <nav aria-label="Navegación principal" class="max-w-md mx-auto pointer-events-auto bg-[#061326]/95 border border-vip-gold/35 backdrop-blur-xl rounded-2xl p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.95)]">
+            <div class="grid grid-cols-5 gap-1 items-center justify-items-stretch" id="bottom-nav-bar">
 
                 <button type="button" data-nav="/" onclick="universalNav('/')"
-                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl transition-colors">
-                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-0.5 text-stone-400 hover:text-vip-gold select-none rounded-xl border border-transparent transition-colors">
+                    <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M3 10.5 12 3l9 7.5"/>
                         <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
                         <path d="M9.5 21v-6.5h5V21"/>
@@ -285,16 +306,25 @@
                 </button>
 
                 <button type="button" data-nav="/celestia/idols/" onclick="universalNav('/celestia/idols/')"
-                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl transition-colors">
-                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-0.5 text-stone-400 hover:text-vip-gold select-none rounded-xl border border-transparent transition-colors">
+                    <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <polygon points="12 2.5 14.9 8.4 21.4 9.3 16.7 13.9 17.8 20.4 12 17.3 6.2 20.4 7.3 13.9 2.6 9.3 9.1 8.4 12 2.5"/>
                     </svg>
                     <span class="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">Idols</span>
                 </button>
 
+                <button type="button" data-nav="/celestia/estrellas/" onclick="universalNav('/celestia/estrellas/')"
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-0.5 text-stone-400 hover:text-amber-300 select-none rounded-xl border border-transparent transition-colors">
+                    <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3l1.9 4.7 5 .4-3.8 3.3 1.2 4.9-4.3-2.6-4.3 2.6 1.2-4.9-3.8-3.3 5-.4L12 3Z"/>
+                        <path d="M5 19h14"/>
+                    </svg>
+                    <span class="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">Estrellas</span>
+                </button>
+
                 <button type="button" data-nav="/celestia/casino/" onclick="universalNav('/celestia/casino/')"
-                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-vip-gold select-none rounded-xl transition-colors">
-                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-0.5 text-stone-400 hover:text-vip-gold select-none rounded-xl border border-transparent transition-colors">
+                    <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M12 2.5 19.5 12 12 21.5 4.5 12 12 2.5Z"/>
                         <circle cx="12" cy="12" r="2.2"/>
                     </svg>
@@ -302,8 +332,8 @@
                 </button>
 
                 <button type="button" data-nav="/celestia/portal/" onclick="universalNav('/celestia/portal/')"
-                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-stone-400 hover:text-sky-300 select-none rounded-xl transition-colors">
-                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        class="nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-0.5 text-stone-400 hover:text-sky-300 select-none rounded-xl border border-transparent transition-colors">
+                    <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="12" cy="12" r="9"/>
                         <polygon points="15.8 8.2 13.7 13.7 8.2 15.8 10.3 10.3 15.8 8.2"/>
                     </svg>
@@ -361,15 +391,29 @@
             } catch(e) {}
         }
 
+        const SERVER_TG_ID = "{{ celestia_tg_id|default:''|escapejs }}";
+        const SERVER_TG_USER = "{{ celestia_tg_username|default:''|escapejs }}";
+
+        function clearTransitionCurtain() {
+            const curtain = document.getElementById('page-transition-curtain');
+            if (curtain) curtain.classList.remove('active');
+        }
+        window.addEventListener('pageshow', clearTransitionCurtain);
+        document.addEventListener('DOMContentLoaded', clearTransitionCurtain);
+
         // Si se abrió la Mini App desde el botón Menú sin ?tg_id=, sincronizar al instante con el ID real de Telegram
         (function syncRealTelegramIdentity() {
             const tgUser = tgApp?.initDataUnsafe?.user;
             if (!tgUser || !tgUser.id) return;
             const realId = String(tgUser.id);
+            const handle = tgUser.username ? `@${tgUser.username}` : (tgUser.first_name || `Miembro_${realId}`);
+            try {
+                localStorage.setItem('current_tg_id', realId);
+                localStorage.setItem('current_tg_user', handle);
+            } catch(e) {}
             const params = new URLSearchParams(window.location.search);
             const currentId = params.get('tg_id');
             if (currentId !== realId) {
-                const handle = tgUser.username ? `@${tgUser.username}` : (tgUser.first_name || `Miembro_${realId}`);
                 params.set('tg_id', realId);
                 params.set('tg_username', handle);
                 const targetPath = (window.location.pathname.startsWith('/celestia/entrevista') && (!currentId || currentId === '123456789'))
@@ -383,20 +427,36 @@
             const tgUser = tgApp?.initDataUnsafe?.user;
             if (tgUser && tgUser.id) {
                 const tgHandle = tgUser.username ? `@${tgUser.username}` : (tgUser.first_name || `Usuario_${tgUser.id}`);
+                try {
+                    localStorage.setItem('current_tg_id', String(tgUser.id));
+                    localStorage.setItem('current_tg_user', tgHandle);
+                } catch(e) {}
                 return { id: String(tgUser.id), username: tgHandle };
             }
 
             const urlParams = new URLSearchParams(window.location.search);
-            const urlId = urlParams.get('tg_id');
-            if (urlId && urlId !== 'None' && urlId !== 'undefined' && urlId.trim() !== '') {
-                const urlName = urlParams.get('tg_username') || `Miembro_${urlId}`;
-                return { id: urlId, username: urlName.startsWith('@') ? urlName : `@${urlName}` };
+            const urlId = (urlParams.get('tg_id') || '').trim();
+            if (/^\d+$/.test(urlId) && urlId !== '123456789') {
+                const urlName = (urlParams.get('tg_username') || SERVER_TG_USER || `Miembro_${urlId}`).trim();
+                try {
+                    localStorage.setItem('current_tg_id', urlId);
+                    if (urlName) localStorage.setItem('current_tg_user', urlName);
+                } catch(e) {}
+                return { id: urlId, username: urlName };
             }
 
-            return {
-                id: localStorage.getItem('current_tg_id') || '123456789',
-                username: localStorage.getItem('current_tg_user') || 'Invitado'
-            };
+            if (SERVER_TG_ID && /^\d+$/.test(SERVER_TG_ID)) {
+                return { id: SERVER_TG_ID, username: SERVER_TG_USER || `Miembro_${SERVER_TG_ID}` };
+            }
+
+            try {
+                const lsId = (localStorage.getItem('current_tg_id') || '').trim();
+                if (/^\d+$/.test(lsId) && lsId !== '123456789') {
+                    return { id: lsId, username: localStorage.getItem('current_tg_user') || `Miembro_${lsId}` };
+                }
+            } catch(e) {}
+
+            return { id: '', username: '' };
         }
 
         window.universalNav = function(targetPath) {
@@ -408,25 +468,17 @@
             const curtain = document.getElementById('page-transition-curtain');
             if (curtain) {
                 curtain.classList.add('active');
+                setTimeout(clearTransitionCurtain, 3500);
             }
 
-            const hashIndex = targetPath.indexOf('#');
-            let hash = '';
-            let pathAndQuery = targetPath;
-            if (hashIndex !== -1) {
-                hash = targetPath.substring(hashIndex);
-                pathAndQuery = targetPath.substring(0, hashIndex);
+            const dest = new URL(targetPath, window.location.origin);
+            if (user.id && !dest.searchParams.has('tg_id')) {
+                dest.searchParams.set('tg_id', user.id);
             }
-
-            const queryIndex = pathAndQuery.indexOf('?');
-            let basePath = pathAndQuery;
-            let extraParams = '';
-            if (queryIndex !== -1) {
-                basePath = pathAndQuery.substring(0, queryIndex);
-                extraParams = '&' + pathAndQuery.substring(queryIndex + 1);
+            if (user.username && !dest.searchParams.has('tg_username')) {
+                dest.searchParams.set('tg_username', user.username);
             }
-
-            window.location.href = `${basePath}?tg_id=${user.id}&tg_username=${encodeURIComponent(user.username)}${extraParams}${hash}`;
+            window.location.href = dest.pathname + dest.search + dest.hash;
         };
 
         window.navGo = window.universalNav;
@@ -460,15 +512,23 @@
                 let isActive = false;
                 if (tabPath === '/') {
                     isActive = (path === '/');
+                } else if (tabPath === '/celestia/idols/') {
+                    isActive = path.startsWith('/celestia/idols/') || path.startsWith('/idols/');
                 } else if (tabPath === '/celestia/portal/') {
-                    isActive = path.startsWith('/celestia/portal/') || path.startsWith('/celestia/staff/');
-
+                    isActive = (
+                        path.startsWith('/celestia/portal/') ||
+                        path.startsWith('/celestia/staff/') ||
+                        path.startsWith('/admin-panel/') ||
+                        path.startsWith('/profile/') ||
+                        path.startsWith('/salon-de-la-fama/')
+                    );
                 } else {
                     isActive = path.startsWith(tabPath);
                 }
 
                 if (isActive) {
-                    tab.className = "nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-1 text-vip-gold select-none rounded-xl bg-gradient-to-b from-yellow-500/20 via-yellow-500/10 to-transparent border border-vip-gold/40 shadow-[0_0_12px_rgba(212,175,55,0.22)]";
+                    tab.setAttribute('aria-current', 'page');
+                    tab.className = "nav-tab w-full min-h-[46px] flex flex-col items-center justify-center py-1.5 px-0.5 text-vip-gold select-none rounded-xl bg-gradient-to-b from-yellow-500/20 via-yellow-500/10 to-transparent border border-vip-gold/40 shadow-[0_0_12px_rgba(212,175,55,0.22)]";
                     const label = tab.querySelector('span:last-child');
                     if (label) {
                         label.className = "text-[10px] font-bold tracking-tight mt-1 text-vip-gold whitespace-nowrap";

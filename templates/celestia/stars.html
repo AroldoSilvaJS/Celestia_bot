@@ -448,6 +448,11 @@ function switchStarsTab(tab) {
                 : 'min-h-[40px] rounded-xl text-[11px] font-bold transition-colors text-slate-400 hover:text-white';
         }
     });
+    try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('tab', tab);
+        window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch(e) {}
 }
 function switchStarTopMode(mode) {
     const mEl = document.getElementById('starTopListMonth');

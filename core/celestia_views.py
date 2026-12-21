@@ -3063,7 +3063,7 @@ def stars_hub(request):
     tg_username = _resolve_username(request, tg_id)
     is_admin, is_mod, role_obj = _get_staff_flags(tg_id)
     active_tab = (request.GET.get('tab') or request.POST.get('tab') or 'misiones').strip().lower()
-    if active_tab not in ('misiones', 'tienda', 'top', 'historial'):
+    if active_tab not in ('misiones', 'tienda', 'top', 'historial', 'info'):
         active_tab = 'misiones'
 
     if request.method == 'POST':

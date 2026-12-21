@@ -1478,10 +1478,18 @@ function filterIdolDirectory() {
     }
 }
 
-{% if auto_open_debut %}
 document.addEventListener('DOMContentLoaded', () => {
+    try {
+        const qParam = new URLSearchParams(window.location.search).get('q');
+        const inp = document.getElementById('idolSearchInput');
+        if (qParam && inp) {
+            inp.value = qParam;
+            filterIdolDirectory();
+        }
+    } catch(e) {}
+    {% if auto_open_debut %}
     openRegisterDrawer('');
+    {% endif %}
 });
-{% endif %}
 </script>
 {% endblock %}

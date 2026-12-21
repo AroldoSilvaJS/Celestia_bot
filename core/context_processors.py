@@ -26,11 +26,22 @@ def kingdom_notifications(request):
     except Exception:
         broadcast_active, broadcast_msg = (False, '')
 
+    raw_uname = (
+        request.GET.get('tg_username') or
+        request.POST.get('tg_username') or
+        ''
+    )
+    clean_uname = str(raw_uname).strip()
+    if clean_uname in ('None', 'undefined', 'null'):
+        clean_uname = ''
+
     context = {
         'broadcast_active': broadcast_active,
         'broadcast_message': broadcast_msg,
         'unread_notifications_count': 0,
         'celestia_is_staff': False,
+        'celestia_tg_id': '',
+        'celestia_tg_username': clean_uname,
     }
 
     if not raw_id or str(raw_id).strip() in ['', 'None', 'undefined', 'null']:
@@ -46,6 +57,7 @@ def kingdom_notifications(request):
     if tg_id < 1 or tg_id > 9223372036854775807:
         return context
 
+    context['celestia_tg_id'] = tg_id
     user_ctx_key = f'celestia_ctx_user_v1:{tg_id}'
     try:
         cached_u = cache.get(user_ctx_key)
