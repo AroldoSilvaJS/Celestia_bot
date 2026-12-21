@@ -3727,12 +3727,19 @@ def _process_telegram_update(data):
                 f"  🍓 <b>#Antojo:</b> {pt['antojo']} <i>(sem: {pw['antojo']})</i>",
             ])
             rp_st_p = store.get_rp_user_stats(target_uid)
+            if is_t_idol:
+                ret_q = store.get_idol_retention_status(target_uid)
+                lines.append(
+                    f"📌 <b>Meta Idol ({py_html.escape(ret_q['status_badge'])}):</b> "
+                    f"<code>{py_html.escape(ret_q['progress_text'])}</code> "
+                    f"<i>(mín. {ret_q['min_posts_week']} posts/sem o {ret_q['min_roles_month']} roles/mes)</i>"
+                )
             if rp_st_p['idol_sessions'] > 0 or rp_st_p['client_sessions'] > 0 or rp_st_p['ratings_count'] > 0:
                 lines.append("━━━━━━━━━━━━━━━━━━━━")
                 lines.append("🎬 <b>Historial de Rol &amp; Calificación</b>")
                 if rp_st_p['idol_sessions'] > 0 or rp_st_p['ratings_count'] > 0:
                     lines.append(
-                        f"  🎀 <b>Como Idol:</b> {rp_st_p['idol_sessions']} roles · ⏱️ <b>{rp_st_p['idol_hours_str']}</b> "
+                        f"  🎀 <b>Como Idol:</b> {rp_st_p['idol_month_sessions']} este mes / {rp_st_p['idol_sessions']} total · ⏱️ <b>{rp_st_p['idol_hours_str']}</b> "
                         f"(sem: {rp_st_p['idol_week_hours_str']})"
                     )
                     lines.append(

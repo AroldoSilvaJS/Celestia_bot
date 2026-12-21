@@ -243,6 +243,8 @@
                             class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-emerald-200">🟢 Con msgs mes ({{ active_month_count }})</button>
                     <button type="button" data-act-filter="risk" onclick="setStaffActFilter('risk')"
                             class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-amber-200">⚠️ Inactivos</button>
+                    <button type="button" data-act-filter="quota_missing" onclick="setStaffActFilter('quota_missing')"
+                            class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-fuchsia-950/60 border border-fuchsia-400/40 text-fuchsia-200">📌 Sin meta Idol ({{ quota_missing_idols_count }})</button>
                     <button type="button" data-act-filter="hiatus" onclick="setStaffActFilter('hiatus')"
                             class="staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-white/15 text-sky-200">🌙 Hiatus ({{ hiatus_count }})</button>
                 </div>
@@ -291,6 +293,7 @@
                      data-status="{{ m.status }}"
                      data-silent="{% if m.silent_month %}1{% else %}0{% endif %}"
                      data-hiatus="{% if m.is_hiatus %}1{% else %}0{% endif %}"
+                     data-quota-missing="{% if m.idol_quota and not m.idol_quota.compliant %}1{% else %}0{% endif %}"
                      data-nohandle="{% if not m.tg_handle %}1{% else %}0{% endif %}"
                      data-orig-idx="{{ forloop.counter0 }}"
                      data-days-nomsg="{{ m.days_no_msg }}"
@@ -321,6 +324,9 @@
                                 {% if m.is_hiatus %}
                                 <span class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[9.5px] font-bold text-sky-200">🌙 Hiatus {{ m.hiatus_days }}d</span>
                                 {% endif %}
+                                {% if m.idol_quota and not m.idol_quota.compliant %}
+                                <span class="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/40 text-[9.5px] font-bold text-fuchsia-200">⚠️ {{ m.idol_quota.progress_text }}</span>
+                                {% endif %}
                             </div>
                             <p class="text-[11px] text-slate-300 mt-0.5 break-all">
                                 {% if m.tg_handle %}
@@ -337,7 +343,7 @@
                                 <span class="font-semibold {% if m.silent_month %}text-rose-300{% elif m.status == 'warning' %}text-amber-300{% elif m.status == 'hiatus' %}text-sky-300{% else %}text-emerald-300{% endif %}">
                                     {{ m.last_msg_label }}
                                 </span>
-                                · {{ m.msg_week }} sem · <strong class="{% if m.silent_month %}text-rose-300{% else %}text-white{% endif %}">{{ m.msg_month }} mes</strong> · {{ m.msg_total }} total · {{ m.posts_month }} posts · {{ m.rp_sessions }} roles
+                                · {{ m.msg_week }} sem · <strong class="{% if m.silent_month %}text-rose-300{% else %}text-white{% endif %}">{{ m.msg_month }} mes</strong> · {{ m.msg_total }} total · {{ m.posts_week }}p sem / {{ m.posts_month }}p mes · {{ m.rp_month_sessions }}r mes / {{ m.rp_sessions }}r total
                             </p>
                         </div>
                     </div>
@@ -1553,7 +1559,7 @@
 
                 <div class="grid grid-cols-3 gap-2">
                     <div>
-                        <label class="text-[10px] text-slate-400 block mb-1">Días inactiva</label>
+                        <label class="text-[10px] text-slate-400 block mb-1">Cortesía / inactiva (d)</label>
                         <input type="number" name="warn_days" min="2" max="30" value="{{ inactivity_auto_cfg.warn_days|default:7 }}"
                                class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white font-mono">
                     </div>
@@ -1566,6 +1572,25 @@
                         <label class="text-[10px] text-slate-400 block mb-1">Re-aviso (días)</label>
                         <input type="number" name="cooldown_days" min="1" max="14" value="{{ inactivity_auto_cfg.cooldown_days|default:3 }}"
                                class="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs text-white font-mono">
+                    </div>
+                </div>
+
+                <div class="p-2.5 rounded-xl bg-slate-950/75 border border-fuchsia-400/25 flex flex-col gap-2">
+                    <label class="flex items-center justify-between min-h-[30px] text-[11px] text-fuchsia-200 font-semibold cursor-pointer">
+                        <span>📌 Exigir mínimo para conservar Idol (posts/sem o roles/mes)</span>
+                        <input type="checkbox" name="enforce_quota" value="1" {% if inactivity_auto_cfg.enforce_quota %}checked{% endif %} class="w-4 h-4 accent-fuchsia-400">
+                    </label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[10px] text-slate-400 block mb-1">Mín. posts / semana</label>
+                            <input type="number" name="min_posts_week" min="1" max="20" value="{{ inactivity_auto_cfg.min_posts_week|default:2 }}"
+                                   class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white font-mono">
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400 block mb-1">Mín. roles / mes (O)</label>
+                            <input type="number" name="min_roles_month" min="1" max="20" value="{{ inactivity_auto_cfg.min_roles_month|default:2 }}"
+                                   class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white font-mono">
+                        </div>
                     </div>
                 </div>
 
@@ -2792,9 +2817,10 @@ function setStaffActFilter(actKey) {
         const k = btn.getAttribute('data-act-filter');
         const active = (k === actKey);
         if (active) {
-            btn.className = 'staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ' + (k === 'silent' ? 'bg-rose-500 text-white' : 'bg-amber-400 text-slate-950');
+            btn.className = 'staff-act-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ' + (k === 'silent' ? 'bg-rose-500 text-white' : k === 'quota_missing' ? 'bg-fuchsia-500 text-white' : 'bg-amber-400 text-slate-950');
         } else {
             const cls = k === 'silent' ? 'bg-rose-950/60 border border-rose-400/40 text-rose-200'
+                : k === 'quota_missing' ? 'bg-fuchsia-950/60 border border-fuchsia-400/40 text-fuchsia-200'
                 : k === 'active_month' ? 'bg-slate-900 border border-white/15 text-emerald-200'
                 : k === 'risk' ? 'bg-slate-900 border border-white/15 text-amber-200'
                 : k === 'hiatus' ? 'bg-slate-900 border border-white/15 text-sky-200'
@@ -2905,6 +2931,7 @@ function applyStaffMemberView() {
         let matchAct = true;
         if (staffActFilter === 'silent') matchAct = isSilent;
         else if (staffActFilter === 'active_month') matchAct = !isSilent;
+        else if (staffActFilter === 'quota_missing') matchAct = (row.getAttribute('data-quota-missing') === '1');
         else if (staffActFilter === 'risk') matchAct = (status === 'inactive' || status === 'warning');
         else if (staffActFilter === 'hiatus') matchAct = isHiatus;
 

@@ -43,7 +43,7 @@ DEFAULT_GUIDE = {
     'rules': [
         'Respeto ante todo: cero acoso, doxxing o discusiones personales en el chat principal.',
         'Cero spam, enlaces externos o promoción de otros grupos sin permiso del Staff.',
-        'Mantén actividad semanal en el grupo o activa un permiso de Hiatus si estarás ausente.',
+        'Para conservar tu cupo de Idol debes realizar mínimo 2 posts con hashtag en la semana o 2 roles completados en el mes (salvo Hiatus activo).',
         'Máximo 2 Idols registradas por miembro; los cupos inactivos pueden ser liberados por el Staff.',
         'Usa el Buzón de Tickets ante cualquier problema, queja o sugerencia.',
     ],
@@ -1430,7 +1430,7 @@ DEFAULT_INTERVIEW_CONFIG = {
     'requirements': [
         'Debes contar con una foto de perfil pública y un nombre legible en Telegram.',
         'Si ingresas como Idol, revisa antes la lista de idols ocupadas y escribe una disponible con su grupo.',
-        'Mantén actividad semanal en el grupo o solicita permiso de Hiatus desde el Portal.',
+        'Las Idols deben hacer mínimo 2 posts en la semana o 2 roles completados en el mes (salvo Hiatus) para conservar su cupo.',
     ],
     'reject_cooldown_hours': 12,
     'join_remind_hours': 24,
@@ -5994,7 +5994,10 @@ def _default_rp_user_stat():
         'idol_minutes': 0,
         'idol_week_minutes': 0,
         'idol_week_sessions': 0,
+        'idol_month_minutes': 0,
+        'idol_month_sessions': 0,
         'week_key': _current_week_key(),
+        'month_key': _current_act_month_key(),
         'ratings_sum': 0,
         'ratings_count': 0,
         'last_ratings': [],
@@ -6007,15 +6010,48 @@ def _default_rp_user_stat():
     }
 
 
-def _enrich_rp_stat_row(raw_row):
+def _count_completed_rp_sessions_by_idol_month(month_key=None):
+    """Cuenta sesiones completadas como Idol en el mes dado desde celestia_rp_sessions_v1 (respaldo para filas previas sin month_key)."""
+    mk = month_key or _current_act_month_key()
+    counts = {}
+    for s in (_load_rp_sessions() or {}).values():
+        if not isinstance(s, dict) or s.get('status') != 'completed':
+            continue
+        dt = _parse_iso(s.get('ended_at')) or _parse_iso(s.get('created_at'))
+        if dt is None:
+            continue
+        try:
+            s_mk = timezone.localtime(dt).strftime('%Y-%m')
+        except Exception:
+            s_mk = dt.strftime('%Y-%m')
+        if s_mk != mk:
+            continue
+        uid = int(s.get('idol_tg_id') or 0)
+        if uid > 0:
+            counts[uid] = counts.get(uid, 0) + 1
+    return counts
+
+
+def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None):
     wk = _current_week_key()
+    cur_mk = mk or _current_act_month_key()
+    raw_dict = raw_row if isinstance(raw_row, dict) else {}
+    raw_mk = raw_dict.get('month_key') or ''
     r = dict(_default_rp_user_stat())
-    if isinstance(raw_row, dict):
-        r.update(raw_row)
+    r.update(raw_dict)
     if r.get('week_key') != wk:
         r['idol_week_minutes'] = 0
         r['idol_week_sessions'] = 0
         r['client_week_minutes'] = 0
+    if raw_mk == cur_mk:
+        idol_msess = int(raw_dict.get('idol_month_sessions', 0) or 0)
+        idol_mmins = int(raw_dict.get('idol_month_minutes', 0) or 0)
+    elif not raw_mk and legacy_month_sessions is not None:
+        idol_msess = max(0, int(legacy_month_sessions or 0))
+        idol_mmins = 0
+    else:
+        idol_msess = 0
+        idol_mmins = 0
     cnt = int(r.get('ratings_count', 0) or 0)
     rsum = int(r.get('ratings_sum', 0) or 0)
     avg = round(rsum / cnt, 1) if cnt > 0 else None
@@ -6034,12 +6070,16 @@ def _enrich_rp_stat_row(raw_row):
         savg = round(ssum / scnt, 1) if scnt > 0 else None
         smins = int(sub.get('minutes', 0) or 0)
         swmins = int(sub.get('week_minutes', 0) or 0) if sub.get('week_key') == wk else 0
+        sm_sess = int(sub.get('month_sessions', 0) or 0) if sub.get('month_key') == cur_mk else 0
+        sm_mins = int(sub.get('month_minutes', 0) or 0) if sub.get('month_key') == cur_mk else 0
         by_idol_enriched[k_name.lower()] = {
             'sessions': int(sub.get('sessions', 0) or 0),
             'minutes': smins,
             'hours_str': format_rp_minutes(smins),
             'week_minutes': swmins,
             'week_hours_str': format_rp_minutes(swmins),
+            'month_sessions': sm_sess,
+            'month_minutes': sm_mins,
             'ratings_count': scnt,
             'avg_rating': savg,
             'avg_rating_str': f"{savg:.1f}/10" if savg is not None else "Sin notas",
@@ -6053,6 +6093,9 @@ def _enrich_rp_stat_row(raw_row):
         'idol_week_minutes': idol_wmins,
         'idol_week_hours_str': format_rp_minutes(idol_wmins),
         'idol_week_sessions': int(r.get('idol_week_sessions', 0) or 0),
+        'idol_month_sessions': idol_msess,
+        'idol_month_minutes': idol_mmins,
+        'idol_month_hours_str': format_rp_minutes(idol_mmins),
         'ratings_count': cnt,
         'ratings_sum': rsum,
         'avg_rating': avg,
@@ -6070,17 +6113,33 @@ def _enrich_rp_stat_row(raw_row):
 
 
 def get_rp_user_stats(tg_id):
+    uid = int(tg_id)
+    mk = _current_act_month_key()
     stats = _load_rp_stats_raw()
-    return _enrich_rp_stat_row(stats.get(str(int(tg_id))))
+    raw_row = stats.get(str(uid))
+    legacy_cnt = None
+    if not isinstance(raw_row, dict) or not raw_row.get('month_key'):
+        legacy_cnt = _count_completed_rp_sessions_by_idol_month(mk).get(uid, 0)
+    return _enrich_rp_stat_row(raw_row, legacy_month_sessions=legacy_cnt, mk=mk)
 
 
 def get_all_rp_stats_map():
     """Carga en UNA sola consulta las estadísticas de rol, reseñas y calificaciones de todos los miembros."""
+    mk = _current_act_month_key()
     stats = _load_rp_stats_raw()
+    needs_legacy = any(
+        isinstance(v, dict) and not v.get('month_key')
+        for k, v in stats.items() if str(k).isdigit()
+    )
+    legacy_counts = _count_completed_rp_sessions_by_idol_month(mk) if needs_legacy else {}
     out = {}
     for k, v in stats.items():
         if str(k).isdigit():
-            out[int(k)] = _enrich_rp_stat_row(v)
+            uid = int(k)
+            out[uid] = _enrich_rp_stat_row(v, legacy_month_sessions=legacy_counts.get(uid), mk=mk)
+    for uid, cnt in legacy_counts.items():
+        if uid not in out and cnt > 0:
+            out[uid] = _enrich_rp_stat_row(None, legacy_month_sessions=cnt, mk=mk)
     return out
 
 
@@ -6910,24 +6969,32 @@ def start_rp_session(session_id, actor_tg_id, is_staff=False):
 
 def _credit_rp_session_stats(s, duration_mins):
     wk = _current_week_key()
+    mk = _current_act_month_key()
     stats = _load_rp_stats_raw()
     idol_uid = int(s.get('idol_tg_id') or 0)
     client_uid = int(s.get('client_tg_id') or 0)
     stage_k = (s.get('idol_stage_name') or '').strip().lower()
 
     if idol_uid:
+        raw_ir = stats.get(str(idol_uid)) if isinstance(stats.get(str(idol_uid)), dict) else {}
+        prev_mk = raw_ir.get('month_key') or ''
         ir = dict(_default_rp_user_stat())
-        if isinstance(stats.get(str(idol_uid)), dict):
-            ir.update(stats[str(idol_uid)])
+        ir.update(raw_ir)
         if ir.get('week_key') != wk:
             ir['idol_week_minutes'] = 0
             ir['idol_week_sessions'] = 0
             ir['client_week_minutes'] = 0
             ir['week_key'] = wk
+        if prev_mk != mk:
+            ir['idol_month_minutes'] = 0
+            ir['idol_month_sessions'] = 0
+            ir['month_key'] = mk
         ir['idol_sessions'] = int(ir.get('idol_sessions', 0)) + 1
         ir['idol_minutes'] = int(ir.get('idol_minutes', 0)) + duration_mins
         ir['idol_week_sessions'] = int(ir.get('idol_week_sessions', 0)) + 1
         ir['idol_week_minutes'] = int(ir.get('idol_week_minutes', 0)) + duration_mins
+        ir['idol_month_sessions'] = int(ir.get('idol_month_sessions', 0)) + 1
+        ir['idol_month_minutes'] = int(ir.get('idol_month_minutes', 0)) + duration_mins
         ir['last_rp_at'] = _now_iso()
         if stage_k:
             by_i = dict(ir.get('by_idol') or {})
@@ -6935,22 +7002,32 @@ def _credit_rp_session_stats(s, duration_mins):
             if sub.get('week_key') != wk:
                 sub['week_minutes'] = 0
                 sub['week_key'] = wk
+            if sub.get('month_key') != mk:
+                sub['month_sessions'] = 0
+                sub['month_minutes'] = 0
+                sub['month_key'] = mk
             sub['sessions'] = int(sub.get('sessions', 0)) + 1
             sub['minutes'] = int(sub.get('minutes', 0)) + duration_mins
             sub['week_minutes'] = int(sub.get('week_minutes', 0)) + duration_mins
+            sub['month_sessions'] = int(sub.get('month_sessions', 0)) + 1
+            sub['month_minutes'] = int(sub.get('month_minutes', 0)) + duration_mins
             by_i[stage_k] = sub
             ir['by_idol'] = by_i
         stats[str(idol_uid)] = ir
 
     if client_uid:
+        raw_cr = stats.get(str(client_uid)) if isinstance(stats.get(str(client_uid)), dict) else {}
         cr = dict(_default_rp_user_stat())
-        if isinstance(stats.get(str(client_uid)), dict):
-            cr.update(stats[str(client_uid)])
+        cr.update(raw_cr)
         if cr.get('week_key') != wk:
             cr['idol_week_minutes'] = 0
             cr['idol_week_sessions'] = 0
             cr['client_week_minutes'] = 0
             cr['week_key'] = wk
+        if raw_cr.get('month_key') != mk:
+            cr['idol_month_minutes'] = 0
+            cr['idol_month_sessions'] = 0
+            cr['month_key'] = mk
         cr['client_sessions'] = int(cr.get('client_sessions', 0)) + 1
         cr['client_minutes'] = int(cr.get('client_minutes', 0)) + duration_mins
         cr['client_week_minutes'] = int(cr.get('client_week_minutes', 0)) + duration_mins
@@ -7431,6 +7508,9 @@ DEFAULT_INACTIVITY_AUTO_CONFIG = {
     'warn_days': 7,
     'grace_hours': 24,
     'cooldown_days': 3,
+    'enforce_quota': True,
+    'min_posts_week': 2,
+    'min_roles_month': 2,
     'notify_idol_dm': True,
     'notify_staff_dm': True,
     'skip_staff': True,
@@ -7454,6 +7534,9 @@ def save_inactivity_auto_config(
     warn_days=None,
     grace_hours=None,
     cooldown_days=None,
+    enforce_quota=None,
+    min_posts_week=None,
+    min_roles_month=None,
     notify_idol_dm=None,
     notify_staff_dm=None,
     skip_staff=None,
@@ -7476,6 +7559,18 @@ def save_inactivity_auto_config(
             cfg['cooldown_days'] = max(1, min(14, int(cooldown_days)))
         except (ValueError, TypeError):
             pass
+    if enforce_quota is not None:
+        cfg['enforce_quota'] = bool(enforce_quota)
+    if min_posts_week is not None:
+        try:
+            cfg['min_posts_week'] = max(1, min(20, int(min_posts_week)))
+        except (ValueError, TypeError):
+            pass
+    if min_roles_month is not None:
+        try:
+            cfg['min_roles_month'] = max(1, min(20, int(min_roles_month)))
+        except (ValueError, TypeError):
+            pass
     if notify_idol_dm is not None:
         cfg['notify_idol_dm'] = bool(notify_idol_dm)
     if notify_staff_dm is not None:
@@ -7486,13 +7581,103 @@ def save_inactivity_auto_config(
     return cfg
 
 
+def evaluate_idol_retention_quota(
+    posts_week=0,
+    rp_month_sessions=0,
+    is_hiatus=False,
+    min_posts_week=None,
+    min_roles_month=None,
+):
+    """
+    Regla oficial de retención de cupo de Idol:
+    Conserva su Idol si cumple >= min_posts_week (2) posts con hashtag en la semana
+    O >= min_roles_month (2) roles completados en el mes (o tiene Hiatus vigente).
+    """
+    if min_posts_week is None or min_roles_month is None:
+        cfg = get_inactivity_auto_config()
+        if min_posts_week is None:
+            min_posts_week = int(cfg.get('min_posts_week', 2) or 2)
+        if min_roles_month is None:
+            min_roles_month = int(cfg.get('min_roles_month', 2) or 2)
+    req_posts = max(1, int(min_posts_week or 2))
+    req_roles = max(1, int(min_roles_month or 2))
+    pw = max(0, int(posts_week or 0))
+    rm = max(0, int(rp_month_sessions or 0))
+    hiatus = bool(is_hiatus)
+
+    posts_ok = (pw >= req_posts)
+    roles_ok = (rm >= req_roles)
+    compliant = bool(hiatus or posts_ok or roles_ok)
+    missing_posts = max(0, req_posts - pw)
+    missing_roles = max(0, req_roles - rm)
+
+    if hiatus:
+        badge = '🌙 Hiatus vigente'
+        reason = 'Permiso de Hiatus activo (cupo protegido)'
+        tone = 'sky'
+    elif posts_ok and roles_ok:
+        badge = '✅ Meta completa'
+        reason = f"Cumple ambos mínimos ({pw}/{req_posts} posts sem · {rm}/{req_roles} roles mes)"
+        tone = 'emerald'
+    elif posts_ok:
+        badge = '✅ Meta semanal OK'
+        reason = f"Cumplió el mínimo semanal ({pw}/{req_posts} posts esta semana)"
+        tone = 'emerald'
+    elif roles_ok:
+        badge = '✅ Meta mensual OK'
+        reason = f"Cumplió el mínimo mensual ({rm}/{req_roles} roles este mes)"
+        tone = 'emerald'
+    else:
+        badge = '⚠️ Sin meta Idol'
+        reason = f"Falta {missing_posts} post(s) esta sem. o {missing_roles} rol(es) este mes"
+        tone = 'rose'
+
+    posts_pct = min(100, int(round((pw / req_posts) * 100)))
+    roles_pct = min(100, int(round((rm / req_roles) * 100)))
+
+    return {
+        'posts_week': pw,
+        'rp_month_sessions': rm,
+        'min_posts_week': req_posts,
+        'min_roles_month': req_roles,
+        'posts_ok': posts_ok,
+        'roles_ok': roles_ok,
+        'is_hiatus': hiatus,
+        'compliant': compliant,
+        'missing_posts': missing_posts,
+        'missing_roles': missing_roles,
+        'posts_pct': posts_pct,
+        'roles_pct': roles_pct,
+        'status_badge': badge,
+        'reason_text': reason,
+        'tone': tone,
+        'progress_text': f"{pw}/{req_posts} posts sem · {rm}/{req_roles} roles mes",
+    }
+
+
+def get_idol_retention_status(tg_id):
+    """Obtiene el estado de cumplimiento semanal/mensual de una Idol por Telegram ID."""
+    uid = int(tg_id)
+    pm = get_member_profile_summary(uid)
+    rp = get_rp_user_stats(uid)
+    prof = UserProfile.objects.filter(telegram_user_id=uid).first()
+    is_hiatus = bool(prof and prof.is_shield_active)
+    cfg = get_inactivity_auto_config()
+    return evaluate_idol_retention_quota(
+        posts_week=int(pm.get('week_posts_all', 0) or 0),
+        rp_month_sessions=int(rp.get('idol_month_sessions', 0) or 0),
+        is_hiatus=is_hiatus,
+        min_posts_week=int(cfg.get('min_posts_week', 2) or 2),
+        min_roles_month=int(cfg.get('min_roles_month', 2) or 2),
+    )
+
+
 def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
     """
-    Escanea todas las Idols activas (omitiendo quienes están en Hiatus vigente).
-    1) Si llevan >= warn_days sin actividad y sin aviso en cooldown_days -> avisa por DM (si notify_idol_dm)
-       con plazo de grace_hours y registra el aviso en el Radar.
-    2) Si ya recibieron aviso hace >= grace_hours y siguen inactivas -> las marca listas para revisión de Staff.
-    3) Envía 1 resumen consolidado a los Admins/Staff (si notify_staff_dm).
+    Revisa Idols que no cumplen la meta mínima (2 posts/semana O 2 roles/mes) o llevan >= warn_days sin actividad (salvo Hiatus vigente) y:
+    1) Envía DM automático con plazo de gracia (grace_hours) para completar sus posts/roles o pedir /hiatus.
+    2) Si ya fue avisada y pasaron grace_hours sin cumplir ni reactivarse, la incluye en la lista de cupo vencido.
+    3) Envía resumen privado a los Admins/Staff (si notify_staff_dm).
     """
     import html as py_html
     from .telegram_notify import send_telegram_msg
@@ -7504,6 +7689,9 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
     warn_days = max(2, int(cfg.get('warn_days', 7) or 7))
     grace_hours = max(6, int(cfg.get('grace_hours', 24) or 24))
     cooldown_days = max(1, int(cfg.get('cooldown_days', 3) or 3))
+    enforce_quota = bool(cfg.get('enforce_quota', True))
+    min_posts_week = max(1, int(cfg.get('min_posts_week', 2) or 2))
+    min_roles_month = max(1, int(cfg.get('min_roles_month', 2) or 2))
     notify_idol_dm = bool(cfg.get('notify_idol_dm', True))
     notify_staff_dm = bool(cfg.get('notify_staff_dm', True))
     skip_staff = bool(cfg.get('skip_staff', True))
@@ -7528,7 +7716,7 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
     if not idols_by_owner:
         return {'ran': True, 'warned': 0, 'grace_expired': 0, 'checked': 0}
 
-    # Actividad en bulk desde KingdomSetting
+    # Actividad, posts y roles en bulk
     act_keys = [f"activity:{uid}" for uid in idols_by_owner.keys()]
     act_map = {}
     for ks in KingdomSetting.objects.filter(key__in=act_keys):
@@ -7537,6 +7725,8 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
         except Exception:
             pass
 
+    pm_map = get_all_post_music_map()
+    rp_map = get_all_rp_stats_map()
     notices_map = get_idol_activity_notices()
     profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.filter(telegram_user_id__in=list(idols_by_owner.keys()))}
 
@@ -7551,17 +7741,37 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
 
         act = act_map.get(f"activity:{uid}") or {}
         last_seen_dt = _parse_iso(act.get('last_seen'))
+        ref_dates = [getattr(o, 'created_at', None) for o in idol_objs if getattr(o, 'created_at', None)]
+        latest_debut_dt = max(ref_dates) if ref_dates else None
         if last_seen_dt is None:
-            # Si nunca registró actividad, usa fecha de creación de su Idol más reciente como referencia
-            ref_dates = [getattr(o, 'created_at', None) for o in idol_objs if getattr(o, 'created_at', None)]
-            last_seen_dt = max(ref_dates) if ref_dates else None
+            last_seen_dt = latest_debut_dt
         if last_seen_dt is None:
             days_inactive = warn_days
         else:
             days_inactive = max(0, int((now - last_seen_dt).total_seconds() // 86400))
 
-        if days_inactive < warn_days:
-            continue
+        days_since_debut = max(0, int((now - latest_debut_dt).total_seconds() // 86400)) if latest_debut_dt else warn_days
+
+        pm_row = pm_map.get(uid) or {}
+        rp_row = rp_map.get(uid) or {}
+        posts_week = int(pm_row.get('week_posts', 0) or 0)
+        rp_month = int(rp_row.get('idol_month_sessions', 0) or 0)
+        quota = evaluate_idol_retention_quota(
+            posts_week=posts_week,
+            rp_month_sessions=rp_month,
+            is_hiatus=False,
+            min_posts_week=min_posts_week,
+            min_roles_month=min_roles_month,
+        )
+
+        if enforce_quota:
+            if quota['compliant']:
+                continue
+            if days_since_debut < warn_days and days_inactive < warn_days:
+                continue
+        else:
+            if days_inactive < warn_days:
+                continue
 
         prof = profiles_map.get(uid)
         handle = (prof.username if prof and prof.username else (idol_objs[0].owner_username or f"Miembro_{str(uid)[-4:]}"))
@@ -7574,31 +7784,34 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
 
         if prev_dt is not None:
             hrs_since_notice = (now - prev_dt).total_seconds() / 3600.0
-            # Si ya recibió aviso después de su última actividad y pasó el plazo de gracia -> lista para Staff
-            notice_is_after_activity = (last_seen_dt is None) or (prev_dt >= last_seen_dt)
-            if notice_is_after_activity and hrs_since_notice >= grace_hours:
-                grace_expired.append({
-                    'tg_id': uid,
-                    'handle': handle,
-                    'idols': idol_names_str,
-                    'days_inactive': days_inactive,
-                    'hrs_since_notice': int(hrs_since_notice),
-                })
+            if hrs_since_notice >= grace_hours and (not enforce_quota or not quota['compliant']):
+                notice_is_after_activity = (last_seen_dt is None) or (prev_dt >= last_seen_dt)
+                if notice_is_after_activity or (enforce_quota and not quota['compliant']):
+                    grace_expired.append({
+                        'tg_id': uid,
+                        'handle': handle,
+                        'idols': idol_names_str,
+                        'days_inactive': days_inactive,
+                        'hrs_since_notice': int(hrs_since_notice),
+                        'progress_text': quota['progress_text'],
+                    })
             if hrs_since_notice < cooldown_days * 24:
                 continue
 
-        # Enviar aviso automático con plazo de gracia
-        note_auto = f"Aviso automático ({days_inactive}d inactiva · plazo {grace_hours}h antes de revisión de cupo)"
+        note_auto = (
+            f"Aviso automático ({quota['progress_text']} · {days_inactive}d inactiva · plazo {grace_hours}h)"
+        )
         dm_sent = False
         if notify_idol_dm:
             try:
                 send_telegram_msg(
                     chat_id=uid,
                     text=(
-                        f"🌟 <b>Recordatorio de Actividad — Celestia</b>\n\n"
-                        f"Hola {py_html.escape(handle)}, notamos que llevas <b>{days_inactive} días</b> sin actividad registrada con tu(s) Idol(s): <b>{py_html.escape(idol_names_str)}</b>.\n\n"
-                        f"⏳ Tienes un plazo de <b>{grace_hours} horas</b> para participar en el grupo/rol o activar tu permiso con <code>/hiatus [días] [motivo]</code> antes de que el Staff revise la liberación del cupo.\n\n"
-                        f"<i>Si ya estás por volver, ¡solo envía un mensaje en el grupo o usa /hiatus!</i>"
+                        f"🌟 <b>Recordatorio de Meta de Idol — Celestia</b>\n\n"
+                        f"Hola {py_html.escape(handle)}, revisamos el cumplimiento de tu(s) Idol(s): <b>{py_html.escape(idol_names_str)}</b>.\n\n"
+                        f"📊 <b>Tu progreso actual:</b> <code>{py_html.escape(quota['progress_text'])}</code>\n"
+                        f"📌 <b>Mínimo para conservar tu Idol:</b> al menos <b>{min_posts_week} posts con hashtag</b> en la semana <i>(#Ig, #Of, #Hot o #Antojo)</i> <b>o</b> <b>{min_roles_month} roles completados</b> en el mes.\n\n"
+                        f"⏳ Tienes un plazo de <b>{grace_hours} horas</b> para completar tu meta o activar <code>/hiatus [días] [motivo]</code> antes de que el Staff revise la liberación de tu cupo."
                     ),
                 )
                 dm_sent = True
@@ -7611,6 +7824,7 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
             'handle': handle,
             'idols': idol_names_str,
             'days_inactive': days_inactive,
+            'progress_text': quota['progress_text'],
             'dm_sent': dm_sent,
         })
 
@@ -7620,14 +7834,15 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
 
     if notify_staff_dm and can_send_digest and (newly_warned or grace_expired):
         lines = [
-            "📡 <b>RADAR AUTOMÁTICO DE INACTIVIDAD — CELESTIA</b>",
+            "📡 <b>RADAR DE RETENCIÓN DE IDOLS — CELESTIA</b>",
+            f"<i>Regla: mín. {min_posts_week} posts/sem o {min_roles_month} roles/mes</i>",
             "━━━━━━━━━━━━━━━━━━━━",
         ]
         if grace_expired:
             lines.append(f"🚨 <b>PLAZO DE {grace_hours}h VENCIDO (listas para liberar cupo):</b>")
             for g in grace_expired[:12]:
                 lines.append(
-                    f"  • <b>{py_html.escape(g['idols'])}</b> ({py_html.escape(g['handle'])}) — {g['days_inactive']}d inactiva (avisada hace {g['hrs_since_notice']}h)"
+                    f"  • <b>{py_html.escape(g['idols'])}</b> ({py_html.escape(g['handle'])}) — {py_html.escape(g['progress_text'])} · {g['days_inactive']}d (avisada hace {g['hrs_since_notice']}h)"
                 )
         if newly_warned:
             if grace_expired:
@@ -7635,7 +7850,7 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
             lines.append(f"📩 <b>AVISADAS HOY (plazo {grace_hours}h):</b>")
             for w in newly_warned[:12]:
                 lines.append(
-                    f"  • <b>{py_html.escape(w['idols'])}</b> ({py_html.escape(w['handle'])}) — {w['days_inactive']}d inactiva"
+                    f"  • <b>{py_html.escape(w['idols'])}</b> ({py_html.escape(w['handle'])}) — {py_html.escape(w['progress_text'])} · {w['days_inactive']}d"
                 )
         lines.append("\n<i>Revisa el Radar en Panel Staff → Idols para liberar cupos si corresponde.</i>")
         msg_staff = "\n".join(lines)
@@ -7656,7 +7871,6 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
         'warned': len(newly_warned),
         'grace_expired': len(grace_expired),
     }
-
 
 def trigger_inactivity_auto_alert_bg():
     """Ejecuta run_inactivity_auto_alert_check() en segundo plano como máximo cada 6 horas si está activado."""
@@ -10396,10 +10610,16 @@ def build_member_activity_dossier(tg_id):
         'month_posts_all': int(pm.get('month_posts_all', 0) or 0),
         'total_posts_all': int(pm.get('total_posts_all', 0) or 0),
         'idol_sessions': int(rp.get('idol_sessions', 0) or 0),
+        'idol_month_sessions': int(rp.get('idol_month_sessions', 0) or 0),
         'idol_hours_str': rp.get('idol_hours_str') or '0m',
         'avg_rating_str': rp.get('avg_rating_str') or 'Sin notas',
         'client_sessions': int(rp.get('client_sessions', 0) or 0),
         'client_hours_str': rp.get('client_hours_str') or '0m',
+        'idol_quota': evaluate_idol_retention_quota(
+            posts_week=int(pm.get('week_posts_all', 0) or 0),
+            rp_month_sessions=int(rp.get('idol_month_sessions', 0) or 0),
+            is_hiatus=is_hiatus,
+        ),
         'recent_rp': recent_rp,
         'stars_balance': stars_balance,
         'stars_month': stars_month,
@@ -10561,9 +10781,10 @@ def build_staff_individual_activity_payload(target_uid, app_url='', staff_uid=0)
         f"• <b>Último mensaje:</b> {_h.escape(dos['last_msg_label'])} ({_h.escape(dos['last_msg_date_str'])})\n"
         f"📸 <b>Posts (#Ig/#Of/#Hot/#Antojo):</b> {dos['month_posts_all']} mes · {dos['week_posts_all']} sem · {dos['total_posts_all']} total\n"
         f"   └ Mes: #Ig {int(pm_m.get('ig', 0))} · #Of {int(pm_m.get('of', 0))} · #Hot {int(pm_m.get('hot', 0))} · #Antojo {int(pm_m.get('antojo', 0))}\n"
-        f"🎭 <b>Roles/Citas:</b> {dos['idol_sessions']} como Idol ({dos['idol_hours_str']}, {dos['avg_rating_str']}) · {dos['client_sessions']} como Cliente\n"
+        f"🎭 <b>Roles/Citas:</b> {dos['idol_month_sessions']} este mes / {dos['idol_sessions']} total como Idol ({dos['idol_hours_str']}, {dos['avg_rating_str']}) · {dos['client_sessions']} como Cliente\n"
         f"⭐ <b>Estrellas:</b> {dos['stars_month']} este mes · {dos['stars_balance']} saldo ({dos['stars_rank_icon']} {_h.escape(dos['stars_rank_name'])})\n"
-        f"⚠️ <b>Advertencias:</b> {len(mod_dos.get('warnings') or [])}/3"
+        + (f"📌 <b>Meta Idol ({_h.escape(dos['idol_quota']['status_badge'])}):</b> {_h.escape(dos['idol_quota']['progress_text'])}\n" if idols_str or 'Idol' in role_lbl else "")
+        + f"⚠️ <b>Advertencias:</b> {len(mod_dos.get('warnings') or [])}/3"
     )
     kb = []
     row1 = [

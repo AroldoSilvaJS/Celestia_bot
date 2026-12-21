@@ -134,6 +134,46 @@
 
     <!-- PESTAÑA PERFIL: POSTS POR HASHTAG Y RADAR MUSICAL -->
     <section id="ptab-perfil" class="flex flex-col gap-4 {% if active_tab != 'perfil' %}hidden{% endif %}">
+        {% if idol_retention_quota %}
+        <!-- Meta oficial para conservar el cupo de Idol (2 posts/semana o 2 roles/mes) -->
+        <div class="p-4 rounded-2xl bg-gradient-to-b from-[#131d3b] to-[#0b1930] border {% if idol_retention_quota.compliant %}border-emerald-400/35{% else %}border-rose-400/45{% endif %} flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <p class="text-[11px] text-fuchsia-300 font-semibold uppercase tracking-wider">Regla Oficial de Idols</p>
+                    <h2 class="text-sm font-bold text-white mt-0.5">Meta para conservar tu Idol</h2>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold {% if idol_retention_quota.tone == 'emerald' %}bg-emerald-500/20 border border-emerald-400/40 text-emerald-200{% elif idol_retention_quota.tone == 'sky' %}bg-sky-500/20 border border-sky-400/40 text-sky-200{% else %}bg-rose-500/20 border border-rose-400/40 text-rose-200{% endif %}">
+                    {{ idol_retention_quota.status_badge }}
+                </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="p-3 rounded-xl bg-slate-950/85 border {% if idol_retention_quota.posts_ok %}border-emerald-400/40{% else %}border-white/10{% endif %}">
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-slate-300 font-semibold">📸 Posts semana</span>
+                        <span class="font-mono font-bold {% if idol_retention_quota.posts_ok %}text-emerald-300{% else %}text-amber-300{% endif %}">{{ idol_retention_quota.posts_week }}/{{ idol_retention_quota.min_posts_week }}</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-slate-800 mt-2 overflow-hidden">
+                        <div class="h-full rounded-full {% if idol_retention_quota.posts_ok %}bg-emerald-400{% else %}bg-amber-400{% endif %}" style="width: {{ idol_retention_quota.posts_pct }}%"></div>
+                    </div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-950/85 border {% if idol_retention_quota.roles_ok %}border-emerald-400/40{% else %}border-white/10{% endif %}">
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-slate-300 font-semibold">🎭 Roles del mes</span>
+                        <span class="font-mono font-bold {% if idol_retention_quota.roles_ok %}text-emerald-300{% else %}text-fuchsia-300{% endif %}">{{ idol_retention_quota.rp_month_sessions }}/{{ idol_retention_quota.min_roles_month }}</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-slate-800 mt-2 overflow-hidden">
+                        <div class="h-full rounded-full {% if idol_retention_quota.roles_ok %}bg-emerald-400{% else %}bg-fuchsia-400{% endif %}" style="width: {{ idol_retention_quota.roles_pct }}%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <p class="text-[11px] text-slate-300 leading-relaxed">
+                {{ idol_retention_quota.reason_text }}. Basta con hacer <strong class="text-white">{{ idol_retention_quota.min_posts_week }} posts/semana</strong> (#Ig, #Of, #Hot o #Antojo) <strong class="text-white">o {{ idol_retention_quota.min_roles_month }} roles/mes</strong> (o tener Hiatus activo) para no perder tu personaje.
+            </p>
+        </div>
+        {% endif %}
+
         <!-- Tarjeta de Publicaciones (#Ig, #Of, #Hot, #Antojo) -->
         <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
             <div class="flex items-center justify-between">

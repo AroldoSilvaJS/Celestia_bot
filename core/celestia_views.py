@@ -395,8 +395,12 @@ def member_portal(request):
 
     is_idol_role = (len(my_idols) > 0) or bool(role_obj and role_obj.role == 'idol')
     is_client_role = not is_idol_role
+    idol_retention_quota = store.get_idol_retention_status(tg_id) if is_idol_role else None
+    inactivity_auto_cfg = store.get_inactivity_auto_config()
 
     return render(request, 'celestia/portal.html', {
+        'idol_retention_quota': idol_retention_quota,
+        'inactivity_auto_cfg': inactivity_auto_cfg,
         'tg_id': tg_id,
         'tg_username': tg_username,
         'is_admin': is_admin,
@@ -805,12 +809,15 @@ def idols_directory(request):
             idols_str = ", ".join(u_idols) if u_idols else (idol_name_ctx or "tu Idol")
             days_in = int(m_act.get('days_inactive', 999))
             days_lbl = f"{days_in} días sin actividad" if days_in < 900 else "sin mensajes recientes"
+            quota = store.get_idol_retention_status(target_uid)
             note_blk = f"\n\n💬 <b>Nota del Staff:</b> <i>{py_html.escape(custom_note)}</i>" if custom_note else ""
             dm_txt = (
-                f"🔔 <b>Aviso Oficial de Actividad de Idol — Celestia</b> ✨\n\n"
-                f"Hola <b>{py_html.escape(m_act.get('username') or 'Miembro')}</b>, el Staff revisó el registro de Idols y detectó que llevas <b>{days_lbl}</b> en el grupo.\n"
-                f"🎀 <b>Idol(s) en riesgo de liberación:</b> <b>{py_html.escape(idols_str)}</b>{note_blk}\n\n"
-                f"Para conservar tu personaje, participa en el grupo o registra un <b>Permiso de Ausencia (Hiatus)</b> desde el botón inferior."
+                f"🔔 <b>Aviso Oficial de Meta de Idol — Celestia</b> ✨\n\n"
+                f"Hola <b>{py_html.escape(m_act.get('username') or 'Miembro')}</b>, el Staff revisó tu registro de actividad ({days_lbl}).\n"
+                f"🎀 <b>Idol(s):</b> <b>{py_html.escape(idols_str)}</b>\n"
+                f"📊 <b>Tu progreso:</b> <code>{py_html.escape(quota['progress_text'])}</code> ({py_html.escape(quota['status_badge'])})\n"
+                f"📌 <b>Mínimo para conservar tu Idol:</b> al menos <b>{quota['min_posts_week']} posts con hashtag</b> en la semana <b>o</b> <b>{quota['min_roles_month']} roles completados</b> en el mes.{note_blk}\n\n"
+                f"Completa tu meta o solicita un <b>Permiso de Ausencia (Hiatus)</b> desde el botón inferior."
             )
             ok_dm = send_telegram_msg(
                 chat_id=target_uid,
@@ -819,12 +826,17 @@ def idols_directory(request):
                 button_url=f"{_app_url()}/celestia/portal/?tg_id={target_uid}&tab=hiatus",
                 sync=True,
             )
-            store.record_idol_activity_notice(target_uid, sent_by=tg_username, note=custom_note, idol_names=idols_str)
+            store.record_idol_activity_notice(
+                target_uid,
+                sent_by=tg_username,
+                note=custom_note or quota['progress_text'],
+                idol_names=idols_str,
+            )
             AdminAuditLog.objects.create(
                 admin_tg_id=tg_id,
                 action='WARN_IDOL_ACTIVITY',
                 target_tg_id=target_uid,
-                details=f"Aviso de actividad enviado por Idol(s): {idols_str}" + (f" | Nota: {custom_note}" if custom_note else ""),
+                details=f"Aviso de actividad enviado por Idol(s): {idols_str} ({quota['progress_text']})" + (f" | Nota: {custom_note}" if custom_note else ""),
             )
             if ok_dm:
                 messages.success(request, f"🔔 Aviso de actividad enviado por privado a la dueña de «{idols_str}».")
@@ -838,6 +850,12 @@ def idols_directory(request):
                 return redirect(redir_idols)
             custom_note = request.POST.get('warning_note', '').strip()[:240]
             acts_map = {m['tg_id']: m for m in store.get_all_member_activities()}
+            pm_map_all = store.get_all_post_music_map()
+            rp_map_all = store.get_all_rp_stats_map()
+            ia_cfg = store.get_inactivity_auto_config()
+            min_pw = int(ia_cfg.get('min_posts_week', 2) or 2)
+            min_rm = int(ia_cfg.get('min_roles_month', 2) or 2)
+            enforce_q = bool(ia_cfg.get('enforce_quota', True))
             idols_by_owner = defaultdict(list)
             for idl in IdolProfile.objects.all().order_by('stage_name'):
                 idols_by_owner[idl.telegram_user_id].append(idl.stage_name)
@@ -847,24 +865,40 @@ def idols_directory(request):
                 if str(owner_uid) == str(ADMIN_TG_ID):
                     continue
                 m_act = acts_map.get(owner_uid, {})
-                if m_act.get('status') in ('inactive', 'warning') and not m_act.get('is_banned'):
-                    targets.append((owner_uid, idl_names, m_act))
+                if m_act.get('is_banned') or m_act.get('is_hiatus'):
+                    continue
+                pw_u = int((pm_map_all.get(owner_uid) or {}).get('week_posts', 0) or 0)
+                rm_u = int((rp_map_all.get(owner_uid) or {}).get('idol_month_sessions', 0) or 0)
+                q_u = store.evaluate_idol_retention_quota(
+                    posts_week=pw_u,
+                    rp_month_sessions=rm_u,
+                    is_hiatus=False,
+                    min_posts_week=min_pw,
+                    min_roles_month=min_rm,
+                )
+                in_risk = (not q_u['compliant']) if enforce_q else (m_act.get('status') in ('inactive', 'warning'))
+                if enforce_q and m_act.get('status') in ('inactive', 'warning') and not q_u['compliant']:
+                    in_risk = True
+                if in_risk:
+                    targets.append((owner_uid, idl_names, m_act, q_u))
 
             if not targets:
-                messages.info(request, "Todas las Idols están activas o con Hiatus vigente. No hay avisos pendientes.")
+                messages.info(request, "Todas las Idols cumplen el mínimo (2 posts/sem o 2 roles/mes) o tienen Hiatus vigente.")
                 return redirect(redir_idols)
 
             sent_ok = 0
             note_blk = f"\n\n💬 <b>Nota del Staff:</b> <i>{py_html.escape(custom_note)}</i>" if custom_note else ""
-            for owner_uid, idl_names, m_act in targets:
+            for owner_uid, idl_names, m_act, q_u in targets:
                 idols_str = ", ".join(idl_names)
                 days_in = int(m_act.get('days_inactive', 999))
                 days_lbl = f"{days_in} días sin actividad" if days_in < 900 else "sin mensajes recientes"
                 dm_txt = (
-                    f"🔔 <b>Aviso Oficial de Actividad de Idol — Celestia</b> ✨\n\n"
-                    f"Hola <b>{py_html.escape(m_act.get('username') or 'Miembro')}</b>, el Staff revisó el registro de Idols y detectó que llevas <b>{days_lbl}</b> en el grupo.\n"
-                    f"🎀 <b>Idol(s) en riesgo de liberación:</b> <b>{py_html.escape(idols_str)}</b>{note_blk}\n\n"
-                    f"Para conservar tu personaje, participa en el grupo o registra un <b>Permiso de Ausencia (Hiatus)</b> desde el botón inferior."
+                    f"🔔 <b>Aviso Oficial de Meta de Idol — Celestia</b> ✨\n\n"
+                    f"Hola <b>{py_html.escape(m_act.get('username') or 'Miembro')}</b>, revisamos tu registro de Idol ({days_lbl}).\n"
+                    f"🎀 <b>Idol(s) en revisión:</b> <b>{py_html.escape(idols_str)}</b>\n"
+                    f"📊 <b>Tu progreso:</b> <code>{py_html.escape(q_u['progress_text'])}</code>\n"
+                    f"📌 <b>Mínimo para conservar tu Idol:</b> al menos <b>{q_u['min_posts_week']} posts con hashtag</b> en la semana <b>o</b> <b>{q_u['min_roles_month']} roles completados</b> en el mes.{note_blk}\n\n"
+                    f"Completa tu meta o solicita un <b>Permiso de Ausencia (Hiatus)</b> desde el botón inferior."
                 )
                 ok_dm = send_telegram_msg(
                     chat_id=owner_uid,
@@ -873,7 +907,12 @@ def idols_directory(request):
                     button_url=f"{_app_url()}/celestia/portal/?tg_id={owner_uid}&tab=hiatus",
                     sync=True,
                 )
-                store.record_idol_activity_notice(owner_uid, sent_by=tg_username, note=custom_note, idol_names=idols_str)
+                store.record_idol_activity_notice(
+                    owner_uid,
+                    sent_by=tg_username,
+                    note=custom_note or q_u['progress_text'],
+                    idol_names=idols_str,
+                )
                 if ok_dm:
                     sent_ok += 1
 
@@ -1145,11 +1184,14 @@ def idols_directory(request):
     notices_map = store.get_idol_activity_notices()
     post_music_bulk = store.get_all_post_music_map()
     rp_stats_bulk = store.get_all_rp_stats_map()
+    ia_cfg = store.get_inactivity_auto_config()
+    min_pw_dir = int(ia_cfg.get('min_posts_week', 2) or 2)
+    min_rm_dir = int(ia_cfg.get('min_roles_month', 2) or 2)
     grouped_dict = defaultdict(list)
     flat_idols_list = []
     occupied_payload = []
     existing_groups_set = set()
-    status_counts = {'active': 0, 'warning': 0, 'inactive': 0, 'hiatus': 0}
+    status_counts = {'active': 0, 'warning': 0, 'inactive': 0, 'hiatus': 0, 'quota_missing': 0}
 
     for idol in all_idols:
         clean_grp = (idol.group or '').strip()
@@ -1246,6 +1288,14 @@ def idols_directory(request):
                 ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('sessions')
                 or (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_sessions', 0)
             ),
+            'rp_month_sessions': int((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_month_sessions', 0) or 0),
+            'quota': store.evaluate_idol_retention_quota(
+                posts_week=posts_week_cnt,
+                rp_month_sessions=int((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_month_sessions', 0) or 0),
+                is_hiatus=(act_status == 'hiatus'),
+                min_posts_week=min_pw_dir,
+                min_roles_month=min_rm_dir,
+            ),
             'rp_reviews': tagged_revs,
             'pinned_reviews': pinned_revs,
             'medals': medals_list,
@@ -1270,11 +1320,27 @@ def idols_directory(request):
             'owner': owner_disp,
         })
 
-    status_counts['at_risk'] = status_counts['warning'] + status_counts['inactive']
+    status_counts['quota_missing'] = sum(1 for it in flat_idols_list if not it['quota']['compliant'])
+    enforce_q_dir = bool(ia_cfg.get('enforce_quota', True))
+    risk_owners_set = {
+        it['telegram_user_id']
+        for it in flat_idols_list
+        if str(it['telegram_user_id']) != str(ADMIN_TG_ID)
+        and not it['quota']['is_hiatus']
+        and ((not it['quota']['compliant']) if enforce_q_dir else (it['activity_status'] in ('inactive', 'warning')))
+    }
+    status_counts['at_risk'] = len(risk_owners_set)
     status_priority = {'inactive': 0, 'warning': 1, 'hiatus': 2, 'active': 3}
     idols_by_inactivity = sorted(
         flat_idols_list,
-        key=lambda x: (status_priority.get(x['activity_status'], 3), -x['days_inactive'], x['msg_week'], x['stage_name'].lower())
+        key=lambda x: (
+            0 if not x['quota']['compliant'] else 1,
+            status_priority.get(x['activity_status'], 3),
+            -x['days_inactive'],
+            x['posts_week'],
+            x['rp_month_sessions'],
+            x['stage_name'].lower(),
+        )
     )
 
     sorted_groups = sorted(grouped_dict.keys(), key=lambda g: ('ZZZ_' if 'SOLISTAS' in g else g))
@@ -1399,6 +1465,8 @@ def idols_directory(request):
         'occupied_idols_json': _safe_json_for_script(occupied_payload),
         'idol_status_counts': status_counts,
         'idols_by_inactivity': idols_by_inactivity,
+        'my_idol_retention': store.get_idol_retention_status(tg_id) if is_idol_role else None,
+        'idol_retention_cfg': ia_cfg,
     })
 
 
@@ -1856,6 +1924,9 @@ def staff_panel(request):
                 warn_days=(request.POST.get('warn_days') or '7').strip(),
                 grace_hours=(request.POST.get('grace_hours') or '24').strip(),
                 cooldown_days=(request.POST.get('cooldown_days') or '3').strip(),
+                enforce_quota=(request.POST.get('enforce_quota') == '1'),
+                min_posts_week=(request.POST.get('min_posts_week') or '2').strip(),
+                min_roles_month=(request.POST.get('min_roles_month') or '2').strip(),
                 notify_idol_dm=(request.POST.get('notify_idol_dm') == '1'),
                 notify_staff_dm=(request.POST.get('notify_staff_dm') == '1'),
                 skip_staff=(request.POST.get('skip_staff') == '1'),
@@ -1863,7 +1934,7 @@ def staff_panel(request):
             st_ia = "ACTIVADO" if cfg_ia['enabled'] else "DESACTIVADO"
             messages.success(
                 request,
-                f"🤖 Aviso automático de inactividad {st_ia} ({cfg_ia['warn_days']} días · plazo de gracia {cfg_ia['grace_hours']}h)."
+                f"🤖 Radar Idol {st_ia} (mín. {cfg_ia['min_posts_week']} posts/sem o {cfg_ia['min_roles_month']} roles/mes · {cfg_ia['warn_days']}d · gracia {cfg_ia['grace_hours']}h)."
             )
             return redirect(base_redirect)
 
@@ -2492,13 +2563,27 @@ def staff_panel(request):
     members = store.get_all_member_activities(idols_by_tg=idols_by_tg)
     pm_map_all = store.get_all_post_music_map()
     rp_map_all = store.get_all_rp_stats_map()
+    _ia_cfg_sp = store.get_inactivity_auto_config()
+    _min_pw_sp = int(_ia_cfg_sp.get('min_posts_week', 2) or 2)
+    _min_rm_sp = int(_ia_cfg_sp.get('min_roles_month', 2) or 2)
     for _m in members:
         _pm = pm_map_all.get(_m['tg_id']) or {}
         _rp = rp_map_all.get(_m['tg_id']) or {}
         _m['posts_month'] = int(_pm.get('month_posts', 0) or 0)
         _m['posts_week'] = int(_pm.get('week_posts', 0) or 0)
         _m['posts_total'] = int(_pm.get('total_posts', 0) or 0)
+        _m['rp_month_sessions'] = int(_rp.get('idol_month_sessions', 0) or 0)
         _m['rp_sessions'] = int(_rp.get('idol_sessions', 0) or 0) + int(_rp.get('client_sessions', 0) or 0)
+        if _m.get('role_group') == 'idol' or _m.get('idols'):
+            _m['idol_quota'] = store.evaluate_idol_retention_quota(
+                posts_week=_m['posts_week'],
+                rp_month_sessions=_m['rp_month_sessions'],
+                is_hiatus=bool(_m.get('is_hiatus')),
+                min_posts_week=_min_pw_sp,
+                min_roles_month=_min_rm_sp,
+            )
+        else:
+            _m['idol_quota'] = None
     analytics = store.get_group_analytics()
     tickets = store.list_tickets()
     open_tickets_count = sum(1 for t in tickets if t.get('status') != 'resolved')
@@ -2539,6 +2624,10 @@ def staff_panel(request):
     )
     active_month_count = max(0, len([m for m in members if not m.get('is_banned')]) - silent_month_count)
     hiatus_count = sum(1 for m in members if m['status'] == 'hiatus')
+    quota_missing_idols_count = sum(
+        1 for m in members
+        if not m.get('is_banned') and m.get('idol_quota') and not m['idol_quota']['compliant']
+    )
     total_idols = sum(len(v) for v in idols_by_tg.values())
     tg_group_total = store.get_cached_group_member_count()
     missing_vs_group = max(0, tg_group_total - len(members)) if tg_group_total else 0
@@ -2644,6 +2733,7 @@ def staff_panel(request):
         ),
         'inactivity_auto_cfg': store.get_inactivity_auto_config(),
         'hiatus_count': hiatus_count,
+        'quota_missing_idols_count': quota_missing_idols_count,
         'total_idols': total_idols,
         'tg_group_total': tg_group_total,
         'missing_vs_group': missing_vs_group,

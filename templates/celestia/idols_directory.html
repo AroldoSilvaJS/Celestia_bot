@@ -176,6 +176,41 @@
             {% endif %}
         </div>
 
+        {% if my_idol_retention %}
+        <!-- Regla de retención: mínimo 2 posts/semana o 2 roles/mes -->
+        <div class="pt-2.5 border-t border-white/10 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-white">📌 Meta para conservar tu Idol</span>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold {% if my_idol_retention.tone == 'emerald' %}bg-emerald-500/20 border border-emerald-400/40 text-emerald-200{% elif my_idol_retention.tone == 'sky' %}bg-sky-500/20 border border-sky-400/40 text-sky-200{% else %}bg-rose-500/20 border border-rose-400/40 text-rose-200{% endif %}">
+                    {{ my_idol_retention.status_badge }}
+                </span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div class="p-2 rounded-xl bg-slate-950/85 border {% if my_idol_retention.posts_ok %}border-emerald-400/40{% else %}border-white/10{% endif %}">
+                    <div class="flex items-center justify-between text-[10.5px]">
+                        <span class="text-slate-300 font-semibold">📸 Posts semana</span>
+                        <span class="font-mono font-bold {% if my_idol_retention.posts_ok %}text-emerald-300{% else %}text-amber-300{% endif %}">{{ my_idol_retention.posts_week }}/{{ my_idol_retention.min_posts_week }}</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-slate-800 mt-1.5 overflow-hidden">
+                        <div class="h-full rounded-full {% if my_idol_retention.posts_ok %}bg-emerald-400{% else %}bg-amber-400{% endif %}" style="width: {{ my_idol_retention.posts_pct }}%"></div>
+                    </div>
+                </div>
+                <div class="p-2 rounded-xl bg-slate-950/85 border {% if my_idol_retention.roles_ok %}border-emerald-400/40{% else %}border-white/10{% endif %}">
+                    <div class="flex items-center justify-between text-[10.5px]">
+                        <span class="text-slate-300 font-semibold">🎭 Roles del mes</span>
+                        <span class="font-mono font-bold {% if my_idol_retention.roles_ok %}text-emerald-300{% else %}text-fuchsia-300{% endif %}">{{ my_idol_retention.rp_month_sessions }}/{{ my_idol_retention.min_roles_month }}</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-slate-800 mt-1.5 overflow-hidden">
+                        <div class="h-full rounded-full {% if my_idol_retention.roles_ok %}bg-emerald-400{% else %}bg-fuchsia-400{% endif %}" style="width: {{ my_idol_retention.roles_pct }}%"></div>
+                    </div>
+                </div>
+            </div>
+            <p class="text-[10.5px] text-slate-400 leading-snug">
+                {{ my_idol_retention.reason_text }}. Mínimo <strong class="text-slate-200">{{ my_idol_retention.min_posts_week }} posts/sem</strong> (#Ig, #Of, #Hot o #Antojo) <strong class="text-slate-200">o {{ my_idol_retention.min_roles_month }} roles/mes</strong>.
+            </p>
+        </div>
+        {% endif %}
+
         <!-- Barra de control mensual de 3 cambios -->
         <div class="pt-2.5 border-t border-white/10 flex flex-col gap-1.5">
             <div class="flex items-center justify-between text-[11px]">
@@ -320,27 +355,32 @@
             </span>
         </div>
 
-        <!-- 4 Indicadores tocables para filtrar por estado al instante -->
-        <div class="grid grid-cols-4 gap-1.5">
+        <!-- Indicadores tocables para filtrar por estado o meta de retención al instante -->
+        <div class="grid grid-cols-5 gap-1.5">
+            <button type="button" onclick="selectStatusFilter('quota_missing', this)"
+                    class="status-kpi-btn p-2 rounded-xl bg-fuchsia-950/45 border border-fuchsia-400/40 text-center active:scale-95 transition-all">
+                <p class="font-mono text-base font-black text-fuchsia-300 leading-none">{{ idol_status_counts.quota_missing }}</p>
+                <p class="text-[9.5px] font-semibold text-fuchsia-200/90 mt-1">Sin meta</p>
+            </button>
             <button type="button" onclick="selectStatusFilter('active', this)"
                     class="status-kpi-btn p-2 rounded-xl bg-emerald-950/40 border border-emerald-400/30 text-center active:scale-95 transition-all">
                 <p class="font-mono text-base font-black text-emerald-300 leading-none">{{ idol_status_counts.active }}</p>
-                <p class="text-[10px] font-semibold text-emerald-200/90 mt-1">Activas</p>
+                <p class="text-[9.5px] font-semibold text-emerald-200/90 mt-1">Activas</p>
             </button>
             <button type="button" onclick="selectStatusFilter('warning', this)"
                     class="status-kpi-btn p-2 rounded-xl bg-amber-950/40 border border-amber-400/30 text-center active:scale-95 transition-all">
                 <p class="font-mono text-base font-black text-amber-300 leading-none">{{ idol_status_counts.warning }}</p>
-                <p class="text-[10px] font-semibold text-amber-200/90 mt-1">Riesgo</p>
+                <p class="text-[9.5px] font-semibold text-amber-200/90 mt-1">Riesgo</p>
             </button>
             <button type="button" onclick="selectStatusFilter('inactive', this)"
                     class="status-kpi-btn p-2 rounded-xl bg-rose-950/50 border border-rose-500/40 text-center active:scale-95 transition-all">
                 <p class="font-mono text-base font-black text-rose-300 leading-none">{{ idol_status_counts.inactive }}</p>
-                <p class="text-[10px] font-semibold text-rose-200/90 mt-1">Inactivas</p>
+                <p class="text-[9.5px] font-semibold text-rose-200/90 mt-1">Inactivas</p>
             </button>
             <button type="button" onclick="selectStatusFilter('hiatus', this)"
                     class="status-kpi-btn p-2 rounded-xl bg-sky-950/40 border border-sky-400/30 text-center active:scale-95 transition-all">
                 <p class="font-mono text-base font-black text-sky-300 leading-none">{{ idol_status_counts.hiatus }}</p>
-                <p class="text-[10px] font-semibold text-sky-200/90 mt-1">Hiatus</p>
+                <p class="text-[9.5px] font-semibold text-sky-200/90 mt-1">Hiatus</p>
             </button>
         </div>
 
@@ -926,6 +966,7 @@
                 <div class="idol-row p-3 rounded-xl bg-slate-950/75 border {% if item.is_featured %}border-amber-400/75 shadow-md{% elif item.activity_status == 'inactive' %}border-rose-500/35{% elif item.activity_status == 'warning' %}border-amber-400/35{% elif item.is_mine %}border-amber-400/50{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
                      data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
                      data-status="{{ item.activity_status }}"
+                     data-quota-ok="{% if item.quota.compliant %}1{% else %}0{% endif %}"
                      data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }} {{ item.subunit_label|lower }}">
 
                     <div class="flex items-center gap-3">
@@ -969,7 +1010,8 @@
                             <!-- Mini métricas en vivo -->
                             <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-400 font-mono mt-1">
                                 <span>💬 {{ item.msg_week }} msgs/sem</span>
-                                <span>📸 {{ item.posts_week }} posts/sem</span>
+                                <span class="{% if item.quota.posts_ok %}text-emerald-300 font-semibold{% endif %}">📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} posts/sem</span>
+                                <span class="{% if item.quota.roles_ok %}text-emerald-300 font-semibold{% endif %}">🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }} roles/mes</span>
                                 {% if item.rp_ratings_count > 0 %}
                                 <span class="text-amber-300 font-bold">⭐ {{ item.rp_rating_str }} ({{ item.rp_ratings_count }})</span>
                                 {% endif %}
@@ -1120,10 +1162,11 @@
         </div>
 
         {% for item in idols_by_inactivity %}
-        <div class="radar-row p-3.5 rounded-2xl bg-[#0b1930] border {% if item.activity_status == 'inactive' %}border-rose-500/45{% elif item.activity_status == 'warning' %}border-amber-400/45{% elif item.activity_status == 'hiatus' %}border-sky-400/35{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
+        <div class="radar-row p-3.5 rounded-2xl bg-[#0b1930] border {% if not item.quota.compliant or item.activity_status == 'inactive' %}border-rose-500/45{% elif item.activity_status == 'warning' %}border-amber-400/45{% elif item.activity_status == 'hiatus' %}border-sky-400/35{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
              data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
              data-group="{{ item.group_upper|lower }}"
              data-status="{{ item.activity_status }}"
+             data-quota-ok="{% if item.quota.compliant %}1{% else %}0{% endif %}"
              data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }}">
 
             <div class="flex items-center gap-3">
@@ -1145,7 +1188,10 @@
                     </div>
                     <p class="text-[11px] text-slate-300 truncate">{{ item.owner }}</p>
                     <p class="text-[10.5px] text-slate-400 font-mono mt-0.5">
-                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem · 📸 {{ item.posts_week }} sem{% if item.rp_sessions > 0 %} · 🎬 {{ item.rp_week_hours_str }}/sem{% endif %}{% if item.rp_ratings_count > 0 %} · ⭐ {{ item.rp_rating_str }}{% endif %}
+                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem · 📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} sem · 🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }} mes{% if item.rp_ratings_count > 0 %} · ⭐ {{ item.rp_rating_str }}{% endif %}
+                    </p>
+                    <p class="text-[10px] font-semibold mt-0.5 {% if item.quota.tone == 'emerald' %}text-emerald-300{% elif item.quota.tone == 'sky' %}text-sky-300{% else %}text-rose-300{% endif %}">
+                        {{ item.quota.status_badge }} · {{ item.quota.reason_text }}
                     </p>
                 </div>
             </div>
@@ -1380,7 +1426,7 @@ function selectStatusFilter(statusKey, btnEl) {
         activeStatusFilter = statusKey;
         document.querySelectorAll('.status-kpi-btn').forEach(b => b.classList.remove('ring-2', 'ring-white'));
         if (btnEl) btnEl.classList.add('ring-2', 'ring-white');
-        if (statusKey === 'inactive' || statusKey === 'warning') {
+        if (statusKey === 'inactive' || statusKey === 'warning' || statusKey === 'quota_missing') {
             switchIdolViewMode('radar');
         }
     }
@@ -1442,7 +1488,8 @@ function filterIdolDirectory() {
             const matchChip = (activeGroupFilter === 'all')
                 || (activeGroupFilter === '__mine__' && isMine)
                 || (gKey === activeGroupFilter);
-            const matchStatus = (activeStatusFilter === 'all') || (st === activeStatusFilter);
+            const qOk = row.getAttribute('data-quota-ok') === '1';
+            const matchStatus = (activeStatusFilter === 'all') || (activeStatusFilter === 'quota_missing' ? !qOk : st === activeStatusFilter);
             const match = matchText && matchChip && matchStatus;
             row.classList.toggle('hidden', !match);
             if (match) {
@@ -1462,7 +1509,8 @@ function filterIdolDirectory() {
         const matchChip = (activeGroupFilter === 'all')
             || (activeGroupFilter === '__mine__' && isMine)
             || (gKey === activeGroupFilter);
-        const matchStatus = (activeStatusFilter === 'all') || (st === activeStatusFilter);
+        const qOk = row.getAttribute('data-quota-ok') === '1';
+            const matchStatus = (activeStatusFilter === 'all') || (activeStatusFilter === 'quota_missing' ? !qOk : st === activeStatusFilter);
         row.classList.toggle('hidden', !(matchText && matchChip && matchStatus));
     });
 
