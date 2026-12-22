@@ -81,9 +81,14 @@ def _resolve_username(request, tg_id, create_profile=True):
         clean = f"@{clean}"
     clean = clean[:100]
 
+    can_persist = has_clean and not (
+        clean.startswith('@')
+        and UserProfile.objects.filter(username__iexact=clean).exclude(telegram_user_id=tg_id).exists()
+    )
+
     if not create_profile:
         prof = UserProfile.objects.filter(telegram_user_id=tg_id).first()
-        if prof and has_clean and prof.username != clean:
+        if prof and can_persist and prof.username != clean:
             prof.username = clean
             prof.save(update_fields=['username'])
         if has_clean:
@@ -92,7 +97,7 @@ def _resolve_username(request, tg_id, create_profile=True):
 
     prof, _ = UserProfile.objects.get_or_create(telegram_user_id=tg_id)
     if has_clean:
-        if prof.username != clean:
+        if can_persist and prof.username != clean:
             prof.username = clean
             prof.save(update_fields=['username'])
         return clean

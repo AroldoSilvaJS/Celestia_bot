@@ -2375,6 +2375,9 @@ def _process_telegram_update(data):
                     if user_prof.username != handle_real:
                         user_prof.username = handle_real
                         user_prof.save(update_fields=['username'])
+                    if handle_real.startswith('@'):
+                        UserProfile.objects.filter(username__iexact=handle_real).exclude(telegram_user_id=user_id).update(username='')
+                        IdolProfile.objects.filter(owner_username__iexact=handle_real).exclude(telegram_user_id=user_id).update(owner_username='')
                     IdolProfile.objects.filter(telegram_user_id=user_id).update(owner_username=handle_real)
 
         raw_text = (msg.get('text') or msg.get('caption') or '').strip()

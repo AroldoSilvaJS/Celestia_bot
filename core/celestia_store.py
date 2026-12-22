@@ -601,6 +601,9 @@ def ensure_group_member_registered(tg_id, username='', first_name='', is_bot=Fal
             if prof.username != display_handle:
                 prof.username = display_handle
                 prof.save(update_fields=['username'])
+        if display_handle.startswith('@'):
+            UserProfile.objects.filter(username__iexact=display_handle).exclude(telegram_user_id=uid).update(username='')
+            IdolProfile.objects.filter(owner_username__iexact=display_handle).exclude(telegram_user_id=uid).update(owner_username='')
         if has_idol and display_handle.startswith('@'):
             IdolProfile.objects.filter(telegram_user_id=uid).update(owner_username=display_handle)
 
@@ -3174,36 +3177,59 @@ def resolve_colab_partners_from_message(msg, author_uid, max_partners=6):
         if ml not in mentioned_usernames:
             mentioned_usernames.append(ml)
 
+    from core import stars_store as _ss
+
     if mentioned_usernames:
         from idols.models import IdolProfile
-        uname_to_uid = {}
-        # Priorizar UserProfile (siempre sincronizado con el último @usuario real en Telegram)
+        # Guardar TODOS los UIDs que tengan cada @username (por si un @ viejo quedó en una cuenta secundaria)
+        uname_cands = {}
+        idol_owner_uids = set()
+        for idl in IdolProfile.objects.all():
+            i_uid = int(idl.telegram_user_id)
+            idol_owner_uids.add(i_uid)
+            ou = (getattr(idl, 'owner_username', '') or '').strip().lstrip('@').lower()
+            if ou:
+                uname_cands.setdefault(ou, set()).add(i_uid)
         for up in UserProfile.objects.all():
             un = (getattr(up, 'username', '') or '').strip().lstrip('@').lower()
-            if un and un not in uname_to_uid:
-                uname_to_uid[un] = (int(up.telegram_user_id), f"@{un}")
-        for idl in IdolProfile.objects.all():
-            ou = (getattr(idl, 'owner_username', '') or '').strip().lstrip('@').lower()
-            if ou and ou not in uname_to_uid:
-                uname_to_uid[ou] = (int(idl.telegram_user_id), f"@{ou}")
-        # Respaldo con actividad reciente por si cambió su @username hace poco
-        missing_unames = [u for u in mentioned_usernames if u not in uname_to_uid]
-        if missing_unames:
-            try:
-                for row in KingdomSetting.objects.filter(key__startswith='activity:'):
-                    try:
-                        rec = json.loads(row.value)
+            if un:
+                uname_cands.setdefault(un, set()).add(int(up.telegram_user_id))
+
+        # Respaldo y fechas de última actividad real para desempatar @usuarios repetidos/reciclados
+        last_seen_map = {}
+        try:
+            for row in KingdomSetting.objects.filter(key__startswith='activity:'):
+                try:
+                    rec = json.loads(row.value)
+                    act_uid = int(rec.get('tg_id') or 0)
+                    if act_uid:
+                        dt_ls = _parse_iso(rec.get('last_seen'))
+                        if dt_ls is not None:
+                            last_seen_map[act_uid] = dt_ls.timestamp()
                         act_u = (rec.get('username') or '').strip().lstrip('@').lower()
-                        act_uid = int(rec.get('tg_id') or 0)
-                        if act_u and act_uid and act_u not in uname_to_uid:
-                            uname_to_uid[act_u] = (act_uid, f"@{act_u}")
-                    except Exception:
-                        continue
-            except Exception:
-                pass
+                        if act_u:
+                            uname_cands.setdefault(act_u, set()).add(act_uid)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
         for uname in mentioned_usernames:
-            if uname in uname_to_uid:
-                candidates.append(uname_to_uid[uname])
+            pool = uname_cands.get(uname)
+            if not pool:
+                continue
+            # Elegir primero solo Idols elegibles (excluyendo al autor), y ante empate la más activa con IdolProfile
+            eligible_pool = [cid for cid in pool if cid and cid != uid_a and _ss.is_eligible_idol(cid)]
+            if not eligible_pool:
+                continue
+            eligible_pool.sort(
+                key=lambda cid: (
+                    1 if cid in idol_owner_uids else 0,
+                    last_seen_map.get(cid, 0.0),
+                ),
+                reverse=True,
+            )
+            candidates.append((int(eligible_pool[0]), f"@{uname}"))
 
     # Fallback: si responde a un mensaje real de otra Idol (ignorando el mensaje raíz del Tema en supergrupos con Topics)
     rep = msg.get('reply_to_message')
@@ -3219,7 +3245,6 @@ def resolve_colab_partners_from_message(msg, author_uid, max_partners=6):
                 rlbl = f"@{ru['username']}" if ru.get('username') else (ru.get('first_name') or f"Idol_{ru['id']}")
                 candidates.append((int(ru['id']), rlbl))
 
-    from core import stars_store as _ss
     seen_uids = set()
     resolved = []
     limit = max(1, int(max_partners or 6))
