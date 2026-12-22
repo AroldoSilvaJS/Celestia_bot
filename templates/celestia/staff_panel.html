@@ -215,6 +215,45 @@
                 </div>
             </form>
 
+            {% if weekly_posts_warn %}
+            <!-- Lista rápida de aviso: Idols sin posts semanales -->
+            <div class="p-3 rounded-xl bg-gradient-to-br from-fuchsia-950/35 via-slate-950/70 to-amber-950/25 border border-fuchsia-400/35 flex flex-col gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <p class="text-xs font-extrabold text-amber-200">📢 Lista rápida de aviso — Posts semanales</p>
+                        <p class="text-[10.5px] text-slate-300">
+                            Meta: <strong class="text-white">{{ weekly_posts_warn.min_posts_week }} posts/sem</strong> o <strong class="text-white">{{ weekly_posts_warn.min_roles_month }} roles/mes</strong>
+                            · <span class="text-rose-200 font-semibold">⚠️ Sin meta: {{ weekly_posts_warn.urgent|length }}</span>
+                            · <span class="text-emerald-200">✅ Roles OK: {{ weekly_posts_warn.roles_ok|length }}</span>
+                            · <span class="text-sky-200">🌙 Hiatus: {{ weekly_posts_warn.hiatus|length }}</span>
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="toggleStaffPostsWarn('urgent')" id="spWarnTabUrgent" class="px-2 py-1 rounded-lg text-[10.5px] font-bold bg-rose-500/80 text-white">Sin meta ({{ weekly_posts_warn.urgent|length }})</button>
+                        <button type="button" onclick="toggleStaffPostsWarn('all')" id="spWarnTabAll" class="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300">Todas ({{ weekly_posts_warn.all_missing|length }})</button>
+                    </div>
+                </div>
+                <textarea id="spWarnTextarea" readonly rows="4" class="w-full rounded-lg bg-slate-950 border border-white/10 p-2 text-[11px] font-mono text-slate-200 leading-relaxed focus:outline-none focus:border-amber-400/50">{{ weekly_posts_warn.mention_text_urgent }}</textarea>
+                <textarea id="spWarnTextUrgent" class="hidden">{{ weekly_posts_warn.mention_text_urgent }}</textarea>
+                <textarea id="spWarnTextAll" class="hidden">{{ weekly_posts_warn.mention_text_all }}</textarea>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" id="spWarnCopyBtn" onclick="copyStaffPostsWarn()" class="min-h-[34px] px-3 rounded-lg bg-amber-400 text-slate-950 font-bold text-[11px] shadow active:scale-95 transition-transform">📋 Copiar lista</button>
+                    {% if weekly_posts_warn.handles_line %}
+                    <button type="button" id="spWarnHandlesBtn" onclick="copyStaffQuickHandles('{{ weekly_posts_warn.handles_line|escapejs }}', 'spWarnHandlesBtn')" class="min-h-[34px] px-2.5 rounded-lg bg-slate-900 border border-white/15 text-amber-200 font-semibold text-[11px] active:scale-95 transition-transform">@ Copiar menciones</button>
+                    {% endif %}
+                    <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="ml-auto flex items-center gap-1.5">
+                        {% csrf_token %}
+                        <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                        <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                        <input type="hidden" name="back_tab" value="actividad">
+                        <input type="hidden" name="action" value="warn_weekly_posts_bulk">
+                        <input type="hidden" name="warn_scope" id="spWarnScopeInput" value="urgent">
+                        <button type="submit" {% if weekly_posts_warn.pending_warn_count == 0 and weekly_posts_warn.all_missing|length == 0 %}disabled{% endif %} class="min-h-[34px] px-3 rounded-lg bg-rose-500 text-white font-bold text-[11px] shadow disabled:opacity-40 active:scale-95 transition-transform">📩 Avisar DM ({{ weekly_posts_warn.pending_warn_count }} pendientes)</button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+
             <!-- Filtros de Actividad Mensual, Rol y Búsqueda -->
             <div class="p-3 rounded-xl bg-slate-950/70 border border-white/10 flex flex-col gap-2.5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3030,5 +3069,63 @@ function filterAuditTimeline() {
 
 function filterStaffMembers() { applyStaffMemberView(); }
 document.addEventListener('DOMContentLoaded', () => { applyStaffMemberView(); });
+
+function toggleStaffPostsWarn(mode) {
+    const ta = document.getElementById('spWarnTextarea');
+    const src = document.getElementById(mode === 'all' ? 'spWarnTextAll' : 'spWarnTextUrgent');
+    const scopeInp = document.getElementById('spWarnScopeInput');
+    const btnU = document.getElementById('spWarnTabUrgent');
+    const btnA = document.getElementById('spWarnTabAll');
+    if (ta && src) ta.value = src.value;
+    if (scopeInp) scopeInp.value = (mode === 'all' ? 'all_missing' : 'urgent');
+    if (btnU && btnA) {
+        if (mode === 'all') {
+            btnA.className = 'px-2 py-1 rounded-lg text-[10.5px] font-bold bg-amber-400 text-slate-950';
+            btnU.className = 'px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300';
+        } else {
+            btnU.className = 'px-2 py-1 rounded-lg text-[10.5px] font-bold bg-rose-500/80 text-white';
+            btnA.className = 'px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300';
+        }
+    }
+}
+
+function _spCopyText(txt, btnId, okLabel) {
+    const btn = document.getElementById(btnId);
+    const done = () => {
+        if (!btn) return;
+        const prev = btn.textContent;
+        btn.textContent = okLabel;
+        setTimeout(() => { btn.textContent = prev; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done).catch(() => {
+            const tmp = document.createElement('textarea');
+            tmp.value = txt;
+            document.body.appendChild(tmp);
+            tmp.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(tmp);
+            done();
+        });
+    } else {
+        const tmp = document.createElement('textarea');
+        tmp.value = txt;
+        document.body.appendChild(tmp);
+        tmp.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(tmp);
+        done();
+    }
+}
+
+function copyStaffPostsWarn() {
+    const ta = document.getElementById('spWarnTextarea');
+    if (!ta) return;
+    _spCopyText(ta.value || '', 'spWarnCopyBtn', '✅ ¡Lista copiada!');
+}
+
+function copyStaffQuickHandles(txt, btnId) {
+    _spCopyText(txt || '', btnId, '✅ @ copiados');
+}
 </script>
 {% endblock %}

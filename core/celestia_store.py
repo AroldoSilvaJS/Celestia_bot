@@ -6023,6 +6023,7 @@ def record_idol_activity_notice(target_tg_id, sent_by='Staff', note='', idol_nam
     now_str = timezone.localtime(timezone.now()).strftime('%d/%m %H:%M')
     all_n[uid_str] = {
         'sent_at': now_str,
+        'sent_at_iso': _now_iso(),
         'count': int(prev.get('count', 0)) + 1,
         'by': (sent_by or 'Staff')[:50],
         'note': (note or '')[:140],
@@ -11414,6 +11415,401 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
     if clean_app and staff_uid:
         row_end.append({'text': '📊 Abrir Monitor Web', 'url': f"{clean_app}/celestia/staff/?tg_id={int(staff_uid)}&tab=actividad"})
     row_end.append({'text': '✖️ Cerrar', 'callback_data': 'act_rpt:close:0'})
+    kb.append(row_end)
+    return "\n".join(lines), kb
+
+
+def _parse_notice_dt(notice):
+    """Devuelve datetime aware de un aviso en celestia_idol_warnings_v1 (ISO o 'dd/mm HH:MM')."""
+    if not isinstance(notice, dict):
+        return None
+    iso_val = notice.get('sent_at_iso') or ''
+    if iso_val:
+        dt = _parse_iso(iso_val)
+        if dt is not None:
+            return dt
+    raw_s = (notice.get('sent_at') or '').strip()
+    if not raw_s:
+        return None
+    dt = _parse_iso(raw_s)
+    if dt is not None:
+        return dt
+    try:
+        now_loc = timezone.localtime(timezone.now())
+        parsed = datetime.strptime(raw_s, '%d/%m %H:%M').replace(year=now_loc.year)
+        if timezone.is_naive(parsed):
+            parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
+        if (parsed - now_loc).total_seconds() > 86400:
+            parsed = parsed.replace(year=now_loc.year - 1)
+        return parsed
+    except Exception:
+        return None
+
+
+def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
+    """
+    Construye la lista rápida de aviso para las Idols que no han cumplido
+    el mínimo de posts semanales (agrupada por dueña para no duplicar avisos).
+    """
+    cfg = get_inactivity_auto_config()
+    min_posts_week = max(1, int(cfg.get('min_posts_week', 2) or 2))
+    min_roles_month = max(1, int(cfg.get('min_roles_month', 2) or 2))
+    now = timezone.now()
+    staff_ids = set(get_all_staff_tg_ids()) if skip_staff else set()
+
+    hiatus_uids = set()
+    try:
+        for hm in list_active_hiatus_members():
+            hiatus_uids.add(int(hm.get('tg_id', 0)))
+    except Exception:
+        pass
+
+    idols_by_owner = {}
+    for idl in IdolProfile.objects.all().order_by('stage_name'):
+        uid = int(idl.telegram_user_id)
+        idols_by_owner.setdefault(uid, []).append(idl)
+
+    if not idols_by_owner:
+        return {
+            'min_posts_week': min_posts_week,
+            'min_roles_month': min_roles_month,
+            'week_label': _week_key_for_dt(now),
+            'cooldown_hours': max(1, int(cooldown_hours or 24)),
+            'total_owners': 0,
+            'urgent': [],
+            'roles_ok': [],
+            'hiatus': [],
+            'all_missing': [],
+            'compliant_count': 0,
+            'pending_warn_count': 0,
+            'mention_text_urgent': '✨ ¡Todas las Idols cumplieron sus posts semanales o están cubiertas!',
+            'mention_text_all': '✨ ¡Todas las Idols cumplieron sus posts semanales!',
+            'handles_line': '',
+        }
+
+    owner_uids = list(idols_by_owner.keys())
+    profiles_map = {
+        int(p.telegram_user_id): p
+        for p in UserProfile.objects.filter(telegram_user_id__in=owner_uids)
+    }
+    pm_map = get_all_post_music_map()
+    rp_map = get_all_rp_stats_map()
+    notices_map = get_idol_activity_notices()
+
+    urgent = []
+    roles_ok_list = []
+    hiatus_list = []
+    compliant_count = 0
+    cd_hrs = max(0, int(cooldown_hours or 24))
+
+    for uid, idol_objs in idols_by_owner.items():
+        if skip_staff and uid in staff_ids:
+            continue
+        prof = profiles_map.get(uid)
+        is_hiatus = (uid in hiatus_uids) or bool(prof and getattr(prof, 'is_shield_active', False))
+        pm_row = pm_map.get(uid) or {}
+        rp_row = rp_map.get(uid) or {}
+        pw = max(0, int(pm_row.get('week_posts', 0) or 0))
+        pm_cnt = max(0, int(pm_row.get('month_posts', 0) or 0))
+        rm = max(0, int(rp_row.get('idol_month_sessions', 0) or 0))
+
+        quota = evaluate_idol_retention_quota(
+            posts_week=pw,
+            rp_month_sessions=rm,
+            is_hiatus=is_hiatus,
+            min_posts_week=min_posts_week,
+            min_roles_month=min_roles_month,
+        )
+        if pw >= min_posts_week:
+            compliant_count += 1
+            continue
+
+        raw_un = ''
+        if prof and getattr(prof, 'username', None):
+            raw_un = str(prof.username).strip().lstrip('@')
+        if not raw_un:
+            for io in idol_objs:
+                ou = str(getattr(io, 'owner_username', '') or '').strip().lstrip('@')
+                if ou and not ou.startswith('Miembro_') and ' ' not in ou:
+                    raw_un = ou
+                    break
+        disp_name = ''
+        if prof and getattr(prof, 'first_name', None):
+            disp_name = str(prof.first_name).strip()
+        if not disp_name:
+            disp_name = (f"@{raw_un}" if raw_un else (getattr(idol_objs[0], 'owner_username', '') or f"Miembro_{str(uid)[-4:]}"))
+        idol_names = ", ".join(o.stage_name for o in idol_objs)
+        mention_label = f"@{raw_un}" if raw_un else disp_name
+
+        last_notice = notices_map.get(str(uid)) if isinstance(notices_map, dict) else None
+        last_dt = _parse_notice_dt(last_notice)
+        hrs_since_notice = ((now - last_dt).total_seconds() / 3600.0) if last_dt is not None else None
+        warned_recently = bool(cd_hrs > 0 and hrs_since_notice is not None and hrs_since_notice < cd_hrs)
+
+        row = {
+            'tg_id': uid,
+            'display_name': disp_name,
+            'tg_handle': raw_un,
+            'mention_label': mention_label,
+            'idol_names': idol_names,
+            'posts_week': pw,
+            'posts_month': pm_cnt,
+            'rp_month_sessions': rm,
+            'missing_posts': max(0, min_posts_week - pw),
+            'min_posts_week': min_posts_week,
+            'min_roles_month': min_roles_month,
+            'is_hiatus': is_hiatus,
+            'is_staff': uid in staff_ids,
+            'roles_ok': bool(quota.get('roles_ok')),
+            'compliant': bool(quota.get('compliant')),
+            'last_notice': last_notice if isinstance(last_notice, dict) else None,
+            'warned_recently': warned_recently,
+            'hrs_since_notice': int(hrs_since_notice) if hrs_since_notice is not None else None,
+            'quota': quota,
+        }
+        if is_hiatus:
+            hiatus_list.append(row)
+        elif quota.get('roles_ok'):
+            roles_ok_list.append(row)
+        else:
+            urgent.append(row)
+
+    urgent.sort(key=lambda r: (r['posts_week'], r['rp_month_sessions'], r['idol_names'].lower()))
+    roles_ok_list.sort(key=lambda r: (r['posts_week'], r['idol_names'].lower()))
+    hiatus_list.sort(key=lambda r: r['idol_names'].lower())
+    all_missing = urgent + roles_ok_list
+
+    def _fmt_lines(rows_list, show_roles_badge=False):
+        out = []
+        for r in rows_list:
+            extra = ''
+            if show_roles_badge and r['roles_ok']:
+                extra = f" · ✅ {r['rp_month_sessions']}/{min_roles_month} roles"
+            else:
+                extra = f" · {r['rp_month_sessions']}/{min_roles_month} roles mes"
+            out.append(f"• {r['mention_label']} ({r['idol_names']}) — {r['posts_week']}/{min_posts_week} posts sem{extra}")
+        return out
+
+    if urgent:
+        lines_u = [
+            f"📢 Aviso rápido de posts semanales — Celestia",
+            f"Recordatorio: el mínimo para conservar su Idol es {min_posts_week} posts con hashtag esta semana (o {min_roles_month} roles en el mes).",
+            f"Si no pueden publicar, activen /hiatus para proteger su cupo.",
+            "",
+            f"⚠️ Pendientes sin meta ({len(urgent)}):",
+        ] + _fmt_lines(urgent, show_roles_badge=False)
+        mention_text_urgent = "\n".join(lines_u)
+    else:
+        mention_text_urgent = "✨ ¡Todas las Idols activas cumplieron su meta semanal de posts o están cubiertas por roles/Hiatus!"
+
+    if all_missing:
+        lines_a = [
+            f"📢 Lista de posts semanales pendientes — Celestia ({len(all_missing)})",
+            f"Meta semanal: {min_posts_week} posts con hashtag (#Ig, #Of, #Hot o #Antojo).",
+            "",
+        ]
+        if urgent:
+            lines_a.append(f"⚠️ Sin meta Idol ({len(urgent)}):")
+            lines_a.extend(_fmt_lines(urgent, show_roles_badge=False))
+        if roles_ok_list:
+            if urgent:
+                lines_a.append("")
+            lines_a.append(f"ℹ️ Faltan posts, pero cubiertas por roles del mes ({len(roles_ok_list)}):")
+            lines_a.extend(_fmt_lines(roles_ok_list, show_roles_badge=True))
+        mention_text_all = "\n".join(lines_a)
+    else:
+        mention_text_all = "✨ ¡Todas las Idols activas cumplieron sus posts semanales!"
+
+    handles_line = " ".join(f"@{r['tg_handle']}" for r in urgent if r.get('tg_handle'))
+    pending_warn_count = sum(1 for r in urgent if not r['warned_recently'])
+
+    return {
+        'min_posts_week': min_posts_week,
+        'min_roles_month': min_roles_month,
+        'week_label': _week_key_for_dt(now),
+        'cooldown_hours': max(1, cd_hrs),
+        'total_owners': len(idols_by_owner),
+        'urgent': urgent,
+        'roles_ok': roles_ok_list,
+        'hiatus': hiatus_list,
+        'all_missing': all_missing,
+        'compliant_count': compliant_count,
+        'pending_warn_count': pending_warn_count,
+        'mention_text_urgent': mention_text_urgent,
+        'mention_text_all': mention_text_all,
+        'handles_line': handles_line,
+    }
+
+
+def send_weekly_posts_dm_warnings(target_mode='urgent', sent_by='Staff', custom_note='', respect_cooldown_hours=24, app_url=''):
+    """Envía avisos privados (DM) a las Idols pendientes de posts semanales evitando re-spam dentro de cooldown."""
+    import html as py_html
+    from .telegram_notify import send_telegram_msg
+
+    data = build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=respect_cooldown_hours)
+    mode = (target_mode or 'urgent').strip().lower()
+    if mode == 'all_missing':
+        rows = list(data['all_missing'])
+    else:
+        rows = list(data['urgent'])
+
+    clean_app = (app_url or '').strip().rstrip('/')
+    note_clean = (custom_note or '').strip()[:240]
+    sent = 0
+    failed = 0
+    skipped_cooldown = 0
+    warned_names = []
+
+    for r in rows:
+        if respect_cooldown_hours > 0 and r.get('warned_recently'):
+            skipped_cooldown += 1
+            continue
+        uid_t = int(r['tg_id'])
+        note_blk = f"\n\n💬 <b>Nota del Staff:</b> <i>{py_html.escape(note_clean)}</i>" if note_clean else ""
+        role_note = (
+            f"\n✅ <i>Nota: ya cumples la excepción de {r['rp_month_sessions']}/{r['min_roles_month']} roles del mes, te recordamos los posts semanales por si deseas sumar más actividad.</i>"
+            if r.get('roles_ok') else ""
+        )
+        dm_txt = (
+            f"🔔 <b>Aviso Rápido: Posts Semanales — Celestia</b> ✨\n\n"
+            f"Hola <b>{py_html.escape(r['display_name'])}</b>, esta semana aún no completas el mínimo de posts con hashtag.\n"
+            f"🎀 <b>Idol(s):</b> <b>{py_html.escape(r['idol_names'])}</b>\n"
+            f"📸 <b>Posts esta semana:</b> <code>{r['posts_week']}/{r['min_posts_week']}</code> (mes: {r['posts_month']})\n"
+            f"🎭 <b>Roles este mes:</b> <code>{r['rp_month_sessions']}/{r['min_roles_month']}</code>{role_note}\n"
+            f"📌 <b>Mínimo para conservar tu Idol:</b> <b>{r['min_posts_week']} posts/semana</b> (#Ig, #Of, #Hot o #Antojo) <b>o</b> <b>{r['min_roles_month']} roles/mes</b>.{note_blk}\n\n"
+            f"Si estás ocupada, puedes activar un <b>Permiso de Ausencia (Hiatus)</b> desde el Portal."
+        )
+        ok_dm = send_telegram_msg(
+            chat_id=uid_t,
+            text=dm_txt,
+            button_text="🌙 Abrir Portal / Pedir Hiatus",
+            button_url=(f"{clean_app}/celestia/portal/?tg_id={uid_t}&tab=hiatus" if clean_app else None),
+            sync=True,
+        )
+        record_idol_activity_notice(
+            uid_t,
+            sent_by=sent_by,
+            note=(note_clean or f"Aviso posts semanales ({r['posts_week']}/{r['min_posts_week']} sem · {r['rp_month_sessions']}/{r['min_roles_month']} roles)"),
+            idol_names=r['idol_names'],
+        )
+        if ok_dm:
+            sent += 1
+        else:
+            failed += 1
+        warned_names.append(r['idol_names'])
+
+    return {
+        'targets': len(rows),
+        'sent': sent,
+        'failed': failed,
+        'skipped_cooldown': skipped_cooldown,
+        'warned_names': warned_names,
+    }
+
+
+def build_weekly_posts_warning_report_payload(filter_mode='urgent', page=1, app_url='', staff_uid=0):
+    """Construye reporte paginado de aviso rápido de Idols sin posts semanales para DM del Staff."""
+    import html as _h
+    data = build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24)
+    min_p = data['min_posts_week']
+    min_r = data['min_roles_month']
+    urgent = data['urgent']
+    roles_ok = data['roles_ok']
+    hiatus = data['hiatus']
+    all_missing = data['all_missing']
+
+    fmode = (filter_mode or 'urgent').strip().lower()
+    if fmode not in ('urgent', 'all_missing', 'roles_ok', 'hiatus'):
+        fmode = 'urgent'
+
+    if fmode == 'urgent':
+        rows = list(urgent)
+        sub_title = f"⚠️ SIN META IDOL (faltan posts y roles)"
+    elif fmode == 'all_missing':
+        rows = list(all_missing)
+        sub_title = f"📸 TODAS SIN {min_p} POSTS ESTA SEMANA (sin Hiatus)"
+    elif fmode == 'roles_ok':
+        rows = list(roles_ok)
+        sub_title = f"✅ FALTAN POSTS (cubiertas por ≥{min_r} roles/mes)"
+    else:
+        rows = list(hiatus)
+        sub_title = "🌙 EN HIATUS (cupo protegido)"
+
+    per_page = 15
+    total_rows = len(rows)
+    total_pages = max(1, (total_rows + per_page - 1) // per_page)
+    cur_page = max(1, min(total_pages, int(page or 1)))
+    chunk = rows[(cur_page - 1) * per_page : cur_page * per_page]
+
+    lines = [
+        "📢 <b>LISTA RÁPIDA DE AVISO — POSTS SEMANALES</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"📌 <b>Meta:</b> {min_p} posts/sem o {min_r} roles/mes · Semana: <code>{_h.escape(data['week_label'])}</code>",
+        f"⚠️ <b>Sin meta:</b> {len(urgent)} · ✅ <b>Cubiertas por roles:</b> {len(roles_ok)} · 🌙 <b>Hiatus:</b> {len(hiatus)}",
+        f"🟢 <b>Con {min_p}+ posts esta semana:</b> {data['compliant_count']}",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"<b>{_h.escape(sub_title)}</b> ({total_rows}) · Pág. {cur_page}/{total_pages}",
+        "",
+    ]
+    if not chunk:
+        lines.append("✨ <i>¡Excelente! No hay Idols pendientes en esta categoría.</i>")
+    else:
+        start_num = (cur_page - 1) * per_page + 1
+        for idx, r in enumerate(chunk, start_num):
+            uid_m = int(r['tg_id'])
+            d_name = _h.escape(r['display_name'])
+            handle_str = f" @{_h.escape(r['tg_handle'])}" if r.get('tg_handle') else " <i>sin @</i>"
+            idols_str = _h.escape(r['idol_names'])
+            notice_tag = ""
+            if r.get('last_notice'):
+                notice_tag = f" · 📩 {_h.escape(r['last_notice'].get('sent_at', ''))}"
+            if r.get('is_hiatus'):
+                st_ico = "🌙"
+            elif r.get('roles_ok'):
+                st_ico = "✅"
+            else:
+                st_ico = "⚠️"
+            lines.append(
+                f"{idx}. {st_ico} <a href=\"tg://user?id={uid_m}\"><b>{d_name}</b></a>{handle_str} — <b>{idols_str}</b>\n"
+                f"    └ 📸 <b>{r['posts_week']}/{min_p}</b> sem ({r['posts_month']} mes) · 🎭 {r['rp_month_sessions']}/{min_r} roles{notice_tag}"
+            )
+
+    lines.append("\n💡 <i>Usa</i> <code>/avisoposts texto</code> <i>para recibir la lista lista para copiar y pegar en el grupo.</i>")
+
+    def _fbtn(key, lbl):
+        return f"• {lbl} •" if fmode == key else lbl
+
+    kb = [
+        [
+            {'text': _fbtn('urgent', f'⚠️ Sin meta ({len(urgent)})'), 'callback_data': 'post_warn_rpt:urgent:1'},
+            {'text': _fbtn('all_missing', f'📸 Todas ({len(all_missing)})'), 'callback_data': 'post_warn_rpt:all_missing:1'},
+        ],
+        [
+            {'text': _fbtn('roles_ok', f'✅ Roles OK ({len(roles_ok)})'), 'callback_data': 'post_warn_rpt:roles_ok:1'},
+            {'text': _fbtn('hiatus', f'🌙 Hiatus ({len(hiatus)})'), 'callback_data': 'post_warn_rpt:hiatus:1'},
+        ],
+    ]
+    if total_pages > 1:
+        nav_row = []
+        if cur_page > 1:
+            nav_row.append({'text': '⬅️ Anterior', 'callback_data': f'post_warn_rpt:{fmode}:{cur_page - 1}'})
+        nav_row.append({'text': f'Pág {cur_page}/{total_pages}', 'callback_data': f'post_warn_rpt:{fmode}:{cur_page}'})
+        if cur_page < total_pages:
+            nav_row.append({'text': 'Siguiente ➡️', 'callback_data': f'post_warn_rpt:{fmode}:{cur_page + 1}'})
+        kb.append(nav_row)
+
+    act_row = [
+        {'text': '📋 Texto para copiar', 'callback_data': 'post_warn_rpt:copy:0'},
+    ]
+    if data['pending_warn_count'] > 0:
+        act_row.append({'text': f"📩 Avisar pendientes ({data['pending_warn_count']})", 'callback_data': 'post_warn_send:urgent'})
+    kb.append(act_row)
+
+    clean_app = (app_url or '').strip().rstrip('/')
+    row_end = []
+    if clean_app and staff_uid:
+        row_end.append({'text': '📊 Abrir Radar Web', 'url': f"{clean_app}/celestia/idols/?tg_id={int(staff_uid)}"})
+    row_end.append({'text': '✖️ Cerrar', 'callback_data': 'post_warn_rpt:close:0'})
     kb.append(row_end)
     return "\n".join(lines), kb
 

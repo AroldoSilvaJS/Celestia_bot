@@ -927,6 +927,7 @@ def _process_telegram_update(data):
                     "• <code>/miembros [sync|idols|clientes|sin@]</code> — Lista A→Z con nombre y @ en tu DM\n"
                     "• <code>/hiatus lista</code> — Ver ausencias activas con fechas\n"
                     "• <code>/actividad</code> — Monitor mensual y usuarios con 0 msgs (o <code>/actividad @user</code>)\n"
+                    "• <code>/avisoposts [todos|roles|hiatus|texto]</code> — Lista rápida de Idols sin posts semanales\n"
                     "• <code>/contarpost</code> — Sumar post retroactivo (en reply o <code>/contarpost @user [N] [#ig]</code>)\n"
                     "• <code>/aviso</code> — Panel rápido del bot (falta nombre, foto o planilla)\n"
                     "• <code>/warn</code> · <code>/mute</code> · <code>/unmute</code> · <code>/ban</code> — Moderación (en reply)\n"
@@ -2029,6 +2030,75 @@ def _process_telegram_update(data):
                 answer_callback_query(cb_id, "")
                 return
 
+            if cb_data.startswith('post_warn_rpt:'):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff de Celestia puede consultar esta lista.", show_alert=True)
+                    return
+                parts_pw = cb_data.split(':')
+                f_mode_pw = parts_pw[1].strip() if len(parts_pw) > 1 else 'urgent'
+                if f_mode_pw == 'close':
+                    answer_callback_query(cb_id, "Lista cerrada.")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, "✖️ <i>Lista rápida de aviso cerrada.</i>", inline_keyboard=[])
+                    return
+                if f_mode_pw == 'copy':
+                    pw_data = store.build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24)
+                    copy_msg = pw_data.get('mention_text_urgent') or ''
+                    if not pw_data.get('urgent') and pw_data.get('all_missing'):
+                        copy_msg = pw_data.get('mention_text_all') or copy_msg
+                    send_telegram_msg(
+                        chat_id=cb_uid,
+                        text=f"📋 <b>Texto listo para copiar y pegar:</b>\n\n<pre>{py_html.escape(copy_msg[:3500])}</pre>",
+                    )
+                    answer_callback_query(cb_id, "📋 Te envié el texto listo para copiar.")
+                    return
+                p_num_pw = int(parts_pw[2]) if (len(parts_pw) > 2 and parts_pw[2].isdigit()) else 1
+                pw_txt, pw_kb = store.build_weekly_posts_warning_report_payload(
+                    filter_mode=f_mode_pw, page=p_num_pw, app_url=_app_url(), staff_uid=cb_uid
+                )
+                if cb_chat_id and cb_msg_id:
+                    edit_message_text(cb_chat_id, cb_msg_id, pw_txt, inline_keyboard=pw_kb)
+                answer_callback_query(cb_id, "")
+                return
+
+            if cb_data.startswith('post_warn_send:'):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff puede enviar avisos.", show_alert=True)
+                    return
+                t_mode_pw = cb_data.split(':', 1)[1].strip() if ':' in cb_data else 'urgent'
+                actor_pw = f"@{cb_from.get('username')}" if cb_from.get('username') else (cb_from.get('first_name') or f"Staff_{cb_uid}")
+                res_pw = store.send_weekly_posts_dm_warnings(
+                    target_mode=t_mode_pw,
+                    sent_by=actor_pw,
+                    respect_cooldown_hours=24,
+                    app_url=_app_url(),
+                )
+                AdminAuditLog.objects.create(
+                    admin_tg_id=cb_uid,
+                    action='WARN_WEEKLY_POSTS_BULK',
+                    details=(
+                        f"Aviso rápido posts semanales ({t_mode_pw}): "
+                        f"{res_pw['sent']} entregados, {res_pw['failed']} fallidos, "
+                        f"{res_pw['skipped_cooldown']} omitidos (cooldown 24h)"
+                    ),
+                )
+                if cb_chat_id and cb_msg_id:
+                    pw_txt, pw_kb = store.build_weekly_posts_warning_report_payload(
+                        filter_mode='urgent', page=1, app_url=_app_url(), staff_uid=cb_uid
+                    )
+                    edit_message_text(cb_chat_id, cb_msg_id, pw_txt, inline_keyboard=pw_kb)
+                if res_pw['targets'] == 0:
+                    answer_callback_query(cb_id, "No hay Idols pendientes sin meta.", show_alert=True)
+                elif res_pw['sent'] == 0 and res_pw['skipped_cooldown'] == res_pw['targets']:
+                    answer_callback_query(cb_id, "Todas ya fueron avisadas en las últimas 24h.", show_alert=True)
+                else:
+                    answer_callback_query(
+                        cb_id,
+                        f"📩 Enviados: {res_pw['sent']} · Sin DM: {res_pw['failed']} · Ya avisadas: {res_pw['skipped_cooldown']}",
+                        show_alert=True,
+                    )
+                return
+
             if cb_data.startswith('act_ping:'):
                 if not _is_staff_id(cb_uid):
                     answer_callback_query(cb_id, "Solo el Staff puede enviar este aviso.", show_alert=True)
@@ -2599,6 +2669,59 @@ def _process_telegram_update(data):
                     send_telegram_msg(
                         chat_id=chat_id,
                         text="📩 Para enviarte este reporte en privado, inicia primero una conversación con el bot.",
+                        button_text="📩 Abrir Bot en Privado",
+                        button_url=_bot_url(),
+                        message_thread_id=message_thread_id,
+                    )
+            return
+
+        # ==============================================================
+        # COMANDO: /avisoposts — Lista rápida de aviso (posts semanales)
+        # ==============================================================
+        if cmd_tok_act in ('/avisoposts', '/faltanposts', '/listaposts', '/sinposts'):
+            if not _is_staff_id(user_id):
+                if not is_group:
+                    send_telegram_msg(chat_id=chat_id, text="🛡️ Este comando es exclusivo para el Staff de Celestia.")
+                return
+
+            parts_pw = raw_text.split(None, 1)
+            arg_pw = parts_pw[1].strip().lower() if len(parts_pw) > 1 else ''
+            if arg_pw in ('texto', 'lista', 'copiar', 'copy', 'txt'):
+                pw_data = store.build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24)
+                copy_msg = pw_data.get('mention_text_urgent') or ''
+                if not pw_data.get('urgent') and pw_data.get('all_missing'):
+                    copy_msg = pw_data.get('mention_text_all') or copy_msg
+                pw_txt = f"📋 <b>Texto listo para copiar y pegar:</b>\n\n<pre>{py_html.escape(copy_msg[:3500])}</pre>"
+                pw_kb = [[{'text': '📊 Ver lista interactiva', 'callback_data': 'post_warn_rpt:urgent:1'}]]
+            else:
+                mode_map_pw = {
+                    '': 'urgent',
+                    'sinmeta': 'urgent',
+                    'urgente': 'urgent',
+                    'todos': 'all_missing',
+                    'todas': 'all_missing',
+                    'all': 'all_missing',
+                    'roles': 'roles_ok',
+                    'cubiertas': 'roles_ok',
+                    'hiatus': 'hiatus',
+                }
+                f_mode_pw = mode_map_pw.get(arg_pw, 'urgent')
+                pw_txt, pw_kb = store.build_weekly_posts_warning_report_payload(
+                    filter_mode=f_mode_pw, page=1, app_url=_app_url(), staff_uid=user_id
+                )
+
+            dm_res_pw = send_telegram_msg_result(chat_id=user_id, text=pw_txt, inline_keyboard=pw_kb)
+            dm_ok_pw = bool(isinstance(dm_res_pw, dict) and dm_res_pw.get('ok'))
+            if is_group:
+                if dm_ok_pw and message_id:
+                    try:
+                        delete_telegram_message(chat_id, message_id)
+                    except Exception:
+                        pass
+                elif not dm_ok_pw:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="📩 Para enviarte la lista rápida de aviso en privado, inicia primero una conversación con el bot.",
                         button_text="📩 Abrir Bot en Privado",
                         button_url=_bot_url(),
                         message_thread_id=message_thread_id,

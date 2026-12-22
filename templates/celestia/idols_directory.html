@@ -1156,6 +1156,45 @@
     {% if is_mod %}
     <!-- VISTA 2 (EXCLUSIVA STAFF): RADAR DE INACTIVIDAD ORDENADO DE MÁS INACTIVA A MÁS ACTIVA -->
     <div id="idolRadarContainer" class="hidden flex flex-col gap-2.5">
+        {% if weekly_posts_warn %}
+        <div class="p-3.5 rounded-2xl bg-gradient-to-br from-rose-950/50 via-[#0b1930] to-amber-950/30 border border-rose-400/35 flex flex-col gap-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <p class="text-xs font-extrabold text-amber-200">📢 Lista rápida de aviso — Posts semanales</p>
+                    <p class="text-[10.5px] text-slate-300">
+                        Meta: <strong class="text-white">{{ weekly_posts_warn.min_posts_week }} posts/sem</strong> o <strong class="text-white">{{ weekly_posts_warn.min_roles_month }} roles/mes</strong>
+                        · <span class="text-rose-200 font-semibold">⚠️ Sin meta: {{ weekly_posts_warn.urgent|length }}</span>
+                        · <span class="text-emerald-200">✅ Roles OK: {{ weekly_posts_warn.roles_ok|length }}</span>
+                        · <span class="text-sky-200">🌙 Hiatus: {{ weekly_posts_warn.hiatus|length }}</span>
+                    </p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="toggleQuickPostsWarnText('radar', 'urgent')" id="radarWarnTabUrgent" class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-rose-500/80 text-white">Sin meta ({{ weekly_posts_warn.urgent|length }})</button>
+                    <button type="button" onclick="toggleQuickPostsWarnText('radar', 'all')" id="radarWarnTabAll" class="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300">Todas ({{ weekly_posts_warn.all_missing|length }})</button>
+                </div>
+            </div>
+
+            <textarea id="radarWarnTextarea" readonly rows="5" class="w-full rounded-xl bg-slate-950/85 border border-white/10 p-2.5 text-[11px] font-mono text-slate-200 leading-relaxed focus:outline-none focus:border-amber-400/50">{{ weekly_posts_warn.mention_text_urgent }}</textarea>
+            <textarea id="radarWarnTextUrgent" class="hidden">{{ weekly_posts_warn.mention_text_urgent }}</textarea>
+            <textarea id="radarWarnTextAll" class="hidden">{{ weekly_posts_warn.mention_text_all }}</textarea>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="radarWarnCopyBtn" onclick="copyQuickPostsWarn('radar')" class="min-h-[36px] px-3 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow active:scale-95 transition-transform">📋 Copiar lista</button>
+                {% if weekly_posts_warn.handles_line %}
+                <button type="button" id="radarWarnHandlesBtn" onclick="copyQuickHandles('{{ weekly_posts_warn.handles_line|escapejs }}', 'radarWarnHandlesBtn')" class="min-h-[36px] px-3 rounded-xl bg-slate-900 border border-white/15 text-amber-200 font-semibold text-xs active:scale-95 transition-transform">@ Copiar menciones</button>
+                {% endif %}
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="ml-auto flex items-center gap-1.5">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="warn_weekly_posts_bulk">
+                    <input type="hidden" name="warn_scope" id="radarWarnScopeInput" value="urgent">
+                    <button type="submit" {% if weekly_posts_warn.pending_warn_count == 0 and weekly_posts_warn.all_missing|length == 0 %}disabled{% endif %} class="min-h-[36px] px-3 rounded-xl bg-rose-500 text-white font-bold text-xs shadow disabled:opacity-40 active:scale-95 transition-transform">📩 Avisar DM ({{ weekly_posts_warn.pending_warn_count }} pendientes)</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+
         <div class="px-1 flex items-center justify-between text-[11px] text-slate-400">
             <span>Ordenadas por prioridad: <strong class="text-rose-300">Inactivas → Riesgo → Hiatus → Activas</strong></span>
             <span class="font-mono">{{ idols_by_inactivity|length }}</span>
@@ -1545,5 +1584,63 @@ document.addEventListener('DOMContentLoaded', () => {
     openRegisterDrawer('');
     {% endif %}
 });
+
+function toggleQuickPostsWarnText(prefix, mode) {
+    const ta = document.getElementById(prefix + 'WarnTextarea');
+    const src = document.getElementById(prefix + (mode === 'all' ? 'WarnTextAll' : 'WarnTextUrgent'));
+    const scopeInp = document.getElementById(prefix + 'WarnScopeInput');
+    const btnU = document.getElementById(prefix + 'WarnTabUrgent');
+    const btnA = document.getElementById(prefix + 'WarnTabAll');
+    if (ta && src) ta.value = src.value;
+    if (scopeInp) scopeInp.value = (mode === 'all' ? 'all_missing' : 'urgent');
+    if (btnU && btnA) {
+        if (mode === 'all') {
+            btnA.className = 'px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-amber-400 text-slate-950';
+            btnU.className = 'px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300';
+        } else {
+            btnU.className = 'px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-rose-500/80 text-white';
+            btnA.className = 'px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-900 border border-white/15 text-slate-300';
+        }
+    }
+}
+
+function _fallbackCopyText(txt, btnId, okLabel) {
+    const btn = document.getElementById(btnId);
+    const done = () => {
+        if (!btn) return;
+        const prev = btn.textContent;
+        btn.textContent = okLabel;
+        setTimeout(() => { btn.textContent = prev; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done).catch(() => {
+            const tmp = document.createElement('textarea');
+            tmp.value = txt;
+            document.body.appendChild(tmp);
+            tmp.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(tmp);
+            done();
+        });
+    } else {
+        const tmp = document.createElement('textarea');
+        tmp.value = txt;
+        document.body.appendChild(tmp);
+        tmp.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(tmp);
+        done();
+    }
+}
+
+function copyQuickPostsWarn(prefix) {
+    const ta = document.getElementById(prefix + 'WarnTextarea');
+    if (!ta) return;
+    _fallbackCopyText(ta.value || '', prefix + 'WarnCopyBtn', '✅ ¡Lista copiada!');
+}
+
+function copyQuickHandles(txt, btnId) {
+    _fallbackCopyText(txt || '', btnId, '✅ @ copiados');
+}
 </script>
 {% endblock %}

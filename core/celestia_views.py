@@ -844,6 +844,40 @@ def idols_directory(request):
                 messages.warning(request, f"Aviso registrado en la lista para «{idols_str}», pero el bot no pudo entregar el DM (el usuario no ha iniciado chat con el bot).")
             return redirect(redir_idols)
 
+        elif action == 'warn_weekly_posts_bulk':
+            if not is_mod:
+                messages.error(request, "Solo el Admin o Staff puede enviar avisos masivos.")
+                return redirect(redir_idols)
+            t_mode_pw = (request.POST.get('warn_scope') or 'urgent').strip().lower()
+            custom_note_pw = request.POST.get('warning_note', '').strip()[:240]
+            force_resend_pw = (request.POST.get('force_resend') == '1')
+            res_pw = store.send_weekly_posts_dm_warnings(
+                target_mode=t_mode_pw,
+                sent_by=tg_username,
+                custom_note=custom_note_pw,
+                respect_cooldown_hours=(0 if force_resend_pw else 24),
+                app_url=_app_url(),
+            )
+            AdminAuditLog.objects.create(
+                admin_tg_id=tg_id,
+                action='WARN_WEEKLY_POSTS_BULK',
+                details=(
+                    f"Aviso rápido posts semanales ({t_mode_pw}): "
+                    f"{res_pw['sent']} entregados, {res_pw['failed']} fallidos, "
+                    f"{res_pw['skipped_cooldown']} omitidos (cooldown)"
+                ),
+            )
+            if res_pw['targets'] == 0:
+                messages.info(request, "✨ No hay Idols pendientes en esta categoría.")
+            elif res_pw['sent'] > 0:
+                extra_sk = f" ({res_pw['skipped_cooldown']} ya avisada(s) recientemente)" if res_pw['skipped_cooldown'] else ""
+                messages.success(request, f"📩 Aviso de posts semanales enviado a {res_pw['sent']} Idol(s){extra_sk}.")
+            elif res_pw['skipped_cooldown'] == res_pw['targets']:
+                messages.info(request, "Todas las Idols pendientes ya fueron avisadas en las últimas 24h.")
+            else:
+                messages.warning(request, f"Aviso registrado para {res_pw['failed']} Idol(s), pero el bot no pudo entregar el DM.")
+            return redirect(redir_idols)
+
         elif action == 'add_idol_post_manual':
             if not is_mod:
                 messages.error(request, "Solo el Admin o Staff puede acreditar posts manualmente.")
@@ -1492,6 +1526,7 @@ def idols_directory(request):
         'occupied_idols_json': _safe_json_for_script(occupied_payload),
         'idol_status_counts': status_counts,
         'idols_by_inactivity': idols_by_inactivity,
+        'weekly_posts_warn': (store.build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24) if is_mod else None),
         'my_idol_retention': store.get_idol_retention_status(tg_id) if is_idol_role else None,
         'idol_retention_cfg': ia_cfg,
     })
@@ -2408,6 +2443,37 @@ def staff_panel(request):
                 messages.warning(request, "No se pudo entregar el mensaje privado (es posible que esos usuarios no hayan iniciado chat privado con el bot).")
             return redirect(base_redirect)
 
+        elif action == 'warn_weekly_posts_bulk':
+            t_mode_pw = (request.POST.get('warn_scope') or 'urgent').strip().lower()
+            custom_note_pw = request.POST.get('warning_note', '').strip()[:240]
+            force_resend_pw = (request.POST.get('force_resend') == '1')
+            res_pw = store.send_weekly_posts_dm_warnings(
+                target_mode=t_mode_pw,
+                sent_by=tg_username,
+                custom_note=custom_note_pw,
+                respect_cooldown_hours=(0 if force_resend_pw else 24),
+                app_url=_app_url(),
+            )
+            AdminAuditLog.objects.create(
+                admin_tg_id=tg_id,
+                action='WARN_WEEKLY_POSTS_BULK',
+                details=(
+                    f"Aviso rápido posts semanales ({t_mode_pw}): "
+                    f"{res_pw['sent']} entregados, {res_pw['failed']} fallidos, "
+                    f"{res_pw['skipped_cooldown']} omitidos (cooldown)"
+                ),
+            )
+            if res_pw['targets'] == 0:
+                messages.info(request, "✨ No hay Idols pendientes en esta categoría.")
+            elif res_pw['sent'] > 0:
+                extra_sk = f" ({res_pw['skipped_cooldown']} ya avisada(s) recientemente)" if res_pw['skipped_cooldown'] else ""
+                messages.success(request, f"📩 Aviso de posts semanales enviado a {res_pw['sent']} Idol(s){extra_sk}.")
+            elif res_pw['skipped_cooldown'] == res_pw['targets']:
+                messages.info(request, "Todas las Idols pendientes ya fueron avisadas en las últimas 24h.")
+            else:
+                messages.warning(request, f"Aviso registrado para {res_pw['failed']} Idol(s), pero el bot no pudo entregar el DM.")
+            return redirect(base_redirect)
+
         # --- K-GIF. GESTIÓN DE GIFS PARA ACCIONES DE ROL ---
         elif action == 'add_rp_gif':
             act_key = request.POST.get('rp_action_key', '').strip().lower()
@@ -2789,6 +2855,7 @@ def staff_panel(request):
         'post_topics_cfg': store.get_post_topics_config(),
         'hiatus_count': hiatus_count,
         'quota_missing_idols_count': quota_missing_idols_count,
+        'weekly_posts_warn': store.build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24),
         'total_idols': total_idols,
         'tg_group_total': tg_group_total,
         'missing_vs_group': missing_vs_group,
