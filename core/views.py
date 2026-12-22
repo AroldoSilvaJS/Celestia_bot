@@ -2419,6 +2419,7 @@ def _process_telegram_update(data):
                                 media_group_id=eff_mg_id,
                                 msg_id=eff_msg_id,
                                 author_label=handle_real,
+                                colab_tags=(detected_tags or fallback_tags),
                             )
                     except Exception as _ce:
                         print(f"⚠️ Error procesando #Colab: {_ce}")

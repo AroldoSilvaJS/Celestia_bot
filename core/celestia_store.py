@@ -2871,8 +2871,16 @@ _FEAT_SPLIT_RE = _re.compile(r'\s+(?:feat\.?|ft\.?|featuring|with)\s+|\s*[,;]\s*
 POST_TOPICS_KEY = 'celestia_post_topics_v1'
 
 
+_SMALL_CAPS_TRANS = str.maketrans({
+    'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴅ': 'd', 'ᴇ': 'e', 'ꜰ': 'f', 'ɢ': 'g',
+    'ʜ': 'h', 'ɪ': 'i', 'ᴊ': 'j', 'ᴋ': 'k', 'ʟ': 'l', 'ᴍ': 'm', 'ɴ': 'n',
+    'ᴏ': 'o', 'ᴘ': 'p', 'ǫ': 'q', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't', 'ᴜ': 'u',
+    'ᴠ': 'v', 'ᴡ': 'w', 'ʏ': 'y', 'ᴢ': 'z',
+})
+
+
 def _normalize_topic_text(raw_name):
-    txt = str(raw_name or '').strip().lower()
+    txt = str(raw_name or '').translate(_SMALL_CAPS_TRANS).strip().lower()
     txt = unicodedata.normalize('NFKD', txt)
     return ''.join(c for c in txt if not unicodedata.combining(c))
 
@@ -3040,12 +3048,25 @@ def _load_post_music(tg_id):
     rec = _get_json(f'postmusic:{uid}', _default_post_music(uid))
     week_key = _current_week_key()
     month_key = _current_act_month_key()
-    if rec.get('week_key') != week_key:
+    prev_week_key = rec.get('week_key')
+    prev_posts_week = dict(rec.get('posts_week') or {}) if isinstance(rec.get('posts_week'), dict) else {}
+    prev_month_key = rec.get('month_key')
+    prev_posts_month = dict(rec.get('posts_month') or {}) if isinstance(rec.get('posts_month'), dict) else {}
+    upd_dt = _parse_iso(rec.get('updated_at'))
+    upd_in_cur_month = bool(upd_dt and _month_key_for_dt(upd_dt) == month_key)
+
+    if prev_week_key != week_key:
         rec['week_key'] = week_key
         rec['posts_week'] = {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}
-    if rec.get('month_key') != month_key:
-        if not rec.get('month_key') and rec.get('week_key') == week_key and isinstance(rec.get('posts_week'), dict):
-            rec['posts_month'] = {k: int(rec['posts_week'].get(k, 0)) for k in POST_HASHTAG_KEYS}
+    if prev_month_key != month_key:
+        prev_m_sum = sum(int(prev_posts_month.get(k, 0) or 0) for k in POST_HASHTAG_KEYS)
+        prev_w_sum = sum(int(prev_posts_week.get(k, 0) or 0) for k in POST_HASHTAG_KEYS)
+        if not prev_month_key and prev_m_sum > 0 and upd_in_cur_month:
+            rec['posts_month'] = {k: int(prev_posts_month.get(k, 0) or 0) for k in POST_HASHTAG_KEYS}
+        elif not prev_month_key and prev_week_key == week_key and prev_w_sum > 0:
+            rec['posts_month'] = {k: int(prev_posts_week.get(k, 0) or 0) for k in POST_HASHTAG_KEYS}
+        elif not prev_month_key and upd_in_cur_month and prev_w_sum > 0:
+            rec['posts_month'] = {k: int(prev_posts_week.get(k, 0) or 0) for k in POST_HASHTAG_KEYS}
         else:
             rec['posts_month'] = {'ig': 0, 'of': 0, 'hot': 0, 'antojo': 0}
         rec['month_key'] = month_key
@@ -3086,8 +3107,9 @@ def _save_post_music(tg_id, rec):
 def extract_post_hashtags(raw_text):
     if not raw_text:
         return []
+    norm_txt = _normalize_topic_text(raw_text)
     found = []
-    for match in _HASHTAG_RE.findall(str(raw_text)):
+    for match in _HASHTAG_RE.findall(norm_txt):
         low = match.lower()
         if low.startswith(('ig', 'insta')):
             norm = 'ig'
@@ -3104,14 +3126,14 @@ def extract_post_hashtags(raw_text):
     return found
 
 
-_COLAB_HASHTAG_RE = _re.compile(r'(?<![\w#])#(colab|collab|antojocolab|colaboraci[oó]n)\b', _re.IGNORECASE)
+_COLAB_HASHTAG_RE = _re.compile(r'(?<![\w#])#(colab|collab|antojocolab|colaboracion)\b', _re.IGNORECASE)
 
 
 def extract_colab_hashtag_flag(raw_text):
     """Devuelve True si el texto contiene #Colab / #AntojoColab / #Colaboracion."""
     if not raw_text:
         return False
-    return bool(_COLAB_HASHTAG_RE.search(str(raw_text)))
+    return bool(_COLAB_HASHTAG_RE.search(_normalize_topic_text(raw_text)))
 
 
 def resolve_colab_partners_from_message(msg, author_uid, max_partners=6):
@@ -3487,7 +3509,9 @@ def clear_auto_music_stats(tg_id):
 def clear_hashtag_post_stats(tg_id):
     uid = int(tg_id)
     wk = _current_week_key()
+    mk = _current_act_month_key()
     base_wp = int(_get_wallet_week_posts_map(wk).get(uid, 0) or 0)
+    base_mp = int(_get_wallet_month_posts_map(mk).get(uid, 0) or 0)
     with _locked_setting_tx(f'postmusic:{uid}'):
         rec = _load_post_music(uid)
         rec['posts_total'] = {k: 0 for k in POST_HASHTAG_KEYS}
@@ -3496,6 +3520,8 @@ def clear_hashtag_post_stats(tg_id):
         rec['recent_dedup'] = [t for t in (rec.get('recent_dedup') or []) if not str(t).startswith(('mg:', 'msg:'))]
         rec['cleared_week_key'] = wk
         rec['wallet_posts_baseline'] = base_wp
+        rec['cleared_month_key'] = mk
+        rec['wallet_month_posts_baseline'] = base_mp
         _save_post_music(uid, rec)
         return rec
 
@@ -3516,7 +3542,9 @@ def staff_adjust_hashtag_posts(target_tg_id, tag='ig', delta=1, actor_tg_id=0, a
         return None
 
     wk = _current_week_key()
+    mk = _current_act_month_key()
     cur_wp = int(_get_wallet_week_posts_map(wk).get(uid, 0) or 0) if chg < 0 else 0
+    cur_mp = int(_get_wallet_month_posts_map(mk).get(uid, 0) or 0) if chg < 0 else 0
     with _locked_setting_tx(f'postmusic:{uid}'):
         rec = _load_post_music(uid)
         for bucket in ('posts_week', 'posts_month', 'posts_total'):
@@ -3525,6 +3553,8 @@ def staff_adjust_hashtag_posts(target_tg_id, tag='ig', delta=1, actor_tg_id=0, a
         if chg < 0:
             rec['cleared_week_key'] = wk
             rec['wallet_posts_baseline'] = cur_wp
+            rec['cleared_month_key'] = mk
+            rec['wallet_month_posts_baseline'] = cur_mp
         _save_post_music(uid, rec)
 
     if chg > 0:
@@ -3555,6 +3585,16 @@ def _effective_wallet_week_posts(rec, wallet_pv, week_key):
     return wp_v
 
 
+def _effective_wallet_month_posts(rec, wallet_mpv, month_key):
+    mp_v = int(wallet_mpv or 0)
+    if mp_v <= 0:
+        return 0
+    if isinstance(rec, dict) and rec.get('cleared_month_key') == month_key:
+        base = int(rec.get('wallet_month_posts_baseline', 0) or 0)
+        return max(0, mp_v - base)
+    return mp_v
+
+
 def _get_wallet_week_posts_map(week_key=None):
     wk = week_key or _current_week_key()
     raw = _get_json('celestia_stars_wallets_v1', {})
@@ -3570,6 +3610,45 @@ def _get_wallet_week_posts_map(week_key=None):
         pv = int(wc.get('posts_valid', 0) or 0)
         if pv > 0:
             out[int(k_uid)] = pv
+    return out
+
+
+def _get_wallet_month_posts_map(month_key=None):
+    mk = month_key or _current_act_month_key()
+    wk = _current_week_key()
+    raw = _get_json('celestia_stars_wallets_v1', {})
+    if not isinstance(raw, dict):
+        return {}
+    mm = mk.split('-', 1)[1] if '-' in mk else ''
+    out = {}
+    for k_uid, w in raw.items():
+        if not str(k_uid).isdigit() or not isinstance(w, dict):
+            continue
+        w_mk = w.get('month_key') or ''
+        mc = w.get('month_counts') if (w_mk == mk and isinstance(w.get('month_counts'), dict)) else {}
+        mpv = int(mc.get('posts_valid', 0) or 0)
+        if w.get('week_key') == wk:
+            wc = w.get('week_counts') if isinstance(w.get('week_counts'), dict) else {}
+            mpv = max(mpv, int(wc.get('posts_valid', 0) or 0))
+        if w_mk == mk:
+            hist_cnt = 0
+            for h in (w.get('history') or []):
+                if not isinstance(h, dict):
+                    continue
+                lbl = str(h.get('label') or '')
+                if not lbl.startswith(('Post publicado', 'Antojo #Colab')):
+                    continue
+                h_mk = str(h.get('month_key') or '')
+                if h_mk:
+                    if h_mk == mk:
+                        hist_cnt += 1
+                elif mm:
+                    d_str = str(h.get('date') or '').strip()
+                    if f"/{mm} " in d_str or d_str.endswith(f"/{mm}"):
+                        hist_cnt += 1
+            mpv = max(mpv, hist_cnt)
+        if mpv > 0:
+            out[int(k_uid)] = mpv
     return out
 
 
@@ -3598,6 +3677,7 @@ def get_member_profile_summary(tg_id):
     week_posts_all = sum(int(posts_week.get(k, 0)) for k in POST_HASHTAG_KEYS)
 
     week_key = _current_week_key()
+    month_key = _current_act_month_key()
     w_pv = _effective_wallet_week_posts(rec, _get_wallet_week_posts_map(week_key).get(uid, 0), week_key)
     if w_pv > week_posts_all:
         diff = w_pv - week_posts_all
@@ -3605,8 +3685,16 @@ def get_member_profile_summary(tg_id):
         posts_month['ig'] = int(posts_month.get('ig', 0)) + diff
         posts_total['ig'] = int(posts_total.get('ig', 0)) + diff
         week_posts_all = w_pv
-        month_posts_all = max(month_posts_all, w_pv)
-        total_posts_all = max(total_posts_all, w_pv)
+        month_posts_all += diff
+        total_posts_all += diff
+
+    m_pv = _effective_wallet_month_posts(rec, _get_wallet_month_posts_map(month_key).get(uid, 0), month_key)
+    if m_pv > month_posts_all:
+        m_diff = m_pv - month_posts_all
+        posts_month['ig'] = int(posts_month.get('ig', 0)) + m_diff
+        posts_total['ig'] = int(posts_total.get('ig', 0)) + m_diff
+        month_posts_all = m_pv
+        total_posts_all += m_diff
 
     return {
         'tg_id': uid,
@@ -3632,6 +3720,7 @@ def get_all_post_music_map():
     week_key = _current_week_key()
     month_key = _current_act_month_key()
     wallet_week_posts = _get_wallet_week_posts_map(week_key)
+    wallet_month_posts = _get_wallet_month_posts_map(month_key)
     result = {}
     for row in KingdomSetting.objects.filter(key__startswith='postmusic:'):
         try:
@@ -3640,11 +3729,18 @@ def get_all_post_music_map():
         except Exception:
             continue
         posts_total = dict(rec.get('posts_total') or {k: 0 for k in POST_HASHTAG_KEYS})
-        posts_week = dict(rec.get('posts_week') if rec.get('week_key') == week_key else {k: 0 for k in POST_HASHTAG_KEYS})
-        if rec.get('month_key') == month_key and isinstance(rec.get('posts_month'), dict):
-            posts_month = dict(rec.get('posts_month'))
-        elif not rec.get('month_key') and rec.get('week_key') == week_key:
-            posts_month = dict(posts_week)
+        raw_pw = dict(rec.get('posts_week') or {}) if isinstance(rec.get('posts_week'), dict) else {}
+        raw_pm = dict(rec.get('posts_month') or {}) if isinstance(rec.get('posts_month'), dict) else {}
+        upd_dt = _parse_iso(rec.get('updated_at'))
+        upd_in_cur_month = bool(upd_dt and _month_key_for_dt(upd_dt) == month_key)
+
+        posts_week = dict(raw_pw) if rec.get('week_key') == week_key else {k: 0 for k in POST_HASHTAG_KEYS}
+        if rec.get('month_key') == month_key and raw_pm:
+            posts_month = dict(raw_pm)
+        elif not rec.get('month_key') and sum(int(raw_pm.get(k, 0) or 0) for k in POST_HASHTAG_KEYS) > 0 and upd_in_cur_month:
+            posts_month = {k: int(raw_pm.get(k, 0) or 0) for k in POST_HASHTAG_KEYS}
+        elif not rec.get('month_key') and (rec.get('week_key') == week_key or upd_in_cur_month):
+            posts_month = {k: int(raw_pw.get(k, 0) or 0) for k in POST_HASHTAG_KEYS}
         else:
             posts_month = {k: 0 for k in POST_HASHTAG_KEYS}
 
@@ -3658,8 +3754,16 @@ def get_all_post_music_map():
             posts_month['ig'] = int(posts_month.get('ig', 0)) + diff
             posts_total['ig'] = int(posts_total.get('ig', 0)) + diff
             w_posts = wp_v
-            m_posts = max(m_posts, wp_v)
-            t_posts = max(t_posts, wp_v)
+            m_posts += diff
+            t_posts += diff
+
+        mp_v = _effective_wallet_month_posts(rec, wallet_month_posts.get(uid, 0), month_key)
+        if mp_v > m_posts:
+            m_diff = mp_v - m_posts
+            posts_month['ig'] = int(posts_month.get('ig', 0)) + m_diff
+            posts_total['ig'] = int(posts_total.get('ig', 0)) + m_diff
+            m_posts = mp_v
+            t_posts += m_diff
 
         artists_dict = rec.get('artists') or {}
         songs_dict = rec.get('songs') or {}
@@ -3684,18 +3788,22 @@ def get_all_post_music_map():
             'fav_artist': top_artist or manual_groups_csv,
             'fav_track': top_song or manual_song,
         }
-    for uid_w, wp_v in wallet_week_posts.items():
-        if uid_w not in result and wp_v > 0:
-            result[uid_w] = {
-                'posts_total': {'ig': wp_v, 'of': 0, 'hot': 0, 'antojo': 0},
-                'posts_month': {'ig': wp_v, 'of': 0, 'hot': 0, 'antojo': 0},
-                'posts_week': {'ig': wp_v, 'of': 0, 'hot': 0, 'antojo': 0},
-                'total_posts': wp_v,
-                'month_posts': wp_v,
-                'week_posts': wp_v,
-                'fav_artist': '',
-                'fav_track': '',
-            }
+    wallet_only_uids = set(wallet_week_posts.keys()) | set(wallet_month_posts.keys())
+    for uid_w in wallet_only_uids:
+        if uid_w not in result:
+            wp_v = int(wallet_week_posts.get(uid_w, 0) or 0)
+            mp_v = max(wp_v, int(wallet_month_posts.get(uid_w, 0) or 0))
+            if mp_v > 0:
+                result[uid_w] = {
+                    'posts_total': {'ig': mp_v, 'of': 0, 'hot': 0, 'antojo': 0},
+                    'posts_month': {'ig': mp_v, 'of': 0, 'hot': 0, 'antojo': 0},
+                    'posts_week': {'ig': wp_v, 'of': 0, 'hot': 0, 'antojo': 0},
+                    'total_posts': mp_v,
+                    'month_posts': mp_v,
+                    'week_posts': wp_v,
+                    'fav_artist': '',
+                    'fav_track': '',
+                }
     return result
 
 

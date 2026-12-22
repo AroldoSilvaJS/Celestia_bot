@@ -699,6 +699,13 @@ def _default_wallet(uid):
             'welcomes': 0,
             'chat_msgs': 0,
         },
+        'month_counts': {
+            'rp_valid': 0,
+            'posts_valid': 0,
+            'colabs': 0,
+            'welcomes': 0,
+            'chat_msgs': 0,
+        },
         'claimed_daily': {},     # {mission_id: day_key}
         'claimed_weekly': {},    # {mission_id: week_key}
         'shop_daily': {},        # {item_id: {'day': day_key, 'count': n}}
@@ -717,9 +724,11 @@ def _normalize_wallet_periods(w):
     dk = _today_key()
     wk = _week_key()
     mk = _month_key()
-    if w.get('month_key') != mk:
+    prev_mk = w.get('month_key')
+    if prev_mk != mk:
         w['month_key'] = mk
         w['month_stars'] = 0
+        w['month_counts'] = {'rp_valid': 0, 'posts_valid': 0, 'colabs': 0, 'welcomes': 0, 'chat_msgs': 0}
     w['colabs_total'] = max(0, int(w.get('colabs_total', 0)))
     if not isinstance(w.get('colab_pair_ts'), dict):
         w['colab_pair_ts'] = {}
@@ -744,6 +753,18 @@ def _normalize_wallet_periods(w):
         for k in ('rp_valid', 'posts_valid', 'colabs', 'welcomes', 'chat_msgs'):
             wc[k] = int(wc.get(k, 0))
         w['week_counts'] = wc
+
+    mc_raw = w.get('month_counts')
+    if not isinstance(mc_raw, dict):
+        mc = {'rp_valid': 0, 'posts_valid': 0, 'colabs': 0, 'welcomes': 0, 'chat_msgs': 0}
+        if prev_mk == mk and w.get('week_key') == wk:
+            for k in ('rp_valid', 'posts_valid', 'colabs', 'welcomes', 'chat_msgs'):
+                mc[k] = int(w['week_counts'].get(k, 0))
+        w['month_counts'] = mc
+    else:
+        for k in ('rp_valid', 'posts_valid', 'colabs', 'welcomes', 'chat_msgs'):
+            mc_raw[k] = int(mc_raw.get(k, 0))
+        w['month_counts'] = mc_raw
 
     w['balance'] = max(0, int(w.get('balance', 0)))
     w['month_stars'] = max(0, int(w.get('month_stars', 0)))
@@ -777,11 +798,13 @@ def _save_wallets(wallets):
 
 def _append_history(w, delta, label, kind='earn'):
     hist = list(w.get('history') or [])
+    now_loc = timezone.localtime(timezone.now())
     hist.insert(0, {
         'delta': int(delta),
         'label': str(label or '')[:90],
         'kind': kind,
-        'date': timezone.localtime(timezone.now()).strftime('%d/%m %H:%M'),
+        'date': now_loc.strftime('%d/%m %H:%M'),
+        'month_key': now_loc.strftime('%Y-%m'),
     })
     w['history'] = hist[:25]
 
@@ -955,6 +978,8 @@ def _credit_stars_tx(uid, stars_delta, label, event_id='', count_increments=None
                 w['day_counts'][k_d] = int(w['day_counts'].get(k_d, 0)) + int(v_d)
             for k_w, v_w in (count_increments.get('week') or {}).items():
                 w['week_counts'][k_w] = int(w['week_counts'].get(k_w, 0)) + int(v_w)
+                if k_w in w['month_counts']:
+                    w['month_counts'][k_w] = int(w['month_counts'].get(k_w, 0)) + int(v_w)
 
         if client_cooldown_uid:
             now_ts = timezone.now().timestamp()
@@ -1172,6 +1197,7 @@ def award_colab_post_stars(
     author_label='',
     partner_label='',
     partners=None,
+    colab_tags=None,
 ):
     """Acredita Estrellas a la autora y a TODAS las Idols mencionadas en un #Colab (2, 3 o más Idols).
     Devuelve (handled_bool, stars_author, total_stars_partners).
@@ -1243,6 +1269,8 @@ def award_colab_post_stars(
         w_obj['day_counts']['posts_valid'] += 1
         w_obj['week_counts']['colabs'] += 1
         w_obj['week_counts']['posts_valid'] += 1
+        w_obj['month_counts']['colabs'] += 1
+        w_obj['month_counts']['posts_valid'] += 1
         if stars_delta > 0:
             w_obj['day_counts']['colabs_rewarded'] += 1
             w_obj['day_counts']['posts_rewarded'] += 1
@@ -1341,6 +1369,33 @@ def award_colab_post_stars(
         if n_r['id'] != o_r['id'] and n_r['min_stars'] > o_r['min_stars']:
             msg_lines.append(f"🎊 <b>¡Subiste de rango mensual!</b> Ahora eres {n_r['icon']} <b>{py_html.escape(n_r['name'])}</b>")
         _notify_idol_dm_silent(target_u, "\n".join(msg_lines))
+
+    post_tags_for_colab = []
+    if colab_tags:
+        for ct in colab_tags:
+            ct_l = str(ct or '').strip().lower()
+            if ct_l in ('ig', 'of', 'hot', 'antojo') and ct_l not in post_tags_for_colab:
+                post_tags_for_colab.append(ct_l)
+    if not post_tags_for_colab:
+        post_tags_for_colab = cstore.extract_post_hashtags(raw_text) or ['antojo']
+    colab_tags_text = ' '.join(f'#{t}' for t in post_tags_for_colab)
+    colab_rec_uids = []
+    if any_change:
+        colab_rec_uids.append(uid_a)
+    for uid_p in credited_partner_uids:
+        if uid_p not in colab_rec_uids:
+            colab_rec_uids.append(uid_p)
+    for rec_u in colab_rec_uids:
+        try:
+            cstore.record_hashtag_posts(
+                rec_u,
+                colab_tags_text,
+                media_group_id=media_group_id,
+                msg_id=msg_id,
+                fallback_tags=post_tags_for_colab,
+            )
+        except Exception:
+            pass
 
     for uid_p in credited_partner_uids:
         try:
