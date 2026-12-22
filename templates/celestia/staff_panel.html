@@ -360,6 +360,20 @@
                         </a>
                         {% endif %}
                         {% if not m.is_banned %}
+                        {% if m.role_group == 'idol' or m.idols %}
+                        <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                            {% csrf_token %}
+                            <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                            <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                            <input type="hidden" name="back_tab" value="actividad">
+                            <input type="hidden" name="action" value="add_idol_post_manual">
+                            <input type="hidden" name="target_tg_id" value="{{ m.tg_id }}">
+                            <input type="hidden" name="post_tag" value="ig">
+                            <button type="submit" title="Sumar +1 post semanal manualmente" class="min-h-[34px] px-2 rounded-lg bg-sky-500/20 border border-sky-400/45 text-[11px] font-bold text-sky-200">
+                                +1p
+                            </button>
+                        </form>
+                        {% endif %}
                         {% if m.silent_month or m.status == 'inactive' or m.status == 'warning' %}
                         <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
                             {% csrf_token %}
@@ -374,8 +388,7 @@
                         </form>
                         {% endif %}
                         {% endif %}
-                        <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ m.tg_id }}')"
-                                class="min-h-[34px] px-2.5 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200">
+                        <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ m.tg_id }}')" class="min-h-[34px] px-2.5 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200">
                             📊 Ficha
                         </button>
                     </div>
@@ -871,7 +884,7 @@
                         </div>
                         <div class="p-2 rounded-lg bg-slate-900/90 border border-white/10">
                             <p class="font-mono text-sm font-bold text-amber-200 tabular-nums">{{ inspected_activity.idol_sessions }}/{{ inspected_activity.client_sessions }}</p>
-                            <p class="text-[9.5px] text-slate-400">Roles (Idol/Cli) · {{ inspected_activity.avg_rating_str }}</p>
+                            <p class="text-[9.5px] text-slate-400">Roles (Idol/Cli) · {{ inspected_activity.idol_month_sessions }} mes · {{ inspected_activity.avg_rating_str }}</p>
                         </div>
                         <div class="p-2 rounded-lg bg-slate-900/90 border border-white/10">
                             <p class="font-mono text-sm font-bold text-sky-200 tabular-nums">{{ inspected_activity.stars_month }} ⭐</p>
@@ -1588,9 +1601,36 @@
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 block mb-1">Mín. roles / mes (O)</label>
-                            <input type="number" name="min_roles_month" min="1" max="20" value="{{ inactivity_auto_cfg.min_roles_month|default:2 }}"
-                                   class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white font-mono">
+                            <input type="number" name="min_roles_month" min="1" max="20" value="{{ inactivity_auto_cfg.min_roles_month|default:2 }}" class="w-full min-h-[34px] rounded-lg bg-slate-900 border border-white/15 px-2.5 text-xs text-white font-mono">
                         </div>
+                    </div>
+                    <div class="pt-2 border-t border-white/10 flex flex-col gap-1.5">
+                        <p class="text-[10.5px] font-semibold text-sky-200">🏷️ IDs de Temas de Posts (opcional — cuenta fotos/videos aunque no pongan hashtag)</p>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div>
+                                <label class="text-[9.5px] text-slate-400 block mb-0.5">Tema #Ig</label>
+                                <input type="text" name="topic_ig_id" value="{{ post_topics_cfg.topic_ig_id|default:'' }}" placeholder="Ej: 12" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-xs text-white font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[9.5px] text-slate-400 block mb-0.5">Tema #Of</label>
+                                <input type="text" name="topic_of_id" value="{{ post_topics_cfg.topic_of_id|default:'' }}" placeholder="Ej: 34" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-xs text-white font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[9.5px] text-slate-400 block mb-0.5">Tema #Hot</label>
+                                <input type="text" name="topic_hot_id" value="{{ post_topics_cfg.topic_hot_id|default:'' }}" placeholder="Ej: 56" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-xs text-white font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[9.5px] text-slate-400 block mb-0.5">Tema #Antojo</label>
+                                <input type="text" name="topic_antojo_id" value="{{ post_topics_cfg.topic_antojo_id|default:'' }}" placeholder="Ej: 78" class="w-full min-h-[32px] rounded-lg bg-slate-900 border border-white/15 px-2 text-xs text-white font-mono">
+                            </div>
+                        </div>
+                        <p class="text-[9.5px] text-slate-400">
+                            Auto-detectados:
+                            #Ig {% if post_topics_cfg.auto_detected.ig %}{% for t in post_topics_cfg.auto_detected.ig %}<code>{{ t.thread_id }}</code>{% if not forloop.last %},{% endif %}{% endfor %}{% else %}-{% endif %} ·
+                            #Of {% if post_topics_cfg.auto_detected.of %}{% for t in post_topics_cfg.auto_detected.of %}<code>{{ t.thread_id }}</code>{% if not forloop.last %},{% endif %}{% endfor %}{% else %}-{% endif %} ·
+                            #Hot {% if post_topics_cfg.auto_detected.hot %}{% for t in post_topics_cfg.auto_detected.hot %}<code>{{ t.thread_id }}</code>{% if not forloop.last %},{% endif %}{% endfor %}{% else %}-{% endif %} ·
+                            #Antojo {% if post_topics_cfg.auto_detected.antojo %}{% for t in post_topics_cfg.auto_detected.antojo %}<code>{{ t.thread_id }}</code>{% if not forloop.last %},{% endif %}{% endfor %}{% else %}-{% endif %}
+                        </p>
                     </div>
                 </div>
 

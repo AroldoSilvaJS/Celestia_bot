@@ -1151,27 +1151,68 @@ def award_hashtag_post_stars(tg_id, raw_text, counted_tags, has_media=False, med
     return credited
 
 
+def _format_colab_names_es(labels):
+    clean = [str(x).strip()[:40] for x in (labels or []) if str(x or '').strip()]
+    if not clean:
+        return 'otra Idol'
+    if len(clean) == 1:
+        return clean[0]
+    if len(clean) == 2:
+        return f"{clean[0]} y {clean[1]}"
+    return ", ".join(clean[:-1]) + f" y {clean[-1]}"
+
+
 def award_colab_post_stars(
     author_uid,
-    partner_uid,
+    partner_uid=None,
     raw_text='',
     has_media=False,
     media_group_id='',
     msg_id=None,
     author_label='',
     partner_label='',
+    partners=None,
 ):
-    """Acredita Estrellas a ambas Idols cuando publican un Antojo/Post colaborativo (#Colab + @Idol).
-    Devuelve (handled_bool, stars_author, stars_partner).
+    """Acredita Estrellas a la autora y a TODAS las Idols mencionadas en un #Colab (2, 3 o más Idols).
+    Devuelve (handled_bool, stars_author, total_stars_partners).
     """
-    if not author_uid or not partner_uid:
+    if not author_uid:
         return False, 0, 0
     uid_a = int(author_uid)
-    uid_b = int(partner_uid)
-    if uid_a == uid_b:
+    if not is_eligible_idol(uid_a):
         return False, 0, 0
-    if not (is_eligible_idol(uid_a) and is_eligible_idol(uid_b)):
+
+    raw_partners = []
+    if partners:
+        for item in partners:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                raw_partners.append((item[0], item[1]))
+            elif isinstance(item, dict) and item.get('uid'):
+                raw_partners.append((item.get('uid'), item.get('label') or ''))
+            else:
+                raw_partners.append((item, ''))
+    elif partner_uid:
+        raw_partners.append((partner_uid, partner_label))
+
+    clean_partners = []
+    seen_p = set()
+    for p_uid_raw, p_lbl_raw in raw_partners:
+        try:
+            uid_p = int(p_uid_raw or 0)
+        except (TypeError, ValueError):
+            uid_p = 0
+        if not uid_p or uid_p == uid_a or uid_p in seen_p:
+            continue
+        if not is_eligible_idol(uid_p):
+            continue
+        seen_p.add(uid_p)
+        clean_partners.append((uid_p, (str(p_lbl_raw or '').strip() or f"Idol {uid_p}")[:40]))
+        if len(clean_partners) >= 6:
+            break
+
+    if not clean_partners:
         return False, 0, 0
+
     cfg = get_stars_config()
     rules = cfg['rules']
     if not rules.get('enabled', True):
@@ -1183,82 +1224,138 @@ def award_colab_post_stars(
 
     base_ev = f"mg:{media_group_id}" if media_group_id else (f"msg:{msg_id}" if msg_id else f"u:{uuid.uuid4().hex[:8]}")
     ev_a = f"colab:a:{base_ev}"
-    ev_b = f"colab:b:{base_ev}"
+    legacy_ev_b = f"colab:b:{base_ev}"
 
     now_ts = timezone.now().timestamp()
     pair_cd_sec = int(rules.get('colab_pair_cooldown_min', 120)) * 60
     cap = int(rules.get('colab_daily_cap', 2))
     colab_amt = int(rules.get('stars_colab', 25))
 
-    p_lbl = (partner_label or f"Idol {uid_b}")[:40]
-    a_lbl = (author_label or f"Idol {uid_a}")[:40]
+    a_lbl = (str(author_label or '').strip() or f"Idol {uid_a}")[:40]
+    all_partner_labels = [lbl for _, lbl in clean_partners]
+
+    def _apply_colab_wallet(w_obj, stars_delta, ev_id, other_uids, label_txt, record_cooldown=True):
+        old_rank = compute_rank_info(w_obj['month_stars'], cfg['ranks'])
+        w_obj['seen_events'].append(ev_id)
+        w_obj['seen_events'] = w_obj['seen_events'][-80:]
+        w_obj['colabs_total'] = int(w_obj.get('colabs_total', 0)) + 1
+        w_obj['day_counts']['colabs'] += 1
+        w_obj['day_counts']['posts_valid'] += 1
+        w_obj['week_counts']['colabs'] += 1
+        w_obj['week_counts']['posts_valid'] += 1
+        if stars_delta > 0:
+            w_obj['day_counts']['colabs_rewarded'] += 1
+            w_obj['day_counts']['posts_rewarded'] += 1
+            w_obj['day_counts']['stars_earned'] += stars_delta
+            w_obj['balance'] += stars_delta
+            w_obj['month_stars'] += stars_delta
+            w_obj['total_earned'] += stars_delta
+            _append_history(w_obj, stars_delta, label_txt, kind='earn')
+        if record_cooldown and other_uids:
+            cpt = dict(w_obj.get('colab_pair_ts') or {})
+            for o_uid in other_uids:
+                cpt[str(o_uid)] = now_ts
+            if len(cpt) > 40:
+                top_p = sorted(cpt.items(), key=lambda kv: kv[1], reverse=True)[:40]
+                cpt = dict(top_p)
+            w_obj['colab_pair_ts'] = cpt
+        w_obj['updated_at'] = cstore._now_iso()
+        new_rank = compute_rank_info(w_obj['month_stars'], cfg['ranks'])
+        return old_rank, new_rank
+
+    dm_notifications = []
+    credited_partner_uids = []
+    stars_a = 0
+    total_partners_stars = 0
+    any_change = False
 
     with cstore._locked_setting_tx(STARS_WALLETS_KEY):
         wallets = _load_wallets()
         wa = _normalize_wallet_periods(copy.deepcopy(wallets.get(str(uid_a)) or _default_wallet(uid_a)))
-        wb = _normalize_wallet_periods(copy.deepcopy(wallets.get(str(uid_b)) or _default_wallet(uid_b)))
-        if ev_a in wa['seen_events']:
+        author_seen = ev_a in wa['seen_events']
+
+        partner_states = []
+        any_pair_ok = False
+        author_pair_ts = wa.get('colab_pair_ts') or {}
+        for uid_p, lbl_p in clean_partners:
+            wp = _normalize_wallet_periods(copy.deepcopy(wallets.get(str(uid_p)) or _default_wallet(uid_p)))
+            ev_p = f"colab:p:{uid_p}:{base_ev}"
+            p_seen = (ev_p in wp['seen_events']) or (legacy_ev_b in wp['seen_events'])
+            last_ts_a = float(author_pair_ts.get(str(uid_p), 0) or 0)
+            last_ts_p = float((wp.get('colab_pair_ts') or {}).get(str(uid_a), 0) or 0)
+            last_pair_ts = max(last_ts_a, last_ts_p)
+            pair_ok_p = (pair_cd_sec <= 0) or ((now_ts - last_pair_ts) >= pair_cd_sec)
+            if not p_seen and pair_ok_p:
+                any_pair_ok = True
+            partner_states.append((uid_p, lbl_p, wp, ev_p, p_seen, pair_ok_p))
+
+        if author_seen and all(ps[4] for ps in partner_states):
             return True, 0, 0
 
-        last_pair_ts = float((wa.get('colab_pair_ts') or {}).get(str(uid_b), 0) or 0)
-        pair_ok = (pair_cd_sec <= 0) or ((now_ts - last_pair_ts) >= pair_cd_sec)
+        if not author_seen:
+            stars_a = colab_amt if (any_pair_ok and cap > 0 and wa['day_counts']['colabs_rewarded'] < cap) else 0
+            a_with_str = _format_colab_names_es(all_partner_labels)
+            cd_targets_a = [uid_p for uid_p, _, _, _, p_seen, p_ok in partner_states if (not p_seen and p_ok)]
+            old_ra, new_ra = _apply_colab_wallet(
+                wa,
+                stars_a,
+                ev_a,
+                cd_targets_a,
+                f"Antojo #Colab con {a_with_str}"[:85],
+                record_cooldown=bool(cd_targets_a),
+            )
+            wallets[str(uid_a)] = wa
+            any_change = True
+            if stars_a > 0:
+                dm_notifications.append((uid_a, stars_a, a_with_str, old_ra, new_ra, wa['balance']))
 
-        stars_a = colab_amt if (pair_ok and cap > 0 and wa['day_counts']['colabs_rewarded'] < cap) else 0
-        stars_b = colab_amt if (pair_ok and cap > 0 and wb['day_counts']['colabs_rewarded'] < cap) else 0
+        for uid_p, lbl_p, wp, ev_p, p_seen, pair_ok_p in partner_states:
+            if p_seen:
+                continue
+            stars_p = colab_amt if (pair_ok_p and cap > 0 and wp['day_counts']['colabs_rewarded'] < cap) else 0
+            others_for_p = [a_lbl] + [olbl for ouid, olbl in clean_partners if ouid != uid_p]
+            p_with_str = _format_colab_names_es(others_for_p)
+            old_rp, new_rp = _apply_colab_wallet(
+                wp,
+                stars_p,
+                ev_p,
+                [uid_a] if pair_ok_p else [],
+                f"Antojo #Colab con {p_with_str}"[:85],
+                record_cooldown=pair_ok_p,
+            )
+            wallets[str(uid_p)] = wp
+            credited_partner_uids.append(uid_p)
+            total_partners_stars += stars_p
+            any_change = True
+            if stars_p > 0:
+                dm_notifications.append((uid_p, stars_p, p_with_str, old_rp, new_rp, wp['balance']))
 
-        def _apply_colab_wallet(w_obj, stars_delta, ev_id, partner_other_uid, label_txt):
-            old_rank = compute_rank_info(w_obj['month_stars'], cfg['ranks'])
-            w_obj['seen_events'].append(ev_id)
-            w_obj['seen_events'] = w_obj['seen_events'][-80:]
-            w_obj['colabs_total'] = int(w_obj.get('colabs_total', 0)) + 1
-            w_obj['day_counts']['colabs'] += 1
-            w_obj['day_counts']['posts_valid'] += 1
-            w_obj['week_counts']['colabs'] += 1
-            w_obj['week_counts']['posts_valid'] += 1
-            if stars_delta > 0:
-                w_obj['day_counts']['colabs_rewarded'] += 1
-                w_obj['day_counts']['posts_rewarded'] += 1
-                w_obj['day_counts']['stars_earned'] += stars_delta
-                w_obj['balance'] += stars_delta
-                w_obj['month_stars'] += stars_delta
-                w_obj['total_earned'] += stars_delta
-                _append_history(w_obj, stars_delta, label_txt, kind='earn')
-            if pair_ok:
-                cpt = dict(w_obj.get('colab_pair_ts') or {})
-                cpt[str(partner_other_uid)] = now_ts
-                if len(cpt) > 40:
-                    top_p = sorted(cpt.items(), key=lambda kv: kv[1], reverse=True)[:40]
-                    cpt = dict(top_p)
-                w_obj['colab_pair_ts'] = cpt
-            w_obj['updated_at'] = cstore._now_iso()
-            new_rank = compute_rank_info(w_obj['month_stars'], cfg['ranks'])
-            return old_rank, new_rank
+        if any_change:
+            _save_wallets(wallets)
 
-        old_ra, new_ra = _apply_colab_wallet(wa, stars_a, ev_a, uid_b, f"Antojo #Colab con {p_lbl}")
-        old_rb, new_rb = _apply_colab_wallet(wb, stars_b, ev_b, uid_a, f"Antojo #Colab con {a_lbl}")
+    for target_u, s_amt, other_lbl, o_r, n_r, w_tot in dm_notifications:
+        msg_lines = [
+            f"🤝✨ <b>+{s_amt} ⭐ por #Colab</b> con <b>{py_html.escape(other_lbl)}</b>",
+            f"💫 Saldo actual: <b>{w_tot} ⭐</b>",
+        ]
+        if n_r['id'] != o_r['id'] and n_r['min_stars'] > o_r['min_stars']:
+            msg_lines.append(f"🎊 <b>¡Subiste de rango mensual!</b> Ahora eres {n_r['icon']} <b>{py_html.escape(n_r['name'])}</b>")
+        _notify_idol_dm_silent(target_u, "\n".join(msg_lines))
 
-        wallets[str(uid_a)] = wa
-        wallets[str(uid_b)] = wb
-        _save_wallets(wallets)
+    for uid_p in credited_partner_uids:
+        try:
+            cstore.record_group_activity(uid_p, is_group_msg=False)
+        except Exception:
+            pass
 
-    for target_u, s_amt, other_lbl, o_r, n_r, w_tot in [
-        (uid_a, stars_a, p_lbl, old_ra, new_ra, wa['balance']),
-        (uid_b, stars_b, a_lbl, old_rb, new_rb, wb['balance']),
-    ]:
-        if s_amt > 0:
-            msg_lines = [
-                f"🤝✨ <b>+{s_amt} ⭐ por #Colab</b> con <b>{py_html.escape(other_lbl)}</b>",
-                f"💫 Saldo actual: <b>{w_tot} ⭐</b>",
-            ]
-            if n_r['id'] != o_r['id'] and n_r['min_stars'] > o_r['min_stars']:
-                msg_lines.append(f"🎊 <b>¡Subiste de rango mensual!</b> Ahora eres {n_r['icon']} <b>{py_html.escape(n_r['name'])}</b>")
-            _notify_idol_dm_silent(target_u, "\n".join(msg_lines))
-
-    try:
-        cstore.increment_subunit_colab_if_pair(uid_a, uid_b)
-    except Exception:
-        pass
-    return True, stars_a, stars_b
+    all_uids = [uid_a] + [uid_p for uid_p, _ in clean_partners]
+    for i in range(len(all_uids)):
+        for j in range(i + 1, len(all_uids)):
+            try:
+                cstore.increment_subunit_colab_if_pair(all_uids[i], all_uids[j])
+            except Exception:
+                pass
+    return True, stars_a, total_partners_stars
 
 
 def get_all_idol_colab_counts():

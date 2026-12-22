@@ -866,7 +866,7 @@ def _process_telegram_update(data):
                     "• <code>/duo @idol [nombre]</code> — Formar Sub-unidad / Dúo oficial entre 2 Idols\n"
                     "• <code>/buscotrama [trama]</code> — Publicar búsqueda de personaje o trama (Idols)\n"
                     "• <code>/buscorol [trama]</code> — Publicar búsqueda de rol (Clientes)\n"
-                    "• <code>#Colab @idol</code> — Antojos/posts colaborativos con bono de Estrellas para ambas\n"
+                    "• <code>#Colab @idol1 @idol2</code> — Posts colaborativos con bono de Estrellas para todas las mencionadas\n"
                     "• <code>/citas</code> · <code>/finrol</code> · <code>/resena</code> · <code>/toprol</code> — Citas, reseñas y Top 1-10\n"
                     "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot), notas y música\n"
                     "• <code>/top</code> · <code>/topsemana</code> · <code>/topmes</code> · <code>/topgeneral</code> — Tops de mensajes y posts\n"
@@ -927,10 +927,11 @@ def _process_telegram_update(data):
                     "• <code>/miembros [sync|idols|clientes|sin@]</code> — Lista A→Z con nombre y @ en tu DM\n"
                     "• <code>/hiatus lista</code> — Ver ausencias activas con fechas\n"
                     "• <code>/actividad</code> — Monitor mensual y usuarios con 0 msgs (o <code>/actividad @user</code>)\n"
+                    "• <code>/contarpost</code> — Sumar post retroactivo (en reply o <code>/contarpost @user [N] [#ig]</code>)\n"
                     "• <code>/aviso</code> — Panel rápido del bot (falta nombre, foto o planilla)\n"
                     "• <code>/warn</code> · <code>/mute</code> · <code>/unmute</code> · <code>/ban</code> — Moderación (en reply)\n"
                     "• <code>/expediente</code> — Ver historial de avisos (en reply)\n"
-                                        "• <code>/testbienvenida [idol|cliente]</code> — Probar bienvenida 2.0 en tu DM\n"
+                    "• <code>/testbienvenida [idol|cliente]</code> — Probar bienvenida 2.0 en tu DM\n"
                     "• <code>/addgif accion</code> — Añadir GIF personalizado (responde a un GIF)\n"
                     "• <code>/cleargifs accion</code> — Restaurar GIFs por defecto"
                 )
@@ -2309,59 +2310,162 @@ def _process_telegram_update(data):
         raw_text = (msg.get('text') or msg.get('caption') or '').strip()
         text = raw_text.lower()
 
-        # 3a-bis. Contador automático de posts por hashtag (#Ig, #Of, #Hot, #Antojo) — solo en el Grupo Oficial
-        # Solo cuenta publicaciones reales (con foto/video/archivo, o un #Antojo individual) y nunca comunicados/reglas que mencionan los 4 hashtags juntos.
-        if is_official_group and user_id and not user.get('is_bot') and raw_text:
+        # 3a-bis. Auto-detección de Temas (#Ig, #Of, #Hot, #Antojo) y contador de posts — solo en el Grupo Oficial
+        if is_official_group and message_thread_id:
+            try:
+                _topic_name_seen = ''
+                _ftc = msg.get('forum_topic_created') or {}
+                _fte = msg.get('forum_topic_edited') or {}
+                if isinstance(_ftc, dict) and _ftc.get('name'):
+                    _topic_name_seen = str(_ftc['name'])
+                elif isinstance(_fte, dict) and _fte.get('name'):
+                    _topic_name_seen = str(_fte['name'])
+                else:
+                    _rep_t = msg.get('reply_to_message') or {}
+                    _r_ftc = _rep_t.get('forum_topic_created') or {}
+                    _r_fte = _rep_t.get('forum_topic_edited') or {}
+                    if isinstance(_r_ftc, dict) and _r_ftc.get('name'):
+                        _topic_name_seen = str(_r_ftc['name'])
+                    elif isinstance(_r_fte, dict) and _r_fte.get('name'):
+                        _topic_name_seen = str(_r_fte['name'])
+                if _topic_name_seen:
+                    store.remember_forum_topic_tag(chat_id, message_thread_id, topic_name=_topic_name_seen)
+            except Exception:
+                pass
+
+        # Cuenta posts por hashtag (#Ig/#Instagram/#Insta, #Of/#OnlyFans, #Hot/#CuartoRojo, #Antojo/#Antojito),
+        # media sin caption dentro de un Tema reconocido, foto seguida de #Ig en reply/5 min, o texto/enlace largo.
+        if is_official_group and user_id and not user.get('is_bot'):
             has_media_attachment = bool(
                 msg.get('photo') or msg.get('video') or msg.get('animation') or msg.get('document') or msg.get('video_note')
             )
-            detected_tags = store.extract_post_hashtags(raw_text)
-            has_colab_tag = store.extract_colab_hashtag_flag(raw_text)
-            is_rule_or_announcement = (len(detected_tags) >= 3) or ('COMUNICADO OFICIAL' in raw_text.upper())
-            if (detected_tags or has_colab_tag) and not is_rule_or_announcement:
+            rep_msg_obj = msg.get('reply_to_message') or {}
+            rep_has_media = bool(
+                isinstance(rep_msg_obj, dict) and (
+                    rep_msg_obj.get('photo') or rep_msg_obj.get('video') or rep_msg_obj.get('animation')
+                    or rep_msg_obj.get('document') or rep_msg_obj.get('video_note')
+                )
+            )
+            rep_from_obj = rep_msg_obj.get('from') if isinstance(rep_msg_obj, dict) else {}
+            rep_is_own_media = bool(rep_has_media and int((rep_from_obj or {}).get('id') or 0) == int(user_id))
+
+            detected_tags = store.extract_post_hashtags(raw_text) if raw_text else []
+            has_colab_tag = store.extract_colab_hashtag_flag(raw_text) if raw_text else False
+            is_rule_or_announcement = bool(
+                raw_text and (
+                    (not has_media_attachment and len(detected_tags) >= 3)
+                    or ('COMUNICADO OFICIAL' in raw_text.upper())
+                )
+            )
+
+            topic_post_tag = ''
+            if message_thread_id:
+                try:
+                    topic_post_tag = store.get_forum_topic_tag(chat_id, message_thread_id)
+                except Exception:
+                    topic_post_tag = ''
+
+            from django.core.cache import cache as _pm_cache
+            _last_media_key = f"celestia_last_media_{chat_id}_{user_id}"
+            recent_media_info = None
+            try:
+                recent_media_info = _pm_cache.get(_last_media_key)
+            except Exception:
+                recent_media_info = None
+
+            fallback_tags = []
+            if not detected_tags and has_media_attachment and topic_post_tag:
+                fallback_tags = [topic_post_tag]
+
+            # Recordar media reciente sin hashtag para asociarla si envía "#Ig" en un segundo mensaje (5 min)
+            if has_media_attachment and not detected_tags and not fallback_tags:
+                try:
+                    _pm_cache.set(
+                        _last_media_key,
+                        {
+                            'msg_id': message_id,
+                            'media_group_id': str(msg.get('media_group_id') or '').strip(),
+                        },
+                        timeout=300,
+                    )
+                except Exception:
+                    pass
+
+            if (detected_tags or fallback_tags or has_colab_tag) and not is_rule_or_announcement:
+                effective_has_media = bool(has_media_attachment or rep_is_own_media or recent_media_info)
+                eff_mg_id = str(msg.get('media_group_id') or '').strip()
+                eff_msg_id = message_id
+                used_recent_media = False
+                if not has_media_attachment:
+                    if rep_is_own_media:
+                        eff_mg_id = str(rep_msg_obj.get('media_group_id') or '').strip() or eff_mg_id
+                        eff_msg_id = rep_msg_obj.get('message_id') or eff_msg_id
+                    elif isinstance(recent_media_info, dict):
+                        eff_mg_id = str(recent_media_info.get('media_group_id') or '').strip() or eff_mg_id
+                        eff_msg_id = recent_media_info.get('msg_id') or eff_msg_id
+                        used_recent_media = True
+
                 colab_handled = False
                 if has_colab_tag:
                     try:
-                        partner_uid, partner_lbl = store.resolve_colab_partner_from_message(msg, user_id)
-                        if partner_uid:
+                        colab_partners = store.resolve_colab_partners_from_message(msg, user_id)
+                        if colab_partners:
                             from core import stars_store
                             colab_handled, _sa, _sb = stars_store.award_colab_post_stars(
                                 user_id,
-                                partner_uid,
+                                partners=colab_partners,
                                 raw_text=raw_text,
-                                has_media=has_media_attachment,
-                                media_group_id=msg.get('media_group_id') or '',
-                                msg_id=message_id,
+                                has_media=effective_has_media,
+                                media_group_id=eff_mg_id,
+                                msg_id=eff_msg_id,
                                 author_label=handle_real,
-                                partner_label=partner_lbl,
                             )
                     except Exception as _ce:
                         print(f"⚠️ Error procesando #Colab: {_ce}")
+
+                stripped_post_txt = re.sub(r'#[A-Za-z0-9_áéíóúñÁÉÍÓÚÑ]+', '', raw_text or '').strip()
+                has_post_link = bool(raw_text and re.search(r'(https?://|t\.me/|www\.)', raw_text, re.IGNORECASE))
+                is_substantive_text = bool(len(stripped_post_txt) >= 12 or has_post_link)
+
                 valid_tags_for_msg = [
                     t for t in detected_tags
-                    if has_media_attachment or t == 'antojo'
+                    if effective_has_media or t == 'antojo' or is_substantive_text
                 ]
+                if not valid_tags_for_msg and fallback_tags and has_media_attachment:
+                    valid_tags_for_msg = list(fallback_tags)
+
                 if valid_tags_for_msg:
                     filtered_text = ' '.join(f'#{t}' for t in valid_tags_for_msg)
                     try:
                         _counted_tags = store.record_hashtag_posts(
                             user_id,
                             filtered_text,
-                            media_group_id=msg.get('media_group_id') or '',
-                            msg_id=message_id,
+                            media_group_id=eff_mg_id,
+                            msg_id=eff_msg_id,
                             username=username or '',
                             first_name=first_name,
+                            fallback_tags=fallback_tags,
                         )
-                        if _counted_tags and not colab_handled:
-                            from core import stars_store
-                            stars_store.award_hashtag_post_stars(
-                                user_id,
-                                raw_text=raw_text,
-                                counted_tags=_counted_tags,
-                                has_media=has_media_attachment,
-                                media_group_id=msg.get('media_group_id') or '',
-                                msg_id=message_id,
-                            )
+                        if _counted_tags:
+                            if used_recent_media:
+                                try:
+                                    _pm_cache.delete(_last_media_key)
+                                except Exception:
+                                    pass
+                            try:
+                                store.record_group_activity(user_id, username=username or '', first_name=first_name, is_group_msg=False)
+                            except Exception:
+                                pass
+                            if not colab_handled:
+                                from core import stars_store
+                                stars_store.award_hashtag_post_stars(
+                                    user_id,
+                                    raw_text=raw_text,
+                                    counted_tags=_counted_tags,
+                                    has_media=effective_has_media,
+                                    media_group_id=eff_mg_id,
+                                    msg_id=eff_msg_id,
+                                )
                     except Exception as _he:
                         print(f"⚠️ Error contando hashtags: {_he}")
 
@@ -2498,6 +2602,104 @@ def _process_telegram_update(data):
                         button_url=_bot_url(),
                         message_thread_id=message_thread_id,
                     )
+            return
+
+        # ==============================================================
+        # COMANDO: /contarpost (/sumarpost, /addpost) — Acreditar post retroactivo (Staff)
+        # ==============================================================
+        if cmd_tok_act in ('/contarpost', '/sumarpost', '/addpost'):
+            if not _is_staff_id(user_id):
+                if not is_group:
+                    send_telegram_msg(chat_id=chat_id, text="🛡️ Este comando es exclusivo para el Staff de Celestia.")
+                return
+
+            cp_uid = 0
+            cp_label = ''
+            rep_cp = msg.get('reply_to_message')
+            rep_cp_is_topic_root = bool(
+                isinstance(rep_cp, dict) and (
+                    rep_cp.get('forum_topic_created')
+                    or rep_cp.get('forum_topic_edited')
+                    or (message_thread_id and int(rep_cp.get('message_id') or 0) == int(message_thread_id))
+                )
+            )
+            if isinstance(rep_cp, dict) and not rep_cp_is_topic_root and isinstance(rep_cp.get('from'), dict):
+                rf_cp = rep_cp['from']
+                if rf_cp.get('id') and not rf_cp.get('is_bot'):
+                    cp_uid = int(rf_cp['id'])
+                    cp_un = (rf_cp.get('username') or '').strip()
+                    cp_fn = (rf_cp.get('first_name') or '').strip()
+                    cp_label = f"@{cp_un}" if cp_un else (cp_fn or f"Miembro_{str(cp_uid)[-4:]}")
+
+            if not cp_uid:
+                for ent_cp in (msg.get('entities') or []) + (msg.get('caption_entities') or []):
+                    if isinstance(ent_cp, dict) and ent_cp.get('type') == 'text_mention' and isinstance(ent_cp.get('user'), dict):
+                        eu_cp = ent_cp['user']
+                        if eu_cp.get('id') and not eu_cp.get('is_bot'):
+                            cp_uid = int(eu_cp['id'])
+                            eu_un = (eu_cp.get('username') or '').strip()
+                            eu_fn = (eu_cp.get('first_name') or '').strip()
+                            cp_label = f"@{eu_un}" if eu_un else (eu_fn or f"Miembro_{str(cp_uid)[-4:]}")
+                            break
+
+            parts_cp = raw_text.split()[1:]
+            cp_delta = 1
+            cp_tag = 'ig'
+            cp_query_parts = []
+            for tk in parts_cp:
+                tk_l = tk.lower()
+                if tk_l.lstrip('#') in ('ig', 'of', 'hot', 'antojo', 'antojos'):
+                    cp_tag = 'antojo' if tk_l.lstrip('#') == 'antojos' else tk_l.lstrip('#')
+                elif tk_l.startswith(('+', '-')) and tk_l[1:].isdigit():
+                    cp_delta = max(-10, min(10, int(tk_l)))
+                elif tk_l.isdigit() and int(tk_l) <= 10 and cp_uid:
+                    cp_delta = max(1, min(10, int(tk_l)))
+                else:
+                    cp_query_parts.append(tk)
+
+            if not cp_uid and cp_query_parts:
+                # Intentar primero como query de usuario, dejando un posible número final como cantidad
+                if len(cp_query_parts) >= 2 and cp_query_parts[-1].isdigit() and int(cp_query_parts[-1]) <= 10:
+                    cp_delta = max(1, min(10, int(cp_query_parts.pop())))
+                cp_q = ' '.join(cp_query_parts).strip()
+                card_cp = store.find_member_identity_by_query(cp_q)
+                if card_cp and card_cp.get('tg_id'):
+                    cp_uid = int(card_cp['tg_id'])
+                    cp_label = card_cp.get('handle') or card_cp.get('first_name') or f"Miembro_{str(cp_uid)[-4:]}"
+
+            if not cp_uid:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=(
+                        "📸 <b>Sumar Post Manual — Uso (Staff)</b>\n"
+                        "• Responde a una publicación con <code>/contarpost</code> (o <code>/contarpost #of</code>)\n"
+                        "• O escribe <code>/contarpost @usuario 1 #ig</code>"
+                    ),
+                    message_thread_id=message_thread_id,
+                )
+                return
+
+            if cp_delta == 0:
+                cp_delta = 1
+            store.staff_adjust_hashtag_posts(
+                cp_uid,
+                tag=cp_tag,
+                delta=cp_delta,
+                actor_tg_id=user_id,
+                actor_label=handle_real,
+                note='Comando /contarpost en Telegram',
+            )
+            q_cp = store.get_idol_retention_status(cp_uid)
+            sign_cp = f"+{cp_delta}" if cp_delta > 0 else str(cp_delta)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=(
+                    f"✅ <b>Post actualizado ({sign_cp} #{cp_tag.capitalize()})</b>\n"
+                    f"👤 <b>Miembro:</b> {py_html.escape(cp_label)}\n"
+                    f"📊 <b>Meta Idol:</b> <code>{py_html.escape(q_cp['progress_text'])}</code> ({py_html.escape(q_cp['status_badge'])})"
+                ),
+                message_thread_id=message_thread_id,
+            )
             return
 
         # ==============================================================

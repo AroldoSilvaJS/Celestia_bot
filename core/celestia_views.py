@@ -844,6 +844,31 @@ def idols_directory(request):
                 messages.warning(request, f"Aviso registrado en la lista para «{idols_str}», pero el bot no pudo entregar el DM (el usuario no ha iniciado chat con el bot).")
             return redirect(redir_idols)
 
+        elif action == 'add_idol_post_manual':
+            if not is_mod:
+                messages.error(request, "Solo el Admin o Staff puede acreditar posts manualmente.")
+                return redirect(redir_idols)
+            target_uid_raw = request.POST.get('target_tg_id', '').strip()
+            idol_name_ctx = request.POST.get('idol_name', '').strip()[:60]
+            post_tag = (request.POST.get('post_tag') or 'ig').strip().lower()
+            if post_tag not in ('ig', 'of', 'hot', 'antojo'):
+                post_tag = 'ig'
+            target_uid = _safe_tg_int(target_uid_raw)
+            if not target_uid:
+                messages.error(request, "Usuario inválido para sumar post.")
+                return redirect(redir_idols)
+            store.staff_adjust_hashtag_posts(
+                target_uid,
+                tag=post_tag,
+                delta=1,
+                actor_tg_id=tg_id,
+                actor_label=tg_username,
+                note=f"Radar Catálogo ({idol_name_ctx or target_uid})",
+            )
+            q_new = store.get_idol_retention_status(target_uid)
+            messages.success(request, f"📸 +1 post (#{post_tag.capitalize()}) sumado a {idol_name_ctx or target_uid} · Ahora: {q_new['progress_text']} ({q_new['status_badge']}).")
+            return redirect(redir_idols)
+
         elif action == 'warn_all_inactive_idols':
             if not is_mod:
                 messages.error(request, "Solo el Admin o Staff puede enviar avisos masivos.")
@@ -1204,6 +1229,7 @@ def idols_directory(request):
 
         pm_row = post_music_bulk.get(idol.telegram_user_id)
         posts_week_cnt = pm_row['week_posts'] if pm_row else 0
+        posts_month_cnt = pm_row['month_posts'] if pm_row else 0
         posts_total_cnt = pm_row['total_posts'] if pm_row else 0
 
         act_status = act['status'] if act else 'active'
@@ -1263,6 +1289,7 @@ def idols_directory(request):
             'msg_month': int(act.get('msg_month', 0)) if act else 0,
             'msg_total': int(act.get('msg_total', 0)) if act else 0,
             'posts_week': posts_week_cnt,
+            'posts_month': posts_month_cnt,
             'posts_total': posts_total_cnt,
             'last_notice': last_notice,
             'rp_rating_str': (
@@ -1710,6 +1737,27 @@ def staff_panel(request):
                     messages.warning(request, f"No se pudo enviar DM al ID {uid_p} (puede que aún no haya iniciado chat con el bot).")
             return redirect(base_redirect)
 
+        elif action == 'add_idol_post_manual':
+            target_uid = request.POST.get('target_tg_id', '').strip()
+            uid_p = _safe_tg_int(target_uid)
+            post_tag = (request.POST.get('post_tag') or 'ig').strip().lower()
+            if post_tag not in ('ig', 'of', 'hot', 'antojo'):
+                post_tag = 'ig'
+            if uid_p:
+                store.staff_adjust_hashtag_posts(
+                    uid_p,
+                    tag=post_tag,
+                    delta=1,
+                    actor_tg_id=tg_id,
+                    actor_label=tg_username,
+                    note="Panel Staff Actividad",
+                )
+                q_new = store.get_idol_retention_status(uid_p)
+                messages.success(request, f"📸 +1 post (#{post_tag.capitalize()}) sumado al ID {uid_p} · Ahora: {q_new['progress_text']} ({q_new['status_badge']}).")
+            else:
+                messages.error(request, "ID inválido para sumar post.")
+            return redirect(base_redirect)
+
         # --- D. MODERACIÓN Y EXPEDIENTE ---
         elif action in ['warn_member', 'clear_warns', 'add_note', 'mute_member', 'unmute_member', 'ban_member', 'delete_user', 'update_member_roles', 'staff_quick_notice']:
             target_uid = request.POST.get('target_tg_id', '').strip()
@@ -1931,10 +1979,16 @@ def staff_panel(request):
                 notify_staff_dm=(request.POST.get('notify_staff_dm') == '1'),
                 skip_staff=(request.POST.get('skip_staff') == '1'),
             )
+            store.save_post_topics_config(
+                topic_ig_id=(request.POST.get('topic_ig_id') or '').strip(),
+                topic_of_id=(request.POST.get('topic_of_id') or '').strip(),
+                topic_hot_id=(request.POST.get('topic_hot_id') or '').strip(),
+                topic_antojo_id=(request.POST.get('topic_antojo_id') or '').strip(),
+            )
             st_ia = "ACTIVADO" if cfg_ia['enabled'] else "DESACTIVADO"
             messages.success(
                 request,
-                f"🤖 Radar Idol {st_ia} (mín. {cfg_ia['min_posts_week']} posts/sem o {cfg_ia['min_roles_month']} roles/mes · {cfg_ia['warn_days']}d · gracia {cfg_ia['grace_hours']}h)."
+                f"🤖 Radar Idol {st_ia} (mín. {cfg_ia['min_posts_week']} posts/sem o {cfg_ia['min_roles_month']} roles/mes · {cfg_ia['warn_days']}d · gracia {cfg_ia['grace_hours']}h) y Temas de posts actualizados."
             )
             return redirect(base_redirect)
 
@@ -2732,6 +2786,7 @@ def staff_panel(request):
             limit=35,
         ),
         'inactivity_auto_cfg': store.get_inactivity_auto_config(),
+        'post_topics_cfg': store.get_post_topics_config(),
         'hiatus_count': hiatus_count,
         'quota_missing_idols_count': quota_missing_idols_count,
         'total_idols': total_idols,

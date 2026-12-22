@@ -1010,7 +1010,7 @@
                             <!-- Mini métricas en vivo -->
                             <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-400 font-mono mt-1">
                                 <span>💬 {{ item.msg_week }} msgs/sem</span>
-                                <span class="{% if item.quota.posts_ok %}text-emerald-300 font-semibold{% endif %}">📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} posts/sem</span>
+                                <span class="{% if item.quota.posts_ok %}text-emerald-300 font-semibold{% endif %}">📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} posts/sem · {{ item.posts_month }} mes</span>
                                 <span class="{% if item.quota.roles_ok %}text-emerald-300 font-semibold{% endif %}">🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }} roles/mes</span>
                                 {% if item.rp_ratings_count > 0 %}
                                 <span class="text-amber-300 font-bold">⭐ {{ item.rp_rating_str }} ({{ item.rp_ratings_count }})</span>
@@ -1188,7 +1188,7 @@
                     </div>
                     <p class="text-[11px] text-slate-300 truncate">{{ item.owner }}</p>
                     <p class="text-[10.5px] text-slate-400 font-mono mt-0.5">
-                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem · 📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} sem · 🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }} mes{% if item.rp_ratings_count > 0 %} · ⭐ {{ item.rp_rating_str }}{% endif %}
+                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem · 📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} sem ({{ item.posts_month }} mes) · 🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }} mes{% if item.rp_ratings_count > 0 %} · ⭐ {{ item.rp_rating_str }}{% endif %}
                     </p>
                     <p class="text-[10px] font-semibold mt-0.5 {% if item.quota.tone == 'emerald' %}text-emerald-300{% elif item.quota.tone == 'sky' %}text-sky-300{% else %}text-rose-300{% endif %}">
                         {{ item.quota.status_badge }} · {{ item.quota.reason_text }}
@@ -1202,10 +1202,20 @@
             </p>
             {% endif %}
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                <button type="button"
-                        onclick="openEditDrawer('{{ item.id }}', '{{ item.stage_name|escapejs }}', '{{ item.group|escapejs }}', '{{ item.photo_url|default:""|escapejs }}')"
-                        class="w-full min-h-[34px] px-2 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-bold text-emerald-200">
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                    <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                    <input type="hidden" name="action" value="add_idol_post_manual">
+                    <input type="hidden" name="target_tg_id" value="{{ item.telegram_user_id }}">
+                    <input type="hidden" name="idol_name" value="{{ item.stage_name }}">
+                    <input type="hidden" name="post_tag" value="ig">
+                    <button type="submit" class="w-full min-h-[34px] px-2 rounded-lg bg-sky-500/20 border border-sky-400/45 text-[11px] font-bold text-sky-200">
+                        +1 Post
+                    </button>
+                </form>
+                <button type="button" onclick="openEditDrawer('{{ item.id }}', '{{ item.stage_name|escapejs }}', '{{ item.group|escapejs }}', '{{ item.photo_url|default:""|escapejs }}')" class="w-full min-h-[34px] px-2 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-bold text-emerald-200">
                     ✏️ Editar
                 </button>
                 <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}">
@@ -1215,24 +1225,20 @@
                     <input type="hidden" name="action" value="warn_idol_activity">
                     <input type="hidden" name="target_tg_id" value="{{ item.telegram_user_id }}">
                     <input type="hidden" name="idol_name" value="{{ item.stage_name }}">
-                    <button type="submit"
-                            class="w-full min-h-[34px] px-2 rounded-lg bg-amber-400/20 border border-amber-400/50 text-[11px] font-bold text-amber-200">
+                    <button type="submit" class="w-full min-h-[34px] px-2 rounded-lg bg-amber-400/20 border border-amber-400/50 text-[11px] font-bold text-amber-200">
                         🔔 Dar Aviso
                     </button>
                 </form>
-                <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ item.telegram_user_id }}')"
-                        class="min-h-[34px] px-2 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200">
+                <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ item.telegram_user_id }}')" class="min-h-[34px] px-2 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200">
                     📋 Ficha
                 </button>
-                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                      onsubmit="return confirm('¿Liberar el cupo de {{ item.stage_name|escapejs }}?')">
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" onsubmit="return confirm('¿Liberar el cupo de {{ item.stage_name|escapejs }}?')">
                     {% csrf_token %}
                     <input type="hidden" name="tg_id" value="{{ tg_id }}">
                     <input type="hidden" name="tg_username" value="{{ tg_username }}">
                     <input type="hidden" name="action" value="release_idol">
                     <input type="hidden" name="idol_id" value="{{ item.id }}">
-                    <button type="submit"
-                            class="w-full min-h-[34px] px-2 rounded-lg bg-rose-950/60 border border-rose-500/35 text-[11px] font-semibold text-rose-200">
+                    <button type="submit" class="w-full min-h-[34px] px-2 rounded-lg bg-rose-950/60 border border-rose-500/35 text-[11px] font-semibold text-rose-200">
                         Liberar
                     </button>
                 </form>

@@ -2863,8 +2863,155 @@ import re as _re
 POST_HASHTAG_KEYS = ('ig', 'of', 'hot', 'antojo')
 MUSIC_BOT_USERNAMES = ('deezermusicbot', 'voiceshazambot')
 
-_HASHTAG_RE = _re.compile(r'(?<![\w#])#(ig|of|hot|antojos?)\b', _re.IGNORECASE)
+_HASHTAG_RE = _re.compile(
+    r'(?<![\w#])#(instagram|insta|ig(?:\d+|_[a-z0-9_]+)?|onlyfans|only|of(?:\d+|_[a-z0-9_]+)?|cuartorojo|hot(?:\d+|_[a-z0-9_]+)?|antojitos?|antojos?)(?![a-zA-ZáéíóúñÁÉÍÓÚÑ])',
+    _re.IGNORECASE,
+)
 _FEAT_SPLIT_RE = _re.compile(r'\s+(?:feat\.?|ft\.?|featuring|with)\s+|\s*[,;]\s*', _re.IGNORECASE)
+POST_TOPICS_KEY = 'celestia_post_topics_v1'
+
+
+def _normalize_topic_text(raw_name):
+    txt = str(raw_name or '').strip().lower()
+    txt = unicodedata.normalize('NFKD', txt)
+    return ''.join(c for c in txt if not unicodedata.combining(c))
+
+
+def detect_topic_tag_from_name(topic_name):
+    """Infiere el tag oficial ('ig', 'of', 'hot', 'antojo') a partir del nombre del Tema/Topic en Telegram."""
+    norm = _normalize_topic_text(topic_name)
+    if not norm:
+        return ''
+    if any(x in norm for x in ('antojo', 'antojito', 'craving')):
+        return 'antojo'
+    if any(x in norm for x in ('onlyfans', 'only fans')) or _re.search(r'(?:^|[\s#|/·\-_])of(?:$|[\s\d|/·\-_])', norm):
+        return 'of'
+    if any(x in norm for x in ('instagram', 'insta')) or _re.search(r'(?:^|[\s#|/·\-_])ig(?:$|[\s\d|/·\-_])', norm):
+        return 'ig'
+    if any(x in norm for x in ('cuarto rojo', 'cuartorojo', 'red room', '+18', 'nsfw', 'spicy', 'picante')) or _re.search(r'(?:^|[\s#|/·\-_])hot(?:$|[\s\d|/·\-_])', norm):
+        return 'hot'
+    return ''
+
+
+def _default_post_topics_cfg():
+    return {
+        'manual': {'ig': '', 'of': '', 'hot': '', 'antojo': ''},
+        'by_thread': {},
+    }
+
+
+def get_post_topics_config():
+    raw = _get_json(POST_TOPICS_KEY, _default_post_topics_cfg())
+    if not isinstance(raw, dict):
+        raw = _default_post_topics_cfg()
+    manual_raw = raw.get('manual') if isinstance(raw.get('manual'), dict) else {}
+    manual = {}
+    for k in POST_HASHTAG_KEYS:
+        v = str(manual_raw.get(k) or '').strip()
+        manual[k] = v if v.isdigit() and int(v) > 0 else ''
+    by_thread = raw.get('by_thread') if isinstance(raw.get('by_thread'), dict) else {}
+    auto_detected = {k: [] for k in POST_HASHTAG_KEYS}
+    for thr_k, info in by_thread.items():
+        if not isinstance(info, dict):
+            continue
+        t = str(info.get('tag') or '').strip().lower()
+        if t in auto_detected:
+            auto_detected[t].append({
+                'key': thr_k,
+                'thread_id': str(info.get('thread_id') or ''),
+                'name': str(info.get('name') or ''),
+                'updated_at': str(info.get('updated_at') or ''),
+            })
+    return {
+        'manual': manual,
+        'by_thread': by_thread,
+        'auto_detected': auto_detected,
+        'topic_ig_id': manual['ig'],
+        'topic_of_id': manual['of'],
+        'topic_hot_id': manual['hot'],
+        'topic_antojo_id': manual['antojo'],
+    }
+
+
+def save_post_topics_config(topic_ig_id=None, topic_of_id=None, topic_hot_id=None, topic_antojo_id=None):
+    with _locked_setting_tx(POST_TOPICS_KEY):
+        raw = _get_json(POST_TOPICS_KEY, _default_post_topics_cfg())
+        if not isinstance(raw, dict):
+            raw = _default_post_topics_cfg()
+        manual = dict(raw.get('manual') or {})
+        updates = {
+            'ig': topic_ig_id,
+            'of': topic_of_id,
+            'hot': topic_hot_id,
+            'antojo': topic_antojo_id,
+        }
+        for k, v in updates.items():
+            if v is not None:
+                vs = str(v).strip()
+                manual[k] = vs if (vs.isdigit() and int(vs) > 0) else ''
+        raw['manual'] = manual
+        _set_json(POST_TOPICS_KEY, raw)
+    return get_post_topics_config()
+
+
+def remember_forum_topic_tag(chat_id, thread_id, topic_name='', explicit_tag=''):
+    """Guarda automáticamente el ID de un Tema/Topic (#Ig/#Of/#Hot/#Antojo) al verlo en Telegram."""
+    try:
+        tid_int = int(thread_id or 0)
+    except (TypeError, ValueError):
+        tid_int = 0
+    if tid_int <= 0:
+        return ''
+    tag = str(explicit_tag or '').strip().lower()
+    if tag not in POST_HASHTAG_KEYS:
+        tag = detect_topic_tag_from_name(topic_name)
+    if tag not in POST_HASHTAG_KEYS:
+        return ''
+    cid_str = str(chat_id or '0').strip()
+    t_key = f"{cid_str}:{tid_int}"
+    with _locked_setting_tx(POST_TOPICS_KEY):
+        raw = _get_json(POST_TOPICS_KEY, _default_post_topics_cfg())
+        if not isinstance(raw, dict):
+            raw = _default_post_topics_cfg()
+        bt = dict(raw.get('by_thread') or {})
+        bt[t_key] = {
+            'chat_id': cid_str,
+            'thread_id': str(tid_int),
+            'tag': tag,
+            'name': str(topic_name or '')[:80],
+            'updated_at': _now_iso(),
+        }
+        if len(bt) > 60:
+            bt_items = sorted(bt.items(), key=lambda kv: str((kv[1] or {}).get('updated_at') or ''), reverse=True)[:60]
+            bt = dict(bt_items)
+        raw['by_thread'] = bt
+        _set_json(POST_TOPICS_KEY, raw)
+    return tag
+
+
+def get_forum_topic_tag(chat_id, thread_id, topic_name=''):
+    """Resuelve si un message_thread_id pertenece a #Ig, #Of, #Hot o #Antojo."""
+    try:
+        tid_int = int(thread_id or 0)
+    except (TypeError, ValueError):
+        tid_int = 0
+    if tid_int > 0:
+        cfg = get_post_topics_config()
+        tid_str = str(tid_int)
+        for k in POST_HASHTAG_KEYS:
+            if cfg['manual'].get(k) == tid_str:
+                return k
+        by_thr = cfg.get('by_thread') or {}
+        cid_str = str(chat_id or '0').strip()
+        direct = by_thr.get(f"{cid_str}:{tid_str}")
+        if isinstance(direct, dict) and direct.get('tag') in POST_HASHTAG_KEYS:
+            return direct['tag']
+        for info in by_thr.values():
+            if isinstance(info, dict) and str(info.get('thread_id') or '') == tid_str and info.get('tag') in POST_HASHTAG_KEYS:
+                return info['tag']
+    if topic_name:
+        return detect_topic_tag_from_name(topic_name)
+    return ''
 
 
 def _default_post_music(tg_id):
@@ -2940,10 +3087,18 @@ def extract_post_hashtags(raw_text):
     if not raw_text:
         return []
     found = []
-    for match in _HASHTAG_RE.findall(raw_text):
-        norm = match.lower()
-        if norm == 'antojos':
+    for match in _HASHTAG_RE.findall(str(raw_text)):
+        low = match.lower()
+        if low.startswith(('ig', 'insta')):
+            norm = 'ig'
+        elif low.startswith(('of', 'only')):
+            norm = 'of'
+        elif low.startswith('hot') or low == 'cuartorojo':
+            norm = 'hot'
+        elif low.startswith('antoj'):
             norm = 'antojo'
+        else:
+            norm = ''
         if norm in POST_HASHTAG_KEYS and norm not in found:
             found.append(norm)
     return found
@@ -2959,15 +3114,18 @@ def extract_colab_hashtag_flag(raw_text):
     return bool(_COLAB_HASHTAG_RE.search(str(raw_text)))
 
 
-def resolve_colab_partner_from_message(msg, author_uid):
-    """Resuelve (partner_uid, partner_label) de otra Idol mencionada (@usuario o reply) en el mensaje."""
+def resolve_colab_partners_from_message(msg, author_uid, max_partners=6):
+    """Resuelve TODAS las Idols elegibles mencionadas (@usuario, text_mention o reply real) en un mensaje #Colab.
+    Devuelve lista de tuplas [(partner_uid, partner_label), ...] sin duplicados y excluyendo al autor.
+    """
     if not isinstance(msg, dict) or not author_uid:
-        return 0, ''
+        return []
     uid_a = int(author_uid)
     raw_txt = str(msg.get('text') or msg.get('caption') or '')
     ents = (msg.get('entities') or []) + (msg.get('caption_entities') or [])
     candidates = []
     mentioned_usernames = []
+
     for ent in ents:
         if not isinstance(ent, dict):
             continue
@@ -2981,82 +3139,130 @@ def resolve_colab_partner_from_message(msg, author_uid):
             try:
                 off = int(ent.get('offset', 0))
                 ln = int(ent.get('length', 0))
-                uname = raw_txt[off:off + ln].lstrip('@').strip().lower()
-                if uname:
-                    mentioned_usernames.append(uname)
+                slice_u = raw_txt[off:off + ln]
+                if slice_u.startswith('@'):
+                    uname = slice_u.lstrip('@').strip().lower()
+                    if uname and uname not in mentioned_usernames:
+                        mentioned_usernames.append(uname)
             except Exception:
                 pass
+
     for m in _re.findall(r'@([A-Za-z0-9_]{3,64})', raw_txt):
-        if m.lower() not in mentioned_usernames:
-            mentioned_usernames.append(m.lower())
+        ml = m.lower()
+        if ml not in mentioned_usernames:
+            mentioned_usernames.append(ml)
 
     if mentioned_usernames:
         from idols.models import IdolProfile
-        all_idols = list(IdolProfile.objects.all())
         uname_to_uid = {}
-        for idl in all_idols:
-            ou = (getattr(idl, 'owner_username', '') or '').strip().lstrip('@').lower()
-            if ou:
-                uname_to_uid[ou] = (int(idl.telegram_user_id), f"@{ou}")
+        # Priorizar UserProfile (siempre sincronizado con el último @usuario real en Telegram)
         for up in UserProfile.objects.all():
             un = (getattr(up, 'username', '') or '').strip().lstrip('@').lower()
             if un and un not in uname_to_uid:
                 uname_to_uid[un] = (int(up.telegram_user_id), f"@{un}")
+        for idl in IdolProfile.objects.all():
+            ou = (getattr(idl, 'owner_username', '') or '').strip().lstrip('@').lower()
+            if ou and ou not in uname_to_uid:
+                uname_to_uid[ou] = (int(idl.telegram_user_id), f"@{ou}")
+        # Respaldo con actividad reciente por si cambió su @username hace poco
+        missing_unames = [u for u in mentioned_usernames if u not in uname_to_uid]
+        if missing_unames:
+            try:
+                for row in KingdomSetting.objects.filter(key__startswith='activity:'):
+                    try:
+                        rec = json.loads(row.value)
+                        act_u = (rec.get('username') or '').strip().lstrip('@').lower()
+                        act_uid = int(rec.get('tg_id') or 0)
+                        if act_u and act_uid and act_u not in uname_to_uid:
+                            uname_to_uid[act_u] = (act_uid, f"@{act_u}")
+                    except Exception:
+                        continue
+            except Exception:
+                pass
         for uname in mentioned_usernames:
             if uname in uname_to_uid:
                 candidates.append(uname_to_uid[uname])
 
-    # Fallback: si responde directamente al mensaje de otra Idol
+    # Fallback: si responde a un mensaje real de otra Idol (ignorando el mensaje raíz del Tema en supergrupos con Topics)
     rep = msg.get('reply_to_message')
     if isinstance(rep, dict) and isinstance(rep.get('from'), dict):
-        ru = rep['from']
-        if not ru.get('is_bot') and ru.get('id'):
-            rlbl = f"@{ru['username']}" if ru.get('username') else (ru.get('first_name') or f"Idol_{ru['id']}")
-            candidates.append((int(ru['id']), rlbl))
+        is_topic_root = bool(
+            rep.get('forum_topic_created')
+            or rep.get('forum_topic_edited')
+            or (msg.get('message_thread_id') and int(rep.get('message_id') or 0) == int(msg.get('message_thread_id') or 0))
+        )
+        if not is_topic_root:
+            ru = rep['from']
+            if not ru.get('is_bot') and ru.get('id'):
+                rlbl = f"@{ru['username']}" if ru.get('username') else (ru.get('first_name') or f"Idol_{ru['id']}")
+                candidates.append((int(ru['id']), rlbl))
 
     from core import stars_store as _ss
+    seen_uids = set()
+    resolved = []
+    limit = max(1, int(max_partners or 6))
     for cid, clbl in candidates:
-        if cid and cid != uid_a and _ss.is_eligible_idol(cid):
-            return cid, clbl
+        if not cid or cid == uid_a or cid in seen_uids:
+            continue
+        if _ss.is_eligible_idol(cid):
+            seen_uids.add(cid)
+            resolved.append((int(cid), clbl))
+            if len(resolved) >= limit:
+                break
+    return resolved
+
+
+def resolve_colab_partner_from_message(msg, author_uid):
+    """Resuelve (partner_uid, partner_label) de la primera Idol mencionada (@usuario o reply) en el mensaje."""
+    partners = resolve_colab_partners_from_message(msg, author_uid, max_partners=1)
+    if partners:
+        return partners[0]
     return 0, ''
 
 
-def record_hashtag_posts(tg_id, raw_text, media_group_id='', msg_id=None, username='', first_name=''):
-    """Cuenta posts por hashtag (#Ig, #Of, #Hot, #Antojo). Los álbumes (media_group_id) cuentan como 1."""
-    if not tg_id or not raw_text:
+def record_hashtag_posts(tg_id, raw_text='', media_group_id='', msg_id=None, username='', first_name='', fallback_tags=None):
+    """Cuenta posts por hashtag (#Ig, #Of, #Hot, #Antojo) o Tema oficial con candado transaccional."""
+    if not tg_id:
         return []
-    tags = extract_post_hashtags(raw_text)
+    tags = extract_post_hashtags(raw_text) if raw_text else []
+    if not tags and fallback_tags:
+        for ft in fallback_tags:
+            ft_l = str(ft or '').strip().lower()
+            if ft_l in POST_HASHTAG_KEYS and ft_l not in tags:
+                tags.append(ft_l)
     if not tags:
         return []
 
-    rec = _load_post_music(tg_id)
-    if username:
-        rec['username'] = username if username.startswith('@') else f'@{username}'
-    if first_name:
-        rec['first_name'] = first_name[:60]
-
-    dedup_list = rec['recent_dedup']
-    counted = []
+    uid = int(tg_id)
     mg = str(media_group_id or '').strip()
     mid = str(msg_id or '').strip()
 
-    for tag in tags:
-        mg_token = f'mg:{mg}:{tag}' if mg else ''
-        msg_token = f'msg:{mid}:{tag}' if mid else ''
-        if (mg_token and mg_token in dedup_list) or (msg_token and msg_token in dedup_list):
-            continue
-        rec['posts_total'][tag] = int(rec['posts_total'].get(tag, 0)) + 1
-        rec['posts_month'][tag] = int(rec['posts_month'].get(tag, 0)) + 1
-        rec['posts_week'][tag] = int(rec['posts_week'].get(tag, 0)) + 1
-        if mg_token:
-            dedup_list.append(mg_token)
-        if msg_token:
-            dedup_list.append(msg_token)
-        counted.append(tag)
+    with _locked_setting_tx(f'postmusic:{uid}'):
+        rec = _load_post_music(uid)
+        if username:
+            rec['username'] = username if username.startswith('@') else f'@{username}'
+        if first_name:
+            rec['first_name'] = first_name[:60]
 
-    if counted:
-        _save_post_music(tg_id, rec)
-    return counted
+        dedup_list = rec['recent_dedup']
+        counted = []
+        for tag in tags:
+            mg_token = f'mg:{mg}:{tag}' if mg else ''
+            msg_token = f'msg:{mid}:{tag}' if mid else ''
+            if (mg_token and mg_token in dedup_list) or (msg_token and msg_token in dedup_list):
+                continue
+            rec['posts_total'][tag] = int(rec['posts_total'].get(tag, 0)) + 1
+            rec['posts_month'][tag] = int(rec['posts_month'].get(tag, 0)) + 1
+            rec['posts_week'][tag] = int(rec['posts_week'].get(tag, 0)) + 1
+            if mg_token:
+                dedup_list.append(mg_token)
+            if msg_token:
+                dedup_list.append(msg_token)
+            counted.append(tag)
+
+        if counted:
+            _save_post_music(uid, rec)
+        return counted
 
 
 def _clean_music_piece(val):
@@ -3201,52 +3407,54 @@ def record_music_play(tg_id, artist, title, source='deezer', msg_id=None, userna
     """Registra una reproducción detectada en Telegram para el perfil musical del miembro."""
     if not tg_id or not (artist or title):
         return False
-    rec = _load_post_music(tg_id)
-    if username:
-        rec['username'] = username if username.startswith('@') else f'@{username}'
-    if first_name:
-        rec['first_name'] = first_name[:60]
+    uid = int(tg_id)
+    with _locked_setting_tx(f'postmusic:{uid}'):
+        rec = _load_post_music(uid)
+        if username:
+            rec['username'] = username if username.startswith('@') else f'@{username}'
+        if first_name:
+            rec['first_name'] = first_name[:60]
 
-    mid = str(msg_id or '').strip()
-    if mid:
-        tok = f'song:{mid}'
-        if tok in rec['recent_dedup']:
-            return False
-        rec['recent_dedup'].append(tok)
+        mid = str(msg_id or '').strip()
+        if mid:
+            tok = f'song:{mid}'
+            if tok in rec['recent_dedup']:
+                return False
+            rec['recent_dedup'].append(tok)
 
-    clean_artist = _clean_music_piece(artist) or 'Artista Desconocido'
-    primary_artist = _normalize_primary_artist(clean_artist) or clean_artist
-    clean_title = _clean_music_piece(title) or clean_artist
+        clean_artist = _clean_music_piece(artist) or 'Artista Desconocido'
+        primary_artist = _normalize_primary_artist(clean_artist) or clean_artist
+        clean_title = _clean_music_piece(title) or clean_artist
 
-    a_key = primary_artist.lower()
-    if a_key != 'artista desconocido':
-        entry_a = rec['artists'].get(a_key) or {'name': primary_artist, 'count': 0}
-        entry_a['name'] = primary_artist
-        entry_a['count'] = int(entry_a.get('count', 0)) + 1
-        rec['artists'][a_key] = entry_a
+        a_key = primary_artist.lower()
+        if a_key != 'artista desconocido':
+            entry_a = rec['artists'].get(a_key) or {'name': primary_artist, 'count': 0}
+            entry_a['name'] = primary_artist
+            entry_a['count'] = int(entry_a.get('count', 0)) + 1
+            rec['artists'][a_key] = entry_a
 
-    s_key = f'{primary_artist.lower()}::{clean_title.lower()}'
-    entry_s = rec['songs'].get(s_key) or {
-        'title': clean_title,
-        'artist': clean_artist,
-        'count': 0,
-        'source': source,
-    }
-    entry_s['title'] = clean_title
-    entry_s['artist'] = clean_artist
-    entry_s['count'] = int(entry_s.get('count', 0)) + 1
-    entry_s['source'] = source
-    rec['songs'][s_key] = entry_s
+        s_key = f'{primary_artist.lower()}::{clean_title.lower()}'
+        entry_s = rec['songs'].get(s_key) or {
+            'title': clean_title,
+            'artist': clean_artist,
+            'count': 0,
+            'source': source,
+        }
+        entry_s['title'] = clean_title
+        entry_s['artist'] = clean_artist
+        entry_s['count'] = int(entry_s.get('count', 0)) + 1
+        entry_s['source'] = source
+        rec['songs'][s_key] = entry_s
 
-    rec['total_plays'] = int(rec.get('total_plays', 0)) + 1
-    rec['last_song'] = {
-        'title': clean_title,
-        'artist': clean_artist,
-        'source': source,
-        'at': _now_iso(),
-    }
-    _save_post_music(tg_id, rec)
-    return True
+        rec['total_plays'] = int(rec.get('total_plays', 0)) + 1
+        rec['last_song'] = {
+            'title': clean_title,
+            'artist': clean_artist,
+            'source': source,
+            'at': _now_iso(),
+        }
+        _save_post_music(uid, rec)
+        return True
 
 
 def save_manual_music_prefs(tg_id, groups_text='', song_text=''):
@@ -3277,17 +3485,98 @@ def clear_auto_music_stats(tg_id):
 
 
 def clear_hashtag_post_stats(tg_id):
-    rec = _load_post_music(tg_id)
-    rec['posts_total'] = {k: 0 for k in POST_HASHTAG_KEYS}
-    rec['posts_week'] = {k: 0 for k in POST_HASHTAG_KEYS}
-    rec['dedup_media_groups'] = []
-    _save_post_music(tg_id, rec)
+    uid = int(tg_id)
+    wk = _current_week_key()
+    base_wp = int(_get_wallet_week_posts_map(wk).get(uid, 0) or 0)
+    with _locked_setting_tx(f'postmusic:{uid}'):
+        rec = _load_post_music(uid)
+        rec['posts_total'] = {k: 0 for k in POST_HASHTAG_KEYS}
+        rec['posts_month'] = {k: 0 for k in POST_HASHTAG_KEYS}
+        rec['posts_week'] = {k: 0 for k in POST_HASHTAG_KEYS}
+        rec['recent_dedup'] = [t for t in (rec.get('recent_dedup') or []) if not str(t).startswith(('mg:', 'msg:'))]
+        rec['cleared_week_key'] = wk
+        rec['wallet_posts_baseline'] = base_wp
+        _save_post_music(uid, rec)
+        return rec
+
+
+def staff_adjust_hashtag_posts(target_tg_id, tag='ig', delta=1, actor_tg_id=0, actor_label='', note=''):
+    """Suma o ajusta manualmente posts de la semana/mes para una Idol (retroactivo o corrección Staff)."""
+    uid = int(target_tg_id or 0)
+    if not uid:
+        return None
+    norm_tag = str(tag or 'ig').strip().lower()
+    if norm_tag not in POST_HASHTAG_KEYS:
+        norm_tag = 'ig'
+    try:
+        chg = int(delta)
+    except (TypeError, ValueError):
+        chg = 1
+    if chg == 0:
+        return None
+
+    wk = _current_week_key()
+    cur_wp = int(_get_wallet_week_posts_map(wk).get(uid, 0) or 0) if chg < 0 else 0
+    with _locked_setting_tx(f'postmusic:{uid}'):
+        rec = _load_post_music(uid)
+        for bucket in ('posts_week', 'posts_month', 'posts_total'):
+            cur = int(rec[bucket].get(norm_tag, 0) or 0)
+            rec[bucket][norm_tag] = max(0, cur + chg)
+        if chg < 0:
+            rec['cleared_week_key'] = wk
+            rec['wallet_posts_baseline'] = cur_wp
+        _save_post_music(uid, rec)
+
+    if chg > 0:
+        try:
+            record_group_activity(uid, is_group_msg=False)
+        except Exception:
+            pass
+
+    try:
+        AdminAuditLog.objects.create(
+            admin_tg_id=int(actor_tg_id or 0),
+            action='ADJUST_POST_COUNT',
+            target_tg_id=uid,
+            details=f"{'+' if chg > 0 else ''}{chg} post(s) #{norm_tag.capitalize()}" + (f" · {note}" if note else ""),
+        )
+    except Exception:
+        pass
     return rec
+
+
+def _effective_wallet_week_posts(rec, wallet_pv, week_key):
+    wp_v = int(wallet_pv or 0)
+    if wp_v <= 0:
+        return 0
+    if isinstance(rec, dict) and rec.get('cleared_week_key') == week_key:
+        base = int(rec.get('wallet_posts_baseline', 0) or 0)
+        return max(0, wp_v - base)
+    return wp_v
+
+
+def _get_wallet_week_posts_map(week_key=None):
+    wk = week_key or _current_week_key()
+    raw = _get_json('celestia_stars_wallets_v1', {})
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k_uid, w in raw.items():
+        if not str(k_uid).isdigit() or not isinstance(w, dict):
+            continue
+        if w.get('week_key') != wk:
+            continue
+        wc = w.get('week_counts') if isinstance(w.get('week_counts'), dict) else {}
+        pv = int(wc.get('posts_valid', 0) or 0)
+        if pv > 0:
+            out[int(k_uid)] = pv
+    return out
 
 
 def get_member_profile_summary(tg_id):
     """Devuelve resumen listo para /perfil y para el Portal (posts por hashtag + top música)."""
-    rec = _load_post_music(tg_id)
+    uid = int(tg_id)
+    rec = _load_post_music(uid)
     top_artists = sorted(
         rec['artists'].values(),
         key=lambda x: (-int(x.get('count', 0)), x.get('name', '').lower())
@@ -3301,15 +3590,26 @@ def get_member_profile_summary(tg_id):
     for item in top_artists:
         item['pct'] = max(12, min(100, int(round((int(item.get('count', 0)) / max(1, max_artist_count)) * 100))))
 
-    posts_total = rec['posts_total']
-    posts_month = rec['posts_month']
-    posts_week = rec['posts_week']
+    posts_total = dict(rec['posts_total'])
+    posts_month = dict(rec['posts_month'])
+    posts_week = dict(rec['posts_week'])
     total_posts_all = sum(int(posts_total.get(k, 0)) for k in POST_HASHTAG_KEYS)
     month_posts_all = sum(int(posts_month.get(k, 0)) for k in POST_HASHTAG_KEYS)
     week_posts_all = sum(int(posts_week.get(k, 0)) for k in POST_HASHTAG_KEYS)
 
+    week_key = _current_week_key()
+    w_pv = _effective_wallet_week_posts(rec, _get_wallet_week_posts_map(week_key).get(uid, 0), week_key)
+    if w_pv > week_posts_all:
+        diff = w_pv - week_posts_all
+        posts_week['ig'] = int(posts_week.get('ig', 0)) + diff
+        posts_month['ig'] = int(posts_month.get('ig', 0)) + diff
+        posts_total['ig'] = int(posts_total.get('ig', 0)) + diff
+        week_posts_all = w_pv
+        month_posts_all = max(month_posts_all, w_pv)
+        total_posts_all = max(total_posts_all, w_pv)
+
     return {
-        'tg_id': int(tg_id),
+        'tg_id': uid,
         'posts_total': posts_total,
         'posts_month': posts_month,
         'posts_week': posts_week,
@@ -3331,6 +3631,7 @@ def get_all_post_music_map():
     """Carga en UNA sola consulta SQL los posts por hashtag y gustos musicales de todos los miembros."""
     week_key = _current_week_key()
     month_key = _current_act_month_key()
+    wallet_week_posts = _get_wallet_week_posts_map(week_key)
     result = {}
     for row in KingdomSetting.objects.filter(key__startswith='postmusic:'):
         try:
@@ -3338,14 +3639,28 @@ def get_all_post_music_map():
             rec = json.loads(row.value)
         except Exception:
             continue
-        posts_total = rec.get('posts_total') or {k: 0 for k in POST_HASHTAG_KEYS}
-        posts_week = rec.get('posts_week') if rec.get('week_key') == week_key else {k: 0 for k in POST_HASHTAG_KEYS}
+        posts_total = dict(rec.get('posts_total') or {k: 0 for k in POST_HASHTAG_KEYS})
+        posts_week = dict(rec.get('posts_week') if rec.get('week_key') == week_key else {k: 0 for k in POST_HASHTAG_KEYS})
         if rec.get('month_key') == month_key and isinstance(rec.get('posts_month'), dict):
-            posts_month = rec.get('posts_month')
+            posts_month = dict(rec.get('posts_month'))
         elif not rec.get('month_key') and rec.get('week_key') == week_key:
-            posts_month = posts_week
+            posts_month = dict(posts_week)
         else:
             posts_month = {k: 0 for k in POST_HASHTAG_KEYS}
+
+        w_posts = sum(int(posts_week.get(k, 0)) for k in POST_HASHTAG_KEYS)
+        m_posts = sum(int(posts_month.get(k, 0)) for k in POST_HASHTAG_KEYS)
+        t_posts = sum(int(posts_total.get(k, 0)) for k in POST_HASHTAG_KEYS)
+        wp_v = _effective_wallet_week_posts(rec, wallet_week_posts.get(uid, 0), week_key)
+        if wp_v > w_posts:
+            diff = wp_v - w_posts
+            posts_week['ig'] = int(posts_week.get('ig', 0)) + diff
+            posts_month['ig'] = int(posts_month.get('ig', 0)) + diff
+            posts_total['ig'] = int(posts_total.get('ig', 0)) + diff
+            w_posts = wp_v
+            m_posts = max(m_posts, wp_v)
+            t_posts = max(t_posts, wp_v)
+
         artists_dict = rec.get('artists') or {}
         songs_dict = rec.get('songs') or {}
         top_artist = ''
@@ -3363,12 +3678,24 @@ def get_all_post_music_map():
             'posts_total': posts_total,
             'posts_month': posts_month,
             'posts_week': posts_week,
-            'total_posts': sum(int(posts_total.get(k, 0)) for k in POST_HASHTAG_KEYS),
-            'month_posts': sum(int(posts_month.get(k, 0)) for k in POST_HASHTAG_KEYS),
-            'week_posts': sum(int(posts_week.get(k, 0)) for k in POST_HASHTAG_KEYS),
+            'total_posts': t_posts,
+            'month_posts': m_posts,
+            'week_posts': w_posts,
             'fav_artist': top_artist or manual_groups_csv,
             'fav_track': top_song or manual_song,
         }
+    for uid_w, wp_v in wallet_week_posts.items():
+        if uid_w not in result and wp_v > 0:
+            result[uid_w] = {
+                'posts_total': {'ig': wp_v, 'of': 0, 'hot': 0, 'antojo': 0},
+                'posts_month': {'ig': wp_v, 'of': 0, 'hot': 0, 'antojo': 0},
+                'posts_week': {'ig': wp_v, 'of': 0, 'hot': 0, 'antojo': 0},
+                'total_posts': wp_v,
+                'month_posts': wp_v,
+                'week_posts': wp_v,
+                'fav_artist': '',
+                'fav_track': '',
+            }
     return result
 
 
@@ -6010,36 +6337,156 @@ def _default_rp_user_stat():
     }
 
 
+def _week_key_for_dt(dt):
+    try:
+        loc = timezone.localtime(dt)
+    except Exception:
+        loc = dt
+    iso = loc.isocalendar()
+    return f"{iso[0]}-W{iso[1]:02d}"
+
+
+def _month_key_for_dt(dt):
+    try:
+        loc = timezone.localtime(dt)
+    except Exception:
+        loc = dt
+    return loc.strftime('%Y-%m')
+
+
+def _get_wallet_week_rp_map(week_key=None):
+    wk = week_key or _current_week_key()
+    raw = _get_json('celestia_stars_wallets_v1', {})
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k_uid, w in raw.items():
+        if not str(k_uid).isdigit() or not isinstance(w, dict):
+            continue
+        if w.get('week_key') != wk:
+            continue
+        wc = w.get('week_counts') if isinstance(w.get('week_counts'), dict) else {}
+        rv = int(wc.get('rp_valid', 0) or 0)
+        if rv > 0:
+            out[int(k_uid)] = rv
+    return out
+
+
+def _build_rp_session_floors_map(wk=None, mk=None, sessions=None):
+    """
+    Calcula pisos seguros de estadísticas de rol directamente desde celestia_rp_sessions_v1
+    (incluye estados 'completed' y 'rated', además de duo_partner_uid y client_tg_id).
+    """
+    cur_wk = wk or _current_week_key()
+    cur_mk = mk or _current_act_month_key()
+    src = sessions if isinstance(sessions, dict) else (_load_rp_sessions() or {})
+    floors = {}
+
+    def _slot(uid_val):
+        uid_i = int(uid_val or 0)
+        if uid_i not in floors:
+            floors[uid_i] = {
+                'idol_sessions': 0,
+                'idol_minutes': 0,
+                'idol_week_sessions': 0,
+                'idol_week_minutes': 0,
+                'idol_month_sessions': 0,
+                'idol_month_minutes': 0,
+                'client_sessions': 0,
+                'client_minutes': 0,
+                'client_week_minutes': 0,
+                'ratings_count': 0,
+                'ratings_sum': 0,
+                'by_idol': {},
+            }
+        return floors[uid_i]
+
+    for s in src.values():
+        if not isinstance(s, dict) or s.get('status') not in ('completed', 'rated'):
+            continue
+        dt = _parse_iso(s.get('ended_at')) or _parse_iso(s.get('started_at')) or _parse_iso(s.get('created_at'))
+        s_mk = _month_key_for_dt(dt) if dt is not None else ''
+        s_wk = _week_key_for_dt(dt) if dt is not None else ''
+        dur_secs = int(s.get('duration_seconds') or 0)
+        dur_mins = int(s.get('duration_minutes') or 0)
+        if not dur_mins and dur_secs >= 30:
+            dur_mins = max(1, int(round(dur_secs / 60.0)))
+
+        idol_uid = int(s.get('idol_tg_id') or 0)
+        client_uid = int(s.get('client_tg_id') or 0)
+        duo_uid = int(s.get('duo_partner_uid') or 0)
+        stage_k = (s.get('idol_stage_name') or '').strip().lower()
+
+        if idol_uid > 0:
+            sl = _slot(idol_uid)
+            sl['idol_sessions'] += 1
+            sl['idol_minutes'] += dur_mins
+            if s_wk == cur_wk:
+                sl['idol_week_sessions'] += 1
+                sl['idol_week_minutes'] += dur_mins
+            if s_mk == cur_mk:
+                sl['idol_month_sessions'] += 1
+                sl['idol_month_minutes'] += dur_mins
+            if s.get('rating') is not None:
+                try:
+                    rv = int(s.get('rating'))
+                    if 1 <= rv <= 10:
+                        sl['ratings_count'] += 1
+                        sl['ratings_sum'] += rv
+                except (TypeError, ValueError):
+                    pass
+            if stage_k:
+                sub = sl['by_idol'].setdefault(stage_k, {
+                    'sessions': 0,
+                    'minutes': 0,
+                    'week_minutes': 0,
+                    'month_sessions': 0,
+                    'month_minutes': 0,
+                })
+                sub['sessions'] += 1
+                sub['minutes'] += dur_mins
+                if s_wk == cur_wk:
+                    sub['week_minutes'] += dur_mins
+                if s_mk == cur_mk:
+                    sub['month_sessions'] += 1
+                    sub['month_minutes'] += dur_mins
+
+        if duo_uid > 0 and duo_uid != idol_uid and duo_uid != client_uid:
+            dl = _slot(duo_uid)
+            dl['idol_sessions'] += 1
+            dl['idol_minutes'] += dur_mins
+            if s_wk == cur_wk:
+                dl['idol_week_sessions'] += 1
+                dl['idol_week_minutes'] += dur_mins
+            if s_mk == cur_mk:
+                dl['idol_month_sessions'] += 1
+                dl['idol_month_minutes'] += dur_mins
+
+        if client_uid > 0 and client_uid != idol_uid and client_uid != duo_uid:
+            cl = _slot(client_uid)
+            cl['client_sessions'] += 1
+            cl['client_minutes'] += dur_mins
+            if s_wk == cur_wk:
+                cl['client_week_minutes'] += dur_mins
+
+    return floors
+
+
 def _count_completed_rp_sessions_by_idol_month(month_key=None):
-    """Cuenta sesiones completadas como Idol en el mes dado desde celestia_rp_sessions_v1 (respaldo para filas previas sin month_key)."""
+    """Cuenta sesiones completadas/calificadas como Idol o Dúo en el mes dado desde celestia_rp_sessions_v1."""
     mk = month_key or _current_act_month_key()
-    counts = {}
-    for s in (_load_rp_sessions() or {}).values():
-        if not isinstance(s, dict) or s.get('status') != 'completed':
-            continue
-        dt = _parse_iso(s.get('ended_at')) or _parse_iso(s.get('created_at'))
-        if dt is None:
-            continue
-        try:
-            s_mk = timezone.localtime(dt).strftime('%Y-%m')
-        except Exception:
-            s_mk = dt.strftime('%Y-%m')
-        if s_mk != mk:
-            continue
-        uid = int(s.get('idol_tg_id') or 0)
-        if uid > 0:
-            counts[uid] = counts.get(uid, 0) + 1
-    return counts
+    floors = _build_rp_session_floors_map(mk=mk)
+    return {uid: fl['idol_month_sessions'] for uid, fl in floors.items() if fl['idol_month_sessions'] > 0}
 
 
-def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None):
-    wk = _current_week_key()
+def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None, wk=None, session_floor=None, wallet_week_rp=0):
+    cur_wk = wk or _current_week_key()
     cur_mk = mk or _current_act_month_key()
     raw_dict = raw_row if isinstance(raw_row, dict) else {}
     raw_mk = raw_dict.get('month_key') or ''
     r = dict(_default_rp_user_stat())
     r.update(raw_dict)
-    if r.get('week_key') != wk:
+    if r.get('week_key') != cur_wk:
         r['idol_week_minutes'] = 0
         r['idol_week_sessions'] = 0
         r['client_week_minutes'] = 0
@@ -6052,28 +6499,67 @@ def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None):
     else:
         idol_msess = 0
         idol_mmins = 0
-    cnt = int(r.get('ratings_count', 0) or 0)
-    rsum = int(r.get('ratings_sum', 0) or 0)
-    avg = round(rsum / cnt, 1) if cnt > 0 else None
+
+    idol_sess = int(r.get('idol_sessions', 0) or 0)
     idol_mins = int(r.get('idol_minutes', 0) or 0)
+    idol_wsess = int(r.get('idol_week_sessions', 0) or 0)
     idol_wmins = int(r.get('idol_week_minutes', 0) or 0)
+    client_sess = int(r.get('client_sessions', 0) or 0)
     client_mins = int(r.get('client_minutes', 0) or 0)
     client_wmins = int(r.get('client_week_minutes', 0) or 0)
+    cnt = int(r.get('ratings_count', 0) or 0)
+    rsum = int(r.get('ratings_sum', 0) or 0)
+
+    fl = session_floor if isinstance(session_floor, dict) else None
+    if fl:
+        idol_sess = max(idol_sess, int(fl.get('idol_sessions', 0) or 0))
+        idol_mins = max(idol_mins, int(fl.get('idol_minutes', 0) or 0))
+        idol_wsess = max(idol_wsess, int(fl.get('idol_week_sessions', 0) or 0))
+        idol_wmins = max(idol_wmins, int(fl.get('idol_week_minutes', 0) or 0))
+        idol_msess = max(idol_msess, int(fl.get('idol_month_sessions', 0) or 0))
+        idol_mmins = max(idol_mmins, int(fl.get('idol_month_minutes', 0) or 0))
+        client_sess = max(client_sess, int(fl.get('client_sessions', 0) or 0))
+        client_mins = max(client_mins, int(fl.get('client_minutes', 0) or 0))
+        client_wmins = max(client_wmins, int(fl.get('client_week_minutes', 0) or 0))
+        if int(fl.get('ratings_count', 0) or 0) > cnt:
+            cnt = int(fl.get('ratings_count', 0) or 0)
+            rsum = int(fl.get('ratings_sum', 0) or 0)
+
+    wrp = max(0, int(wallet_week_rp or 0))
+    if wrp > 0:
+        idol_wsess = max(idol_wsess, wrp)
+        idol_msess = max(idol_msess, wrp)
+        idol_sess = max(idol_sess, wrp)
+
+    avg = round(rsum / cnt, 1) if cnt > 0 else None
 
     by_idol_enriched = {}
     raw_by_idol = r.get('by_idol') if isinstance(r.get('by_idol'), dict) else {}
-    for k_name, sub in raw_by_idol.items():
-        if not isinstance(sub, dict):
-            continue
+    fl_by_idol = (fl.get('by_idol') if fl and isinstance(fl.get('by_idol'), dict) else {})
+    all_stage_keys = set(k.lower() for k in raw_by_idol.keys()) | set(fl_by_idol.keys())
+    raw_by_idol_low = {str(k).lower(): v for k, v in raw_by_idol.items() if isinstance(v, dict)}
+    for k_low in all_stage_keys:
+        sub = raw_by_idol_low.get(k_low) or {}
+        fsub = fl_by_idol.get(k_low) or {}
         scnt = int(sub.get('ratings_count', 0) or 0)
         ssum = int(sub.get('ratings_sum', 0) or 0)
         savg = round(ssum / scnt, 1) if scnt > 0 else None
-        smins = int(sub.get('minutes', 0) or 0)
-        swmins = int(sub.get('week_minutes', 0) or 0) if sub.get('week_key') == wk else 0
-        sm_sess = int(sub.get('month_sessions', 0) or 0) if sub.get('month_key') == cur_mk else 0
-        sm_mins = int(sub.get('month_minutes', 0) or 0) if sub.get('month_key') == cur_mk else 0
-        by_idol_enriched[k_name.lower()] = {
-            'sessions': int(sub.get('sessions', 0) or 0),
+        ssess = max(int(sub.get('sessions', 0) or 0), int(fsub.get('sessions', 0) or 0))
+        smins = max(int(sub.get('minutes', 0) or 0), int(fsub.get('minutes', 0) or 0))
+        swmins = max(
+            int(sub.get('week_minutes', 0) or 0) if sub.get('week_key') == cur_wk else 0,
+            int(fsub.get('week_minutes', 0) or 0),
+        )
+        sm_sess = max(
+            int(sub.get('month_sessions', 0) or 0) if sub.get('month_key') == cur_mk else 0,
+            int(fsub.get('month_sessions', 0) or 0),
+        )
+        sm_mins = max(
+            int(sub.get('month_minutes', 0) or 0) if sub.get('month_key') == cur_mk else 0,
+            int(fsub.get('month_minutes', 0) or 0),
+        )
+        by_idol_enriched[k_low] = {
+            'sessions': ssess,
             'minutes': smins,
             'hours_str': format_rp_minutes(smins),
             'week_minutes': swmins,
@@ -6087,12 +6573,12 @@ def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None):
         }
 
     return {
-        'idol_sessions': int(r.get('idol_sessions', 0) or 0),
+        'idol_sessions': idol_sess,
         'idol_minutes': idol_mins,
         'idol_hours_str': format_rp_minutes(idol_mins),
         'idol_week_minutes': idol_wmins,
         'idol_week_hours_str': format_rp_minutes(idol_wmins),
-        'idol_week_sessions': int(r.get('idol_week_sessions', 0) or 0),
+        'idol_week_sessions': idol_wsess,
         'idol_month_sessions': idol_msess,
         'idol_month_minutes': idol_mmins,
         'idol_month_hours_str': format_rp_minutes(idol_mmins),
@@ -6103,7 +6589,7 @@ def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None):
         'last_ratings': list(r.get('last_ratings') or [])[:10],
         'recent_reviews': list(r.get('recent_reviews') or [])[:8],
         'by_idol': by_idol_enriched,
-        'client_sessions': int(r.get('client_sessions', 0) or 0),
+        'client_sessions': client_sess,
         'client_minutes': client_mins,
         'client_hours_str': format_rp_minutes(client_mins),
         'client_week_minutes': client_wmins,
@@ -6114,32 +6600,48 @@ def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None):
 
 def get_rp_user_stats(tg_id):
     uid = int(tg_id)
+    wk = _current_week_key()
     mk = _current_act_month_key()
     stats = _load_rp_stats_raw()
     raw_row = stats.get(str(uid))
-    legacy_cnt = None
-    if not isinstance(raw_row, dict) or not raw_row.get('month_key'):
-        legacy_cnt = _count_completed_rp_sessions_by_idol_month(mk).get(uid, 0)
-    return _enrich_rp_stat_row(raw_row, legacy_month_sessions=legacy_cnt, mk=mk)
+    floors = _build_rp_session_floors_map(wk=wk, mk=mk)
+    fl = floors.get(uid)
+    wallet_week_rp = _get_wallet_week_rp_map(wk).get(uid, 0)
+    legacy_cnt = fl['idol_month_sessions'] if fl else 0
+    return _enrich_rp_stat_row(
+        raw_row,
+        legacy_month_sessions=legacy_cnt,
+        mk=mk,
+        wk=wk,
+        session_floor=fl,
+        wallet_week_rp=wallet_week_rp,
+    )
 
 
 def get_all_rp_stats_map():
-    """Carga en UNA sola consulta las estadísticas de rol, reseñas y calificaciones de todos los miembros."""
+    """Carga en UNA sola consulta las estadísticas de rol, reseñas y calificaciones conciliadas con las sesiones reales."""
+    wk = _current_week_key()
     mk = _current_act_month_key()
     stats = _load_rp_stats_raw()
-    needs_legacy = any(
-        isinstance(v, dict) and not v.get('month_key')
-        for k, v in stats.items() if str(k).isdigit()
-    )
-    legacy_counts = _count_completed_rp_sessions_by_idol_month(mk) if needs_legacy else {}
-    out = {}
-    for k, v in stats.items():
+    floors = _build_rp_session_floors_map(wk=wk, mk=mk)
+    wallet_rp_map = _get_wallet_week_rp_map(wk)
+    all_uids = set()
+    for k in stats.keys():
         if str(k).isdigit():
-            uid = int(k)
-            out[uid] = _enrich_rp_stat_row(v, legacy_month_sessions=legacy_counts.get(uid), mk=mk)
-    for uid, cnt in legacy_counts.items():
-        if uid not in out and cnt > 0:
-            out[uid] = _enrich_rp_stat_row(None, legacy_month_sessions=cnt, mk=mk)
+            all_uids.add(int(k))
+    all_uids.update(floors.keys())
+    all_uids.update(wallet_rp_map.keys())
+    out = {}
+    for uid in all_uids:
+        fl = floors.get(uid)
+        out[uid] = _enrich_rp_stat_row(
+            stats.get(str(uid)),
+            legacy_month_sessions=(fl['idol_month_sessions'] if fl else 0),
+            mk=mk,
+            wk=wk,
+            session_floor=fl,
+            wallet_week_rp=wallet_rp_map.get(uid, 0),
+        )
     return out
 
 
@@ -6476,11 +6978,18 @@ def _expire_stale_rp_sessions(sessions):
         elif st == 'in_progress':
             dt = _parse_iso(s.get('started_at'))
             if dt and (now - dt).total_seconds() > close_hrs * 3600:
+                dur_mins = close_hrs * 60
                 s['status'] = 'completed'
                 s['close_reason'] = 'auto_closed'
                 s['ended_at'] = _now_iso()
                 s['duration_seconds'] = close_hrs * 3600
                 s['can_rate'] = True
+                if not s.get('stats_credited'):
+                    s['stats_credited'] = True
+                    try:
+                        _credit_rp_session_stats(s, dur_mins)
+                    except Exception:
+                        pass
                 changed = True
     return changed
 
@@ -6498,114 +7007,122 @@ def run_rp_auto_cleanup():
     remind_hrs = max(1, int(cfg.get('active_remind_hours', 4) or 4))
     close_hrs = max(remind_hrs + 1, int(cfg.get('auto_close_active_hours', 6) or 6))
 
-    sessions = _load_rp_sessions()
-    now = timezone.now()
-    changed = False
-    stats_changed = False
-    summary = {'expired': 0, 'reminded': 0, 'auto_closed': 0}
+    pending_card_updates = []
+    pending_dms = []
+    pending_star_awards = []
 
-    for sid, s in list(sessions.items()):
-        if not isinstance(s, dict):
-            continue
-        st = s.get('status')
+    with _locked_setting_tx('celestia_rp_sessions_v1'):
+        sessions = _load_rp_sessions()
+        now = timezone.now()
+        changed = False
+        stats_changed = False
+        summary = {'expired': 0, 'reminded': 0, 'auto_closed': 0}
 
-        # 1. Expirar available / seeking / requested / accepted sin actividad
-        if st in ('available', 'seeking', 'requested', 'accepted'):
-            ref_iso = (
-                s.get('accepted_at') if st == 'accepted'
-                else s.get('requested_at') if st == 'requested'
-                else s.get('created_at')
-            ) or s.get('created_at')
-            dt = _parse_iso(ref_iso)
-            if dt and (now - dt).total_seconds() >= exp_hrs * 3600:
-                prev_st = st
-                s['status'] = 'cancelled'
-                s['close_reason'] = 'auto_expired'
-                s['ended_at'] = _now_iso()
-                changed = True
-                summary['expired'] += 1
-                try:
-                    if s.get('chat_id') and s.get('message_id'):
-                        txt, kb = render_rp_card_payload(s)
-                        update_rp_card_message(s, text=txt, inline_keyboard=kb)
-                except Exception:
-                    pass
-                try:
+        for sid, s in list(sessions.items()):
+            if not isinstance(s, dict):
+                continue
+            st = s.get('status')
+
+            # 1. Expirar available / seeking / requested / accepted sin actividad
+            if st in ('available', 'seeking', 'requested', 'accepted'):
+                ref_iso = (
+                    s.get('accepted_at') if st == 'accepted'
+                    else s.get('requested_at') if st == 'requested'
+                    else s.get('created_at')
+                ) or s.get('created_at')
+                dt = _parse_iso(ref_iso)
+                if dt and (now - dt).total_seconds() >= exp_hrs * 3600:
+                    prev_st = st
+                    s['status'] = 'cancelled'
+                    s['close_reason'] = 'auto_expired'
+                    s['ended_at'] = _now_iso()
+                    changed = True
+                    summary['expired'] += 1
+                    pending_card_updates.append(dict(s))
                     if prev_st == 'seeking' and s.get('client_tg_id'):
-                        send_telegram_msg(
-                            chat_id=s['client_tg_id'],
-                            text=f"⏰ Tu búsqueda de rol <b>#{s['id']}</b> se cerró automáticamente tras {exp_hrs}h sin reclamo. Puedes abrir otra con <code>/buscorol</code> cuando quieras.",
-                        )
+                        pending_dms.append((
+                            s['client_tg_id'],
+                            f"⏰ Tu búsqueda de rol <b>#{s['id']}</b> se cerró automáticamente tras {exp_hrs}h sin reclamo. Puedes abrir otra con <code>/buscorol</code> cuando quieras.",
+                        ))
                     elif s.get('idol_tg_id'):
-                        send_telegram_msg(
-                            chat_id=s['idol_tg_id'],
-                            text=f"⏰ Tu tarjeta de cita <b>#{s['id']}</b> ({py_html.escape(s.get('idol_name') or 'Idol')}) expiró automáticamente tras {exp_hrs}h sin iniciar rol. Usa <code>/disponible</code> cuando vuelvas a estar libre.",
-                        )
-                except Exception:
-                    pass
-                continue
+                        pending_dms.append((
+                            s['idol_tg_id'],
+                            f"⏰ Tu tarjeta de cita <b>#{s['id']}</b> ({py_html.escape(s.get('idol_name') or 'Idol')}) expiró automáticamente tras {exp_hrs}h sin iniciar rol. Usa <code>/disponible</code> cuando vuelvas a estar libre.",
+                        ))
+                    continue
 
-        # 2. Recordar o auto-cerrar roles activos olvidados
-        if st == 'in_progress':
-            dt = _parse_iso(s.get('started_at'))
-            if not dt:
-                continue
-            elapsed_secs = (now - dt).total_seconds()
-            if elapsed_secs >= close_hrs * 3600:
-                dur_secs = close_hrs * 3600
-                dur_mins = close_hrs * 60
-                min_m = int(cfg.get('min_minutes_to_rate', 5) or 0)
-                s['status'] = 'completed'
-                s['close_reason'] = 'auto_closed'
-                s['ended_at'] = _now_iso()
-                s['duration_seconds'] = dur_secs
-                s['can_rate'] = (dur_secs >= min_m * 60)
-                changed = True
-                stats_changed = True
-                summary['auto_closed'] += 1
-                _credit_rp_session_stats(s, dur_mins)
-                try:
-                    if s.get('chat_id') and s.get('message_id'):
-                        txt, kb = render_rp_card_payload(s)
-                        update_rp_card_message(s, text=txt, inline_keyboard=kb)
-                except Exception:
-                    pass
-                for uid_n in {int(s.get('idol_tg_id') or 0), int(s.get('client_tg_id') or 0)}:
-                    if uid_n:
-                        try:
-                            send_telegram_msg(
-                                chat_id=uid_n,
-                                text=(
+            # 2. Recordar o auto-cerrar roles activos olvidados
+            if st == 'in_progress':
+                dt = _parse_iso(s.get('started_at'))
+                if not dt:
+                    continue
+                elapsed_secs = (now - dt).total_seconds()
+                if elapsed_secs >= close_hrs * 3600:
+                    dur_secs = close_hrs * 3600
+                    dur_mins = close_hrs * 60
+                    min_m = int(cfg.get('min_minutes_to_rate', 5) or 0)
+                    s['status'] = 'completed'
+                    s['close_reason'] = 'auto_closed'
+                    s['ended_at'] = _now_iso()
+                    s['duration_seconds'] = dur_secs
+                    s['can_rate'] = (dur_secs >= min_m * 60)
+                    changed = True
+                    stats_changed = True
+                    summary['auto_closed'] += 1
+                    if not s.get('stats_credited'):
+                        s['stats_credited'] = True
+                        _credit_rp_session_stats(s, dur_mins)
+                    pending_star_awards.append(dict(s))
+                    pending_card_updates.append(dict(s))
+                    for uid_n in {int(s.get('idol_tg_id') or 0), int(s.get('duo_partner_uid') or 0), int(s.get('client_tg_id') or 0)}:
+                        if uid_n:
+                            pending_dms.append((
+                                uid_n,
+                                (
                                     f"⏰ El rol <b>#{s['id']}</b> ({py_html.escape(s.get('idol_name') or 'Idol')} × {py_html.escape(s.get('client_handle') or 'Cliente')}) "
                                     f"se cerró automáticamente al alcanzar el máximo de {close_hrs}h activas. "
                                     f"El cliente ya puede calificarlo (1–10) en la tarjeta del tema de Citas."
                                 ),
-                            )
-                        except Exception:
-                            pass
-            elif elapsed_secs >= remind_hrs * 3600 and not s.get('reminded_at'):
-                s['reminded_at'] = _now_iso()
-                changed = True
-                summary['reminded'] += 1
-                for uid_n in {int(s.get('idol_tg_id') or 0), int(s.get('client_tg_id') or 0)}:
-                    if uid_n:
-                        try:
-                            send_telegram_msg(
-                                chat_id=uid_n,
-                                text=(
+                            ))
+                elif elapsed_secs >= remind_hrs * 3600 and not s.get('reminded_at'):
+                    s['reminded_at'] = _now_iso()
+                    changed = True
+                    summary['reminded'] += 1
+                    for uid_n in {int(s.get('idol_tg_id') or 0), int(s.get('duo_partner_uid') or 0), int(s.get('client_tg_id') or 0)}:
+                        if uid_n:
+                            pending_dms.append((
+                                uid_n,
+                                (
                                     f"⏰ <b>Recordatorio de Rol #{s['id']}</b>\n"
                                     f"Llevan más de <b>{remind_hrs}h</b> con el rol activo. "
                                     f"Si ya terminaron, toquen <b>⏹️ Finalizar Rol</b> en el tema de Citas o escriban <code>/finrol</code> "
                                     f"(se cerrará automáticamente al llegar a {close_hrs}h)."
                                 ),
-                            )
-                        except Exception:
-                            pass
+                            ))
 
-    if changed:
-        _save_rp_sessions(sessions)
+        if changed:
+            _save_rp_sessions(sessions)
+
     if stats_changed:
         invalidate_directory_cache()
+    for s_aw in pending_star_awards:
+        try:
+            from core import stars_store
+            stars_store.award_rp_completion_stars(s_aw)
+        except Exception:
+            pass
+    for s_up in pending_card_updates:
+        try:
+            if s_up.get('chat_id') and s_up.get('message_id'):
+                txt, kb = render_rp_card_payload(s_up)
+                update_rp_card_message(s_up, text=txt, inline_keyboard=kb)
+        except Exception:
+            pass
+    for uid_n, txt_dm in pending_dms:
+        try:
+            send_telegram_msg(chat_id=uid_n, text=txt_dm)
+        except Exception:
+            pass
     return summary
 
 
@@ -6648,7 +7165,7 @@ def find_active_rp_session_for_user(tg_id, statuses=('in_progress', 'accepted', 
         for s in sorted(sessions.values(), key=lambda x: int(x.get('id', 0)) if isinstance(x, dict) else 0, reverse=True):
             if not isinstance(s, dict) or s.get('status') != st:
                 continue
-            if int(s.get('idol_tg_id') or 0) == uid or int(s.get('client_tg_id') or 0) == uid:
+            if int(s.get('idol_tg_id') or 0) == uid or int(s.get('duo_partner_uid') or 0) == uid or int(s.get('client_tg_id') or 0) == uid:
                 return dict(s)
     return None
 
@@ -6972,11 +7489,12 @@ def _credit_rp_session_stats(s, duration_mins):
     mk = _current_act_month_key()
     stats = _load_rp_stats_raw()
     idol_uid = int(s.get('idol_tg_id') or 0)
+    duo_uid = int(s.get('duo_partner_uid') or 0)
     client_uid = int(s.get('client_tg_id') or 0)
     stage_k = (s.get('idol_stage_name') or '').strip().lower()
 
-    if idol_uid:
-        raw_ir = stats.get(str(idol_uid)) if isinstance(stats.get(str(idol_uid)), dict) else {}
+    def _bump_idol_row(target_uid, stage_key=''):
+        raw_ir = stats.get(str(target_uid)) if isinstance(stats.get(str(target_uid)), dict) else {}
         prev_mk = raw_ir.get('month_key') or ''
         ir = dict(_default_rp_user_stat())
         ir.update(raw_ir)
@@ -6996,9 +7514,9 @@ def _credit_rp_session_stats(s, duration_mins):
         ir['idol_month_sessions'] = int(ir.get('idol_month_sessions', 0)) + 1
         ir['idol_month_minutes'] = int(ir.get('idol_month_minutes', 0)) + duration_mins
         ir['last_rp_at'] = _now_iso()
-        if stage_k:
+        if stage_key:
             by_i = dict(ir.get('by_idol') or {})
-            sub = dict(by_i.get(stage_k) or {})
+            sub = dict(by_i.get(stage_key) or {})
             if sub.get('week_key') != wk:
                 sub['week_minutes'] = 0
                 sub['week_key'] = wk
@@ -7011,11 +7529,17 @@ def _credit_rp_session_stats(s, duration_mins):
             sub['week_minutes'] = int(sub.get('week_minutes', 0)) + duration_mins
             sub['month_sessions'] = int(sub.get('month_sessions', 0)) + 1
             sub['month_minutes'] = int(sub.get('month_minutes', 0)) + duration_mins
-            by_i[stage_k] = sub
+            by_i[stage_key] = sub
             ir['by_idol'] = by_i
-        stats[str(idol_uid)] = ir
+        stats[str(target_uid)] = ir
 
-    if client_uid:
+    if idol_uid:
+        _bump_idol_row(idol_uid, stage_key=stage_k)
+
+    if duo_uid and duo_uid != idol_uid and duo_uid != client_uid:
+        _bump_idol_row(duo_uid, stage_key='')
+
+    if client_uid and client_uid != idol_uid and client_uid != duo_uid:
         raw_cr = stats.get(str(client_uid)) if isinstance(stats.get(str(client_uid)), dict) else {}
         cr = dict(_default_rp_user_stat())
         cr.update(raw_cr)
@@ -7038,6 +7562,8 @@ def _credit_rp_session_stats(s, duration_mins):
     try:
         if idol_uid:
             record_group_activity(idol_uid, username=s.get('idol_handle', ''), is_group_msg=False)
+        if duo_uid and duo_uid != idol_uid and duo_uid != client_uid:
+            record_group_activity(duo_uid, username=s.get('duo_partner_handle', ''), is_group_msg=False)
         if client_uid:
             record_group_activity(client_uid, username=s.get('client_handle', ''), is_group_msg=False)
     except Exception:
@@ -7056,8 +7582,9 @@ def finish_rp_session(session_id, actor_tg_id, is_staff=False):
             return None, "Este rol ya fue finalizado."
         return None, "Este rol todavía no ha iniciado."
     idol_uid = int(s.get('idol_tg_id') or 0)
+    duo_uid = int(s.get('duo_partner_uid') or 0)
     client_uid = int(s.get('client_tg_id') or 0)
-    if uid not in (idol_uid, client_uid) and not is_staff:
+    if uid not in (idol_uid, duo_uid, client_uid) and not is_staff:
         return None, "Solo la Idol o el Cliente de esta sesión pueden finalizar el rol."
 
     now = timezone.now()
@@ -7078,9 +7605,12 @@ def finish_rp_session(session_id, actor_tg_id, is_staff=False):
     s['ended_at'] = _now_iso()
     s['duration_seconds'] = duration_secs
     s['can_rate'] = can_rate
+    already_credited = bool(s.get('stats_credited'))
+    s['stats_credited'] = True
     _save_rp_sessions(sessions)
 
-    _credit_rp_session_stats(s, duration_mins)
+    if not already_credited:
+        _credit_rp_session_stats(s, duration_mins)
     invalidate_directory_cache()
     try:
         from core import stars_store
@@ -7182,6 +7712,7 @@ def clear_pending_rp_review(client_tg_id):
         _set_json('celestia_rp_pending_reviews_v1', pending)
 
 
+@_rp_atomic
 def add_rp_session_review(session_id, actor_tg_id, review_text):
     """Guarda una reseña corta opcional (máx 160 chars) en una sesión ya calificada."""
     uid = int(actor_tg_id)
@@ -7302,46 +7833,60 @@ def force_close_rp_session(session_id, staff_tg_id, staff_label='Staff', reason=
     """Permite al Staff forzar el cierre de cualquier cita/rol colgado desde el tema o Panel Staff."""
     from .telegram_notify import edit_message_text
 
-    sessions = _load_rp_sessions()
-    s = sessions.get(str(session_id))
-    if not isinstance(s, dict):
-        return None, "Esa cita ya no existe."
-    st = s.get('status')
-    if st in ('cancelled', 'rated'):
-        return None, "Esta cita ya está cerrada."
+    star_award_snap = None
+    with _locked_setting_tx('celestia_rp_sessions_v1'):
+        sessions = _load_rp_sessions()
+        s = sessions.get(str(session_id))
+        if not isinstance(s, dict):
+            return None, "Esa cita ya no existe."
+        st = s.get('status')
+        if st in ('cancelled', 'rated'):
+            return None, "Esta cita ya está cerrada."
 
-    now = timezone.now()
-    s['close_reason'] = 'staff_forced'
-    s['closed_by'] = str(staff_label or 'Staff')[:60]
-    if reason:
-        s['staff_close_note'] = str(reason).strip()[:140]
-    s['ended_at'] = _now_iso()
+        now = timezone.now()
+        s['close_reason'] = 'staff_forced'
+        s['closed_by'] = str(staff_label or 'Staff')[:60]
+        if reason:
+            s['staff_close_note'] = str(reason).strip()[:140]
+        s['ended_at'] = _now_iso()
 
-    if st == 'in_progress':
-        started_dt = _parse_iso(s.get('started_at')) or now
-        cfg = get_rp_topic_config()
-        max_hrs = max(2, int(cfg.get('auto_close_active_hours', 6) or 6))
-        dur_secs = min(max(1, int((now - started_dt).total_seconds())), max_hrs * 3600)
-        dur_mins = max(1, int(round(dur_secs / 60.0))) if dur_secs >= 30 else 0
-        min_m = int(cfg.get('min_minutes_to_rate', 5) or 0)
-        s['status'] = 'completed'
-        s['duration_seconds'] = dur_secs
-        s['can_rate'] = (dur_secs >= min_m * 60)
-        _save_rp_sessions(sessions)
-        _credit_rp_session_stats(s, dur_mins)
-        invalidate_directory_cache()
-    elif st == 'completed':
-        s['status'] = 'cancelled'
-        s['can_rate'] = False
-        _save_rp_sessions(sessions)
-    else:
-        s['status'] = 'cancelled'
-        _save_rp_sessions(sessions)
+        if st == 'in_progress':
+            started_dt = _parse_iso(s.get('started_at')) or now
+            cfg = get_rp_topic_config()
+            max_hrs = max(2, int(cfg.get('auto_close_active_hours', 6) or 6))
+            dur_secs = min(max(1, int((now - started_dt).total_seconds())), max_hrs * 3600)
+            dur_mins = max(1, int(round(dur_secs / 60.0))) if dur_secs >= 30 else 0
+            min_m = int(cfg.get('min_minutes_to_rate', 5) or 0)
+            s['status'] = 'completed'
+            s['duration_seconds'] = dur_secs
+            s['can_rate'] = (dur_secs >= min_m * 60)
+            already_credited = bool(s.get('stats_credited'))
+            s['stats_credited'] = True
+            _save_rp_sessions(sessions)
+            if not already_credited:
+                _credit_rp_session_stats(s, dur_mins)
+            star_award_snap = dict(s)
+            invalidate_directory_cache()
+        elif st == 'completed':
+            s['status'] = 'cancelled'
+            s['can_rate'] = False
+            _save_rp_sessions(sessions)
+        else:
+            s['status'] = 'cancelled'
+            _save_rp_sessions(sessions)
+        s_snap = dict(s)
+
+    if star_award_snap:
+        try:
+            from core import stars_store
+            stars_store.award_rp_completion_stars(star_award_snap)
+        except Exception:
+            pass
 
     try:
-        if s.get('chat_id') and s.get('message_id'):
-            txt, kb = render_rp_card_payload(s)
-            edit_message_text(s['chat_id'], s['message_id'], txt, inline_keyboard=kb)
+        if s_snap.get('chat_id') and s_snap.get('message_id'):
+            txt, kb = render_rp_card_payload(s_snap)
+            edit_message_text(s_snap['chat_id'], s_snap['message_id'], txt, inline_keyboard=kb)
     except Exception:
         pass
 
@@ -7349,14 +7894,14 @@ def force_close_rp_session(session_id, staff_tg_id, staff_label='Staff', reason=
         AdminAuditLog.objects.create(
             admin_tg_id=int(staff_tg_id),
             action='RP_FORCE_CLOSE',
-            target_tg_id=int(s.get('idol_tg_id') or s.get('client_tg_id') or 0),
-            details=f"Cierre forzado de cita #{s['id']} ({s.get('idol_name') or 'Búsqueda'} × {s.get('client_handle') or '-'})."
+            target_tg_id=int(s_snap.get('idol_tg_id') or s_snap.get('client_tg_id') or 0),
+            details=f"Cierre forzado de cita #{s_snap['id']} ({s_snap.get('idol_name') or 'Búsqueda'} × {s_snap.get('client_handle') or '-'})."
             + (f" Motivo: {reason}" if reason else ""),
         )
     except Exception:
         pass
 
-    return dict(s), ''
+    return s_snap, ''
 
 
 def search_rp_sessions(query='', status_filter='', rating_filter='', limit=40):
@@ -10550,18 +11095,40 @@ def build_member_activity_dossier(tg_id):
         rel_sess = [
             s for s in all_rp_sess.values()
             if isinstance(s, dict) and (
-                int(s.get('idol_tg_id') or 0) == uid or int(s.get('client_tg_id') or 0) == uid
+                int(s.get('idol_tg_id') or 0) == uid
+                or int(s.get('duo_partner_uid') or 0) == uid
+                or int(s.get('client_tg_id') or 0) == uid
             )
         ]
         rel_sess.sort(key=lambda s: int(s.get('id') or 0), reverse=True)
         for s in rel_sess[:4]:
-            is_idol_role = int(s.get('idol_tg_id') or 0) == uid
+            is_main_idol = (int(s.get('idol_tg_id') or 0) == uid)
+            is_duo_idol = (int(s.get('duo_partner_uid') or 0) == uid and not is_main_idol)
+            dur_secs_s = int(s.get('duration_seconds') or 0)
+            dur_mins_s = int(s.get('duration_minutes') or 0)
+            if not dur_mins_s and dur_secs_s >= 30:
+                dur_mins_s = max(1, int(round(dur_secs_s / 60.0)))
+            if s.get('status') in ('completed', 'rated'):
+                dur_lbl = format_rp_minutes(dur_mins_s) if dur_mins_s > 0 else format_rp_duration(dur_secs_s)
+            elif s.get('status') == 'cancelled':
+                dur_lbl = 'Cancelado'
+            else:
+                dur_lbl = 'En curso'
+            if is_duo_idol:
+                role_side = 'Idol (Dúo)'
+                partner_lbl = f"{s.get('client_handle') or 'Cliente'} (con {s.get('idol_stage_name') or s.get('idol_handle') or 'Idol'})"
+            elif is_main_idol:
+                role_side = 'Idol'
+                partner_lbl = s.get('client_handle') or 'Cliente'
+            else:
+                role_side = 'Cliente'
+                partner_lbl = s.get('idol_stage_name') or s.get('idol_handle') or 'Idol'
             recent_rp.append({
                 'id': s.get('id'),
                 'status': s.get('status'),
-                'role_side': 'Idol' if is_idol_role else 'Cliente',
-                'partner_label': s.get('client_handle') if is_idol_role else (s.get('idol_stage_name') or s.get('idol_handle') or 'Idol'),
-                'duration_str': format_rp_minutes(int(s.get('duration_minutes') or 0)) if s.get('duration_minutes') else 'En curso',
+                'role_side': role_side,
+                'partner_label': partner_lbl,
+                'duration_str': dur_lbl,
                 'rating': s.get('rating'),
                 'date_str': (s.get('ended_at') or s.get('created_at') or '')[:10],
             })
@@ -10821,6 +11388,7 @@ AUDIT_ACTION_META = {
     'STAFF_QUICK_NOTICE': ('mod', 'Moderación', 'Aviso Privado DM', '📩', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
     'WARN_IDOL_ACTIVITY': ('mod', 'Moderación', 'Aviso Actividad Idol', '⏳', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
     'WARN_ALL_INACTIVE_IDOLS': ('mod', 'Moderación', 'Avisos Idols Inactivas', '📣', 'bg-amber-400', 'bg-amber-500/20 text-amber-200 border-amber-400/40'),
+    'ADJUST_POST_COUNT': ('idols', 'Idols', 'Ajuste Manual de Posts', '📸', 'bg-emerald-400', 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'),
     'PING_INACTIVE_MEMBER': ('mod', 'Moderación', 'Ping de Actividad', '🔔', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
     'NOTIFY_INACTIVE_MEMBERS': ('mod', 'Moderación', 'Aviso Lote Silenciosos', '📨', 'bg-sky-400', 'bg-sky-500/20 text-sky-200 border-sky-400/40'),
     'DELETE_USER': ('mod', 'Moderación', 'Usuario Eliminado', '🗑️', 'bg-rose-500', 'bg-rose-500/20 text-rose-200 border-rose-400/40'),
