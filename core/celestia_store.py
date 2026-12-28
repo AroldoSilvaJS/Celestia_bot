@@ -8911,6 +8911,48 @@ def get_weekly_trend_summary():
     }
 
 
+def build_weekly_digest_text(cur_wk=None, now_override=None):
+    """Construye el texto HTML del cierre semanal comparativo para Staff (con bloque desplegable si hay muchas pendientes)."""
+    import html as py_html
+    cfg = get_inactivity_auto_config()
+    now_loc = timezone.localtime(now_override or timezone.now())
+    wk_key = cur_wk or _week_key_for_dt(now_loc)
+    trend = get_weekly_trend_summary()
+    wdata = build_weekly_posts_warning_list(
+        skip_staff=bool(cfg.get('skip_staff', True)),
+        cooldown_hours=24,
+    )
+    urgent_list = wdata.get('urgent') or []
+    roles_ok_cnt = len(wdata.get('roles_ok') or [])
+    hiatus_cnt = len(wdata.get('hiatus') or [])
+    newcomer_cnt = len(wdata.get('newcomers') or [])
+    compliant_cnt = int(wdata.get('compliant_count', 0) or 0) + roles_ok_cnt
+
+    lines = [
+        f"📊 <b>CIERRE SEMANAL DE CELESTIA ({py_html.escape(wk_key)})</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"💬 <b>Mensajes chat:</b> {trend['msgs']['current']} <i>({trend['msgs']['delta_str']} vs sem. ant.)</i>",
+        f"👍 <b>Reacciones grupo:</b> {trend['reactions']['current']} <i>({trend['reactions']['delta_str']})</i>",
+        f"📸 <b>Posts de Idols:</b> {trend['posts']['current']} <i>({trend['posts']['delta_str']})</i>",
+        f"🎭 <b>Roles completados:</b> {trend['roles']['current']} <i>({trend['roles']['delta_str']})</i>",
+        f"🎯 <b>Cumplimiento Idols:</b> <b>{trend['compliance']['current']}%</b> <i>({trend['compliance']['delta_str']})</i>",
+        f"   └ ✅ {compliant_cnt} al día · ⚠️ {len(urgent_list)} sin meta · 🌙 {hiatus_cnt} Hiatus · 🌱 {newcomer_cnt} nuevas",
+    ]
+    if urgent_list:
+        lines.append(f"\n⚠️ <b>Idols sin meta semanal ({len(urgent_list)}):</b>")
+        item_lines = [
+            f"• {py_html.escape(u_row['mention_label'])} ({py_html.escape(u_row['idol_names'])}) — {u_row['posts_week']}/{u_row['min_posts_week']}p · {u_row['rp_month_sessions']}r"
+            for u_row in urgent_list[:20]
+        ]
+        if len(item_lines) > 5:
+            lines.append("<blockquote expandable>" + "\n".join(item_lines) + "</blockquote>")
+        else:
+            lines.extend("  " + ln for ln in item_lines)
+    else:
+        lines.append("\n✨ <i>¡Todas las Idols activas cumplieron su meta esta semana!</i>")
+    return "\n".join(lines)
+
+
 def run_scheduled_weekly_monitoring(force_preventive=False, force_digest=False, now_override=None):
     """
     Resúmenes programados (#5):
@@ -8971,37 +9013,7 @@ def run_scheduled_weekly_monitoring(force_preventive=False, force_digest=False, 
     is_sunday_window = (wd == 6 and hr >= 18)
     if (cfg.get('enabled') or force_digest) and cfg.get('weekly_digest_staff_dm', True):
         if force_digest or (is_sunday_window and cfg.get('last_sunday_digest_week') != cur_wk):
-            trend = get_weekly_trend_summary()
-            wdata = build_weekly_posts_warning_list(
-                skip_staff=bool(cfg.get('skip_staff', True)),
-                cooldown_hours=24,
-            )
-            urgent_list = wdata.get('urgent') or []
-            roles_ok_cnt = len(wdata.get('roles_ok') or [])
-            hiatus_cnt = len(wdata.get('hiatus') or [])
-            newcomer_cnt = len(wdata.get('newcomers') or [])
-            compliant_cnt = int(wdata.get('compliant_count', 0) or 0) + roles_ok_cnt
-
-            lines = [
-                f"📊 <b>CIERRE SEMANAL DE CELESTIA ({cur_wk})</b>",
-                "━━━━━━━━━━━━━━━━━━━━",
-                f"💬 <b>Mensajes chat:</b> {trend['msgs']['current']} <i>({trend['msgs']['delta_str']} vs sem. ant.)</i>",
-                f"👍 <b>Reacciones grupo:</b> {trend['reactions']['current']} <i>({trend['reactions']['delta_str']})</i>",
-                f"📸 <b>Posts de Idols:</b> {trend['posts']['current']} <i>({trend['posts']['delta_str']})</i>",
-                f"🎭 <b>Roles completados:</b> {trend['roles']['current']} <i>({trend['roles']['delta_str']})</i>",
-                f"🎯 <b>Cumplimiento Idols:</b> <b>{trend['compliance']['current']}%</b> <i>({trend['compliance']['delta_str']})</i>",
-                f"   └ ✅ {compliant_cnt} al día · ⚠️ {len(urgent_list)} sin meta · 🌙 {hiatus_cnt} Hiatus · 🌱 {newcomer_cnt} nuevas",
-            ]
-            if urgent_list:
-                lines.append("\n⚠️ <b>Idols que cerraron sin meta semanal:</b>")
-                for u_row in urgent_list[:15]:
-                    lines.append(
-                        f"  • {py_html.escape(u_row['mention_label'])} ({py_html.escape(u_row['idol_names'])}) — {u_row['posts_week']}/{u_row['min_posts_week']}p · {u_row['rp_month_sessions']}r"
-                    )
-            else:
-                lines.append("\n✨ <i>¡Todas las Idols activas cumplieron su meta esta semana!</i>")
-
-            digest_txt = "\n".join(lines)
+            digest_txt = build_weekly_digest_text(cur_wk=cur_wk, now_override=now_override)
             for sid_admin in get_all_staff_tg_ids():
                 try:
                     send_telegram_msg(chat_id=sid_admin, text=digest_txt)
@@ -11877,6 +11889,7 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
         lines.append("✨ <i>¡Excelente! No hay miembros en esta categoría.</i>")
     else:
         start_num = (cur_page - 1) * per_page + 1
+        item_lines = []
         for idx, m in enumerate(chunk, start_num):
             uid_m = int(m['tg_id'])
             d_name = _h.escape(m.get('display_name') or f"Miembro_{uid_m}")
@@ -11906,10 +11919,14 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
                     act_tag = f"🔇 0 todo ({_h.escape(m.get('last_msg_label') or 'Sin msgs')})"
             else:
                 act_tag = f"💬 {m.get('msg_month', 0)} mes · {m.get('msg_week', 0)} sem" + (f" · 👍 {rc_m}" if rc_m > 0 else "") + (f" · 🎭 {rm_tot}r" if rm_tot > 0 else "")
-            lines.append(
+            item_lines.append(
                 f"{idx}. <a href=\"tg://user?id={uid_m}\"><b>{d_name}</b></a>{handle_str} · {r_tag}{hiatus_tag}\n"
                 f"    └ {act_tag}"
             )
+        if len(item_lines) > 5:
+            lines.append("<blockquote expandable>" + "\n".join(item_lines) + "</blockquote>")
+        else:
+            lines.extend(item_lines)
     lines.append("\n💡 <i>Usa</i> <code>/actividad @usuario</code> <i>para ver el reporte individual completo de alguien.</i>")
 
     def _fbtn(key, lbl):
@@ -11935,11 +11952,12 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
         kb.append(nav_row)
 
     clean_app = (app_url or '').strip().rstrip('/')
-    row_end = []
     if clean_app and staff_uid:
-        row_end.append({'text': '📊 Abrir Monitor Web', 'url': f"{clean_app}/celestia/staff/?tg_id={int(staff_uid)}&tab=actividad"})
-    row_end.append({'text': '✖️ Cerrar', 'callback_data': 'act_rpt:close:0'})
-    kb.append(row_end)
+        kb.append([{'text': '🌐 Abrir Monitor Web', 'url': f"{clean_app}/celestia/staff/?tg_id={int(staff_uid)}&tab=actividad"}])
+    kb.append([
+        {'text': '⬅️ Centro Staff', 'callback_data': 'staff_hub:home'},
+        {'text': '🗑️ Cerrar', 'callback_data': 'act_rpt:close:0'},
+    ])
     return "\n".join(lines), kb
 
 
@@ -12293,6 +12311,7 @@ def build_weekly_posts_warning_report_payload(filter_mode='urgent', page=1, app_
         lines.append("✨ <i>¡Excelente! No hay Idols pendientes en esta categoría.</i>")
     else:
         start_num = (cur_page - 1) * per_page + 1
+        item_lines = []
         for idx, r in enumerate(chunk, start_num):
             uid_m = int(r['tg_id'])
             d_name = _h.escape(r['display_name'])
@@ -12311,10 +12330,14 @@ def build_weekly_posts_warning_report_payload(filter_mode='urgent', page=1, app_
                 st_ico = "✅"
             else:
                 st_ico = "⚠️"
-            lines.append(
+            item_lines.append(
                 f"{idx}. {st_ico} <a href=\"tg://user?id={uid_m}\"><b>{d_name}</b></a>{handle_str} — <b>{idols_str}</b>\n"
                 f"    └ 📸 <b>{r['posts_week']}/{min_p}</b> sem ({r['posts_month']} mes) · 🎭 {r['rp_month_sessions']}/{min_r} roles{notice_tag}"
             )
+        if len(item_lines) > 5:
+            lines.append("<blockquote expandable>" + "\n".join(item_lines) + "</blockquote>")
+        else:
+            lines.extend(item_lines)
 
     lines.append("\n💡 <i>Usa</i> <code>/avisoposts texto</code> <i>para recibir la lista lista para copiar y pegar en el grupo.</i>")
 
@@ -12348,11 +12371,12 @@ def build_weekly_posts_warning_report_payload(filter_mode='urgent', page=1, app_
     kb.append(act_row)
 
     clean_app = (app_url or '').strip().rstrip('/')
-    row_end = []
     if clean_app and staff_uid:
-        row_end.append({'text': '📊 Abrir Radar Web', 'url': f"{clean_app}/celestia/idols/?tg_id={int(staff_uid)}"})
-    row_end.append({'text': '✖️ Cerrar', 'callback_data': 'post_warn_rpt:close:0'})
-    kb.append(row_end)
+        kb.append([{'text': '🌐 Abrir Radar Web', 'url': f"{clean_app}/celestia/idols/?tg_id={int(staff_uid)}"}])
+    kb.append([
+        {'text': '⬅️ Centro Staff', 'callback_data': 'staff_hub:home'},
+        {'text': '🗑️ Cerrar', 'callback_data': 'post_warn_rpt:close:0'},
+    ])
     return "\n".join(lines), kb
 
 

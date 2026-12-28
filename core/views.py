@@ -819,6 +819,10 @@ def _process_telegram_update(data):
     from core import celestia_store as store
     from core.telegram_notify import (
         delete_telegram_message,
+        schedule_delete_telegram_message,
+        send_telegram_msg_ephemeral,
+        sync_bot_commands,
+        trigger_sync_bot_commands_bg,
         restrict_chat_member,
         ban_chat_member,
         approve_chat_join_request,
@@ -828,6 +832,47 @@ def _process_telegram_update(data):
         edit_message_reply_markup,
         send_telegram_msg_result,
     )
+    trigger_sync_bot_commands_bg()
+
+    def _close_btn(owner_uid=0):
+        return {'text': '🗑️ Cerrar', 'callback_data': f'msg_close:{int(owner_uid or 0)}'}
+
+    def _send_ephemeral_if_group(
+        target_chat_id,
+        text_html,
+        in_group_flag=False,
+        delay_sec=60,
+        owner_uid=0,
+        inline_keyboard=None,
+        button_text=None,
+        button_url=None,
+        thread_id=None,
+        add_close=True,
+    ):
+        kb = [list(r) for r in inline_keyboard] if inline_keyboard else []
+        if not kb and button_text and button_url:
+            kb.append([{'text': button_text, 'url': button_url}])
+        if in_group_flag and add_close:
+            has_close = any(
+                str(btn.get('callback_data', '')).startswith('msg_close:')
+                for row in kb for btn in row if isinstance(btn, dict)
+            )
+            if not has_close:
+                kb.append([_close_btn(owner_uid)])
+        if in_group_flag:
+            return send_telegram_msg_ephemeral(
+                chat_id=target_chat_id,
+                text=text_html,
+                delay_sec=delay_sec,
+                inline_keyboard=(kb or None),
+                message_thread_id=thread_id,
+            )
+        return send_telegram_msg_result(
+            chat_id=target_chat_id,
+            text=text_html,
+            inline_keyboard=(kb or None),
+            message_thread_id=thread_id,
+        )
 
     def _is_staff_id(uid):
         if not uid:
@@ -856,95 +901,76 @@ def _process_telegram_update(data):
             portal_link = _bot_url("entrar") if in_group else f"{_app_url()}/?tg_id={uid_for_link}"
             if cat == 'idols':
                 txt = (
-                    "🎀 <b>COMANDOS DE IDOLS Y REGISTRO</b>\n"
+                    "🎀 <b>IDOLS Y CITAS DE ROL</b>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
-                    "• <code>/idols</code> o <code>/ocupadas</code> — Ver lista oficial de Idols\n"
-                    "• <code>/libre Nombre</code> — Comprobar si una Idol está libre\n"
-                    "• <code>/seridol</code> — Pasar de Cliente a Idol en 1 paso\n"
-                    "• <code>/disponible [nota]</code> o <code>/disponible duo</code> — Ponerse disponible para rol (Idols)\n"
-                    "• <code>/midisponible</code> — Personalizar tu anuncio de /disponible (estilo, frase, foto/GIF)\n"
-                    "• <code>/duo @idol [nombre]</code> — Formar Sub-unidad / Dúo oficial entre 2 Idols\n"
-                    "• <code>/buscotrama [trama]</code> — Publicar búsqueda de personaje o trama (Idols)\n"
-                    "• <code>/buscorol [trama]</code> — Publicar búsqueda de rol (Clientes)\n"
-                    "• <code>#Colab @idol1 @idol2</code> — Posts colaborativos con bono de Estrellas para todas las mencionadas\n"
-                    "• <code>/citas</code> · <code>/finrol</code> · <code>/resena</code> · <code>/toprol</code> — Citas, reseñas y Top 1-10\n"
-                    "• <code>/perfil</code> — Ver tus posts (#Ig/#Of/#Hot), notas y música\n"
-                    "• <code>/top</code> · <code>/topsemana</code> · <code>/topmes</code> · <code>/topgeneral</code> — Tops de mensajes y posts\n"
-                    "• <code>/misiones</code> · <code>/estrellas</code> · <code>/topestrellas</code> — Estrellas, misiones y tienda de Idols\n"
-                    "• <code>/quienes</code> — Ver historial de @usuario y nombres (responde a un msg)"
+                    "• <code>/idols</code> — Lista oficial de Idols\n"
+                    "• <code>/libre Nombre</code> — Ver si una Idol está libre\n"
+                    "• <code>/seridol</code> — Debutar como Idol en 1 paso\n"
+                    "• <code>/disponible [nota]</code> — Abrir rol (Idols) · <code>/midisponible</code> edita tarjeta\n"
+                    "• <code>/buscorol [trama]</code> — Buscar rol (Clientes) · <code>/buscotrama</code> (Idols)\n"
+                    "• <code>/citas</code> · <code>/finrol</code> · <code>/duo @idol</code> — Citas activas y Dúos"
+                )
+            elif cat == 'progreso':
+                txt = (
+                    "⭐ <b>PERFIL, TOPS Y ESTRELLAS</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    "• <code>/perfil</code> — Tus posts, roles, meta y música\n"
+                    "• <code>/top</code> — Ranking semanal, mensual y de posts\n"
+                    "• <code>/estrellas</code> — Balance, rango VIP y tienda\n"
+                    "• <code>/misiones</code> — Reclamar misiones diarias/semanales\n"
+                    "• <code>/topestrellas</code> · <code>/toprol</code> — Mejores del mes\n"
+                    "💡 <i>Tus posts con <code>#Ig #Of #Hot #Antojo #Colab</code> cuentan solos.</i>"
                 )
             elif cat == 'juegos':
                 txt = (
-                    "🎲 <b>JUEGOS Y DINÁMICAS EN EL CHAT</b>\n"
+                    "🎲 <b>JUEGOS Y DINÁMICAS</b>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
-                    "• <code>/parejadeldia</code> — Ver la Pareja Oficial del Día\n"
-                    "• <code>/dispatch</code> — Lanzar exclusiva o rumor de Dispatch\n"
-                    "• <code>/match</code> — Cita sorpresa con alguien al azar\n"
-                    "• <code>/kmb</code> — Beso, Boda o Bloqueo (3 al azar)\n"
-                    "• <code>/botella</code> — Girar la botella con reto rápido\n"
-                    "• <code>/boda</code> — Acta de boda de rol entre 2 miembros\n"
-                    "• <code>/duelo</code> — Duelo random entre 2 miembros\n"
-                    "• <code>/ship</code> — Medidor de compatibilidad\n"
-                    "• <code>/casino</code> — Abrir Casino Celestia (Slots, 21, Ruleta, Dado, Buscaminas)\n"
-                    "• <code>/topcasino</code> — Top jugadores con más fichas de ocio\n"
-                    "• <code>/reto</code> · <code>/verdad</code> · <code>/oraculo</code>"
+                    "• <code>/parejadeldia</code> — Pareja Oficial del Día\n"
+                    "• <code>/dispatch</code> — Exclusiva o rumor estilo Dispatch\n"
+                    "• <code>/match</code> · <code>/kmb</code> — Cita sorpresa y Beso/Boda/Bloqueo\n"
+                    "• <code>/botella</code> · <code>/boda</code> — Botella y boda relámpago\n"
+                    "• <code>/duelo</code> · <code>/ship</code> — Duelos y compatibilidad\n"
+                    "• <code>/casino</code> · <code>/reto</code> · <code>/verdad</code> · <code>/oraculo</code>"
                 )
             elif cat == 'rp':
                 txt = (
-                    "💋 <b>ACCIONES DE ROL CON GIF Y CONTADOR</b>\n"
+                    "💋 <b>ACCIONES DE ROL (GIF + CONTADOR)</b>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
-                    "<i>Responde al mensaje de alguien y escribe:</i>\n"
-                    "• <code>/besar</code> — Dar un beso apasionado\n"
-                    "• <code>/abrazar</code> — Dar un abrazo cálido\n"
-                    "• <code>/acariciar</code> — Acariciar con cariño\n"
-                    "• <code>/morder</code> — Dar un mordisco juguetón\n"
-                    "• <code>/acorralar</code> — Acorralar contra la pared\n"
-                    "• <code>/seducir</code> — Provocar o seducir en rol\n"
-                    "• <code>/susurrar</code> — Susurrar al oído\n"
-                    "• <code>/nalgada</code> — Dar una nalgada en rol"
+                    "<i>Responde al mensaje de alguien o menciona @usuario:</i>\n"
+                    "• <code>/besar</code> · <code>/abrazar</code>\n"
+                    "• <code>/acariciar</code> · <code>/morder</code>\n"
+                    "• <code>/acorralar</code> · <code>/seducir</code>\n"
+                    "• <code>/susurrar</code> · <code>/nalgada</code>"
                 )
             elif cat == 'util':
                 txt = (
-                    "🛠️ <b>COMUNIDAD, AUSENCIAS Y BUZONES</b>\n"
+                    "🛠️ <b>UTILIDADES Y COMUNIDAD</b>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
-                    "• <code>/hiatus 7 motivo</code> — Activar permiso de ausencia\n"
-                    "• <code>/volvi</code> — Quitar tu Hiatus antes de tiempo\n"
-                    "• <code>/hiatus lista</code> — Ver quiénes están en Hiatus\n"
-                    "• <code>/preguntar @user texto</code> — Pregunta anónima (Ask)\n"
-                    "• <code>/responder ID texto</code> — Responder una pregunta Ask\n"
-                    "• <code>/confesar texto</code> — Enviar confesión anónima\n"
-                    "• <code>/cumples</code> — Ver próximos cumpleaños\n"
-                    "• <code>/reglas</code> — Ver normas de Celestia\n"
-                    "• <code>/ticket mensaje</code> — Ticket privado al Staff (en DM)"
+                    "• <code>/hiatus 7 motivo</code> — Proteger cupo · <code>/volvi</code> quita Hiatus\n"
+                    "• <code>/hiatus lista</code> — Ver ausencias activas\n"
+                    "• <code>/preguntar @user texto</code> — Buzón Ask anónimo\n"
+                    "• <code>/confesar texto</code> — Confesión anónima al grupo\n"
+                    "• <code>/cumples</code> · <code>/reglas</code> — Fechas y normas\n"
+                    "• <code>/ticket mensaje</code> — Mensaje privado al Staff (en DM)"
                 )
             elif cat == 'staff':
                 txt = (
-                    "🛡️ <b>COMANDOS EXCLUSIVOS DE STAFF</b>\n"
+                    "🛡️ <b>GUÍA RÁPIDA DE STAFF</b>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
-                    "• <code>/temacitas</code> — Fijar tema oficial de Citas/Rol (<code>/temacitas min 5</code>)\n"
-                    "• <code>/forzarcierre #ID</code> — Forzar cierre de una cita colgada (o en reply)\n"
-                    "• <code>/censo</code> — Publicar tarjeta de registro en 1 toque\n"
-                    "• <code>/miembros [sync|idols|clientes|sin@]</code> — Lista A→Z con nombre y @ en tu DM\n"
-                    "• <code>/hiatus lista</code> — Ver ausencias activas con fechas\n"
-                    "• <code>/actividad</code> — Monitor mensual y usuarios con 0 msgs (o <code>/actividad @user</code>)\n"
-                    "• <code>/avisoposts [todos|roles|hiatus|texto]</code> — Lista rápida de Idols sin posts semanales\n"
-                    "• <code>/contarpost</code> — Sumar post retroactivo (en reply o <code>/contarpost @user [N] [#ig]</code>)\n"
-                    "• <code>/aviso</code> — Panel rápido del bot (falta nombre, foto o planilla)\n"
-                    "• <code>/warn</code> · <code>/mute</code> · <code>/unmute</code> · <code>/ban</code> — Moderación (en reply)\n"
-                    "• <code>/expediente</code> — Ver historial de avisos (en reply)\n"
-                    "• <code>/testbienvenida [idol|cliente]</code> — Probar bienvenida 2.0 en tu DM\n"
-                    "• <code>/addgif accion</code> — Añadir GIF personalizado (responde a un GIF)\n"
-                    "• <code>/cleargifs accion</code> — Restaurar GIFs por defecto"
+                    "• <code>/staff</code> — <b>Centro de Control</b> (todo en botones por DM)\n"
+                    "• <code>/actividad [@user]</code> — Silenciosos del mes o ficha individual\n"
+                    "• <code>/avisoposts</code> — Idols sin meta semanal + aviso DM\n"
+                    "• <code>/aviso</code> — Aviso rápido DM (nombre, foto o planilla)\n"
+                    "• <code>/contarpost</code> — Sumar post retroactivo (en reply o @user)\n"
+                    "• <code>/warn · /mute · /ban · /expediente</code> — Moderación (en reply)"
                 )
             else:
                 txt = (
-                    "✨ <b>CENTRO DE AYUDA — CELESTIA</b> ✨\n"
+                    "✨ <b>GUÍA RÁPIDA — CELESTIA</b>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
-                    "Toca una categoría abajo para ver sus comandos sin ensuciar el chat:\n\n"
-                    "🎀 <b>Idols y Rol</b> — Lista, cupos, debut y perfil\n"
-                    "🎲 <b>Juegos</b> — Dispatch, Pareja del Día, Ship, Retos\n"
-                    "💋 <b>Acciones RP</b> — Besos, abrazos, GIFs interactivos\n"
-                    "🛠️ <b>Utilidades</b> — Hiatus, Ask anónimo, Confesiones, Cumples"
+                    "Elige una categoría para ver solo lo que necesitas:\n\n"
+                    "🎀 <b>Idols y Rol</b> · ⭐ <b>Perfil y Tops</b>\n"
+                    "🎲 <b>Juegos</b> · 💋 <b>Acciones RP</b> · 🛠️ <b>Utilidades</b>"
                 )
 
             def _lbl(key, label):
@@ -953,21 +979,174 @@ def _process_telegram_update(data):
             kb = [
                 [
                     {'text': _lbl('idols', '🎀 Idols y Rol'), 'callback_data': 'help_cat:idols'},
-                    {'text': _lbl('juegos', '🎲 Juegos'), 'callback_data': 'help_cat:juegos'},
+                    {'text': _lbl('progreso', '⭐ Perfil y Tops'), 'callback_data': 'help_cat:progreso'},
                 ],
                 [
+                    {'text': _lbl('juegos', '🎲 Juegos'), 'callback_data': 'help_cat:juegos'},
                     {'text': _lbl('rp', '💋 Acciones RP'), 'callback_data': 'help_cat:rp'},
-                    {'text': _lbl('util', '🛠️ Utilidades'), 'callback_data': 'help_cat:util'},
                 ],
             ]
-            row3 = []
+            row3 = [{'text': _lbl('util', '🛠️ Utilidades'), 'callback_data': 'help_cat:util'}]
             if is_staff_flag:
                 row3.append({'text': _lbl('staff', '🛡️ Staff'), 'callback_data': 'help_cat:staff'})
-            if cat != 'main':
-                row3.append({'text': '🏠 Inicio Ayuda', 'callback_data': 'help_cat:main'})
-            if row3:
-                kb.append(row3)
-            kb.append([{'text': '✦ Abrir Portal Celestia', 'url': portal_link}])
+            kb.append(row3)
+
+            # Botones de navegación y cierre limpio
+            nav_row = []
+            if not in_group:
+                if cat == 'staff' and is_staff_flag:
+                    nav_row.append({'text': '🛡️ Abrir /staff', 'callback_data': 'staff_hub:home'})
+                nav_row.append({'text': '🏠 Menú Principal', 'callback_data': 'menu_home'})
+            else:
+                if cat != 'main':
+                    nav_row.append({'text': '⬅️ Inicio Ayuda', 'callback_data': 'help_cat:main'})
+                nav_row.append({'text': '🌐 Portal', 'url': portal_link})
+            nav_row.append(_close_btn(uid_for_link))
+            kb.append(nav_row)
+            return txt, kb
+
+        def _build_main_menu(uid, first_name='', handle_real='', is_staff_flag=False):
+            """Construye el Menú Principal en DM adaptado al rol (Idol vs Cliente + botón Staff)."""
+            my_idols = list(IdolProfile.objects.filter(telegram_user_id=uid).order_by('stage_name'))
+            ur = UserRole.objects.filter(telegram_id=uid).first()
+            prof = UserProfile.objects.filter(telegram_user_id=uid).first()
+            is_idol_u = bool(my_idols) or bool(ur and ur.role == 'idol')
+            is_hiatus_u = bool(prof and getattr(prof, 'is_shield_active', False))
+
+            stars_bal = 0
+            try:
+                from core import stars_store
+                st_sum = stars_store.get_member_stars_summary(uid)
+                stars_bal = int((st_sum or {}).get('balance', 0) or 0)
+            except Exception:
+                stars_bal = 0
+
+            disp_name = py_html.escape(first_name or handle_real or 'Miembro')
+            portal_url = f"{_app_url()}/?tg_id={uid}&tg_username={encode_param(handle_real or first_name or '')}"
+
+            if is_idol_u:
+                idols_str = ", ".join(
+                    f"{i.stage_name} ({i.group})" if i.group else i.stage_name
+                    for i in my_idols
+                ) or "Idol Celestia"
+                ret_q = store.get_idol_retention_status(uid)
+                hiatus_line = "\n🌙 <b>Estado:</b> En Hiatus (cupo protegido)" if is_hiatus_u else ""
+                txt = (
+                    f"✨ <b>MENÚ PRINCIPAL — CELESTIA</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"Hola, <b>{disp_name}</b> 🎀\n"
+                    f"🌟 <b>Idol(s):</b> <b>{py_html.escape(idols_str)}</b>\n"
+                    f"📌 <b>Meta:</b> <code>{py_html.escape(ret_q['progress_text'])}</code> · {py_html.escape(ret_q['status_badge'])}\n"
+                    f"⭐ <b>Estrellas:</b> <b>{stars_bal}</b>{hiatus_line}\n\n"
+                    f"<i>Elige qué quieres hacer ahora:</i>"
+                )
+                kb = [
+                    [
+                        {'text': '🟢 Ponerme Disponible', 'callback_data': 'menu_act:disp'},
+                        {'text': '🎨 Editar mi Tarjeta', 'callback_data': 'menu_act:card'},
+                    ],
+                    [
+                        {'text': '📸 Mi Perfil y Meta', 'callback_data': 'menu_act:perfil'},
+                        {'text': '⭐ Mis Estrellas', 'callback_data': 'menu_act:estrellas'},
+                    ],
+                    [
+                        {'text': '🌙 Mi Hiatus', 'callback_data': 'menu_act:hiatus'},
+                        {'text': '🎀 Ver Idols', 'callback_data': 'menu_act:idols'},
+                    ],
+                    [
+                        {'text': '🎲 Juegos y Casino', 'callback_data': 'menu_act:juegos'},
+                        {'text': '❓ Guía Rápida', 'callback_data': 'help_cat:main'},
+                    ],
+                ]
+            else:
+                hiatus_line = "\n🌙 <b>Estado:</b> En Hiatus activo" if is_hiatus_u else ""
+                txt = (
+                    f"✨ <b>MENÚ PRINCIPAL — CELESTIA</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"Hola, <b>{disp_name}</b> 🥂\n"
+                    f"🏷️ <b>Rol:</b> Cliente Celestia\n"
+                    f"⭐ <b>Estrellas:</b> <b>{stars_bal}</b>{hiatus_line}\n\n"
+                    f"<i>Elige qué quieres hacer ahora:</i>"
+                )
+                kb = [
+                    [
+                        {'text': '🔍 Buscar Rol', 'callback_data': 'menu_act:buscorol'},
+                        {'text': '🎀 Ver Idols', 'callback_data': 'menu_act:idols'},
+                    ],
+                    [
+                        {'text': '👤 Mi Perfil', 'callback_data': 'menu_act:perfil'},
+                        {'text': '⭐ Estrellas y Tienda', 'callback_data': 'menu_act:estrellas'},
+                    ],
+                    [
+                        {'text': '🎲 Juegos y Casino', 'callback_data': 'menu_act:juegos'},
+                        {'text': '🌙 Mi Hiatus', 'callback_data': 'menu_act:hiatus'},
+                    ],
+                    [
+                        {'text': '✨ Debutar como Idol', 'callback_data': 'menu_act:seridol'},
+                        {'text': '❓ Guía Rápida', 'callback_data': 'help_cat:main'},
+                    ],
+                ]
+
+            if is_staff_flag:
+                kb.append([{'text': '🛡️ Centro de Control Staff', 'callback_data': 'staff_hub:home'}])
+            kb.append([
+                {'text': '🌐 Abrir Portal Web', 'url': portal_url},
+                _close_btn(uid),
+            ])
+            return txt, kb
+
+        def _build_staff_hub(uid):
+            """Centro unificado de Staff (/staff) en DM con resumen en vivo y botones en 2 columnas."""
+            try:
+                wdata = store.build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24)
+                urgent_cnt = len(wdata.get('urgent') or [])
+                ok_cnt = int(wdata.get('compliant_count', 0) or 0) + len(wdata.get('roles_ok') or [])
+            except Exception:
+                urgent_cnt = 0
+                ok_cnt = 0
+            try:
+                hiatus_cnt = len(store.list_active_hiatus_members())
+            except Exception:
+                hiatus_cnt = 0
+            try:
+                analytics = store.get_group_analytics()
+                today_msgs = int(analytics.get('today_count', 0) or 0)
+                week_msgs = int(analytics.get('total_7d', 0) or 0)
+            except Exception:
+                today_msgs = 0
+                week_msgs = 0
+
+            txt = (
+                f"🛡️ <b>CENTRO DE CONTROL STAFF — CELESTIA</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"⚠️ <b>Idols sin meta semanal:</b> <b>{urgent_cnt}</b> <i>(✅ {ok_cnt} al día)</i>\n"
+                f"🌙 <b>En Hiatus activo:</b> <b>{hiatus_cnt}</b>\n"
+                f"💬 <b>Actividad chat:</b> <b>{today_msgs}</b> hoy · <b>{week_msgs}</b> últimos 7d\n\n"
+                f"<i>Todo el monitoreo y gestión sin memorizar comandos:</i>"
+            )
+            staff_web_url = f"{_app_url()}/celestia/staff/?tg_id={int(uid)}"
+            kb = [
+                [
+                    {'text': '📊 Actividad', 'callback_data': 'act_rpt:silent:1'},
+                    {'text': f'📸 Faltan Posts ({urgent_cnt})', 'callback_data': 'post_warn_rpt:urgent:1'},
+                ],
+                [
+                    {'text': f'🌙 En Hiatus ({hiatus_cnt})', 'callback_data': 'staff_hub:hiatus'},
+                    {'text': '👥 Miembros A→Z', 'callback_data': 'staff_hub:miembros'},
+                ],
+                [
+                    {'text': '📈 Cierre Semanal', 'callback_data': 'staff_hub:digest'},
+                    {'text': '🛡️ Comandos Mod', 'callback_data': 'staff_hub:modhelp'},
+                ],
+                [
+                    {'text': '🔄 Sincronizar Comandos', 'callback_data': 'staff_hub:sync_cmds'},
+                    {'text': '🌐 Panel Web Staff', 'url': staff_web_url},
+                ],
+                [
+                    {'text': '⬅️ Menú Principal', 'callback_data': 'menu_home'},
+                    _close_btn(uid),
+                ],
+            ]
             return txt, kb
 
         def _render_rp_card(session, idol_stats_override=None):
@@ -1044,6 +1223,390 @@ def _process_telegram_update(data):
                 store.ensure_group_member_registered(cb_uid, username=cb_uname, first_name=cb_fname, is_bot=False)
                 store.record_group_activity(cb_uid, username=cb_uname, first_name=cb_fname, is_group_msg=False)
                 answer_callback_query(cb_id, "✅ ¡Listo! Ya quedaste registrado/a automáticamente en Celestia.")
+                return
+
+            if cb_data.startswith('msg_close:'):
+                raw_own = cb_data.split(':', 1)[1].strip()
+                owner_uid_cb = int(raw_own) if raw_own.isdigit() else 0
+                if owner_uid_cb > 0 and cb_uid != owner_uid_cb and not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo quien lo pidió o el Staff puede cerrar este mensaje.", show_alert=True)
+                    return
+                answer_callback_query(cb_id, "Mensaje cerrado.")
+                if cb_chat_id and cb_msg_id:
+                    del_res = delete_telegram_message(cb_chat_id, cb_msg_id)
+                    if not (isinstance(del_res, dict) and del_res.get('ok')):
+                        edit_message_text(cb_chat_id, cb_msg_id, "✖️ <i>Cerrado.</i>", inline_keyboard=[])
+                return
+
+            if cb_data == 'menu_home':
+                cb_fn = cb_from.get('first_name') or 'Miembro'
+                cb_un = cb_from.get('username')
+                cb_hdl = f"@{cb_un}" if cb_un else cb_fn
+                m_txt, m_kb = _build_main_menu(
+                    cb_uid,
+                    first_name=cb_fn,
+                    handle_real=cb_hdl,
+                    is_staff_flag=_is_staff_id(cb_uid),
+                )
+                if cb_chat_id and cb_msg_id:
+                    edit_message_text(cb_chat_id, cb_msg_id, m_txt, inline_keyboard=m_kb)
+                answer_callback_query(cb_id, "")
+                return
+
+            if cb_data.startswith('menu_act:'):
+                act_m = cb_data.split(':', 1)[1].strip().lower()
+                cb_fn = cb_from.get('first_name') or 'Miembro'
+                cb_un = cb_from.get('username')
+                cb_hdl = f"@{cb_un}" if cb_un else cb_fn
+                back_row = [{'text': '⬅️ Menú Principal', 'callback_data': 'menu_home'}, _close_btn(cb_uid)]
+
+                if act_m == 'disp':
+                    rp_cfg_m = store.get_rp_topic_config()
+                    topic_note = f" (Tema ID <code>{rp_cfg_m['topic_id']}</code>)" if rp_cfg_m.get('topic_id') else ""
+                    txt_m = (
+                        "🟢 <b>PONERTE DISPONIBLE PARA ROL</b>\n"
+                        "━━━━━━━━━━━━━━━━━━━━\n"
+                        f"Ve al <b>Tema oficial de Citas/Rol</b> del grupo{topic_note} y escribe:\n"
+                        "• <code>/disponible</code> — Abre tu tarjeta personalizada\n"
+                        "• <code>/disponible texto corto</code> — Con nota rápida\n"
+                        "• <code>/disponible duo</code> — Con tu Sub-unidad activa\n\n"
+                        "💡 <i>¿Quieres cambiar foto, GIF o frase fija antes de publicar?</i>"
+                    )
+                    kb_m = [
+                        [{'text': '🎨 Editar mi Tarjeta /disponible', 'callback_data': 'menu_act:card'}],
+                        back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_m, inline_keyboard=kb_m)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if act_m == 'card':
+                    my_idols_m = list(IdolProfile.objects.filter(telegram_user_id=cb_uid).order_by('stage_name'))
+                    ur_m = UserRole.objects.filter(telegram_id=cb_uid).first()
+                    if not my_idols_m and not (ur_m and ur_m.role == 'idol'):
+                        answer_callback_query(cb_id, "Solo las Idols pueden personalizar su tarjeta /disponible.", show_alert=True)
+                        return
+                    store.clear_rp_ad_wizard(cb_uid)
+                    c_txt, c_kb, _ = store.build_rp_ad_menu_payload(cb_uid, idols_list=my_idols_m)
+                    c_kb = list(c_kb or []) + [back_row]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, c_txt, inline_keyboard=c_kb)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if act_m == 'perfil':
+                    summ_m = store.get_member_profile_summary(cb_uid)
+                    act_m_d = store.get_member_activity(cb_uid)
+                    rp_m_d = store.get_rp_user_stats(cb_uid)
+                    my_idols_m = list(IdolProfile.objects.filter(telegram_user_id=cb_uid).order_by('stage_name'))
+                    pt_m = summ_m['posts_total']
+                    pw_m = summ_m['posts_week']
+                    lines_p = [
+                        f"✨ <b>MI PERFIL — {py_html.escape(cb_hdl)}</b>",
+                        "━━━━━━━━━━━━━━━━━━━━",
+                        f"💬 <b>Mensajes:</b> <b>{act_m_d.get('msg_week', 0)}</b> sem · <b>{act_m_d.get('msg_month', 0)}</b> mes · <b>{act_m_d.get('msg_total', 0)}</b> total",
+                        f"📸 <b>Posts (sem / total):</b> #Ig {pw_m['ig']}/{pt_m['ig']} · #Of {pw_m['of']}/{pt_m['of']} · #Hot {pw_m['hot']}/{pt_m['hot']} · #Antojo {pw_m['antojo']}/{pt_m['antojo']}",
+                    ]
+                    if my_idols_m:
+                        ret_m = store.get_idol_retention_status(cb_uid)
+                        lines_p.append(f"📌 <b>Meta Idol:</b> <code>{py_html.escape(ret_m['progress_text'])}</code> · {py_html.escape(ret_m['status_badge'])}")
+                        lines_p.append(f"🎬 <b>Roles Idol:</b> {rp_m_d['idol_month_sessions']} mes / {rp_m_d['idol_sessions']} total · ⭐ {rp_m_d['avg_rating_str']}")
+                    else:
+                        lines_p.append(f"🥂 <b>Roles Cliente:</b> {rp_m_d['client_sessions']} total · ⏱️ {rp_m_d['client_hours_str']}")
+                    prof_url_m = f"{_app_url()}/celestia/portal/?tg_id={cb_uid}&tg_username={encode_param(cb_hdl)}&tab=perfil"
+                    kb_m = [
+                        [{'text': '🌐 Ver Perfil Completo y Música', 'url': prof_url_m}],
+                        back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, "\n".join(lines_p), inline_keyboard=kb_m)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if act_m == 'estrellas':
+                    from core import stars_store
+                    st_url_m = f"{_app_url()}/celestia/estrellas/?tg_id={cb_uid}&tg_username={encode_param(cb_hdl)}"
+                    st_txt, st_kb = stars_store.build_missions_telegram_payload(cb_uid, app_url=st_url_m)
+                    st_kb = list(st_kb or []) + [back_row]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, st_txt, inline_keyboard=st_kb)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if act_m == 'hiatus':
+                    prof_h_m = UserProfile.objects.filter(telegram_user_id=cb_uid).first()
+                    is_h_act = bool(prof_h_m and getattr(prof_h_m, 'is_shield_active', False))
+                    if is_h_act:
+                        days_rem = getattr(prof_h_m, 'days_of_shield_remaining', 0)
+                        txt_h = (
+                            "🌙 <b>MI PERMISO DE HIATUS</b>\n"
+                            "━━━━━━━━━━━━━━━━━━━━\n"
+                            f"✅ Tienes un <b>Hiatus activo</b> ({days_rem} días restantes).\n"
+                            "🛡️ Tu cupo está protegido mientras descansas."
+                        )
+                        kb_h = [
+                            [{'text': '☀️ Ya volví (Quitar Hiatus)', 'callback_data': f'hiatus_end:{cb_uid}'}],
+                            back_row,
+                        ]
+                    else:
+                        txt_h = (
+                            "🌙 <b>PERMISO DE HIATUS</b>\n"
+                            "━━━━━━━━━━━━━━━━━━━━\n"
+                            "¿Necesitas ausentarte unos días? Activa tu Hiatus en 1 toque para proteger tu cupo:\n"
+                            "<i>(También puedes escribir <code>/hiatus 5 exámenes</code> con motivo personalizado)</i>"
+                        )
+                        kb_h = [
+                            [
+                                {'text': '🌙 3 días', 'callback_data': 'menu_act:hiatus_set:3'},
+                                {'text': '🌙 7 días', 'callback_data': 'menu_act:hiatus_set:7'},
+                                {'text': '🌙 14 días', 'callback_data': 'menu_act:hiatus_set:14'},
+                            ],
+                            back_row,
+                        ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_h, inline_keyboard=kb_h)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if act_m.startswith('hiatus_set:'):
+                    raw_d = act_m.split(':', 1)[1].strip()
+                    days_h = max(1, min(30, int(raw_d))) if raw_d.isdigit() else 7
+                    until_dt = store.set_member_hiatus(cb_uid, days_h, 'Activado desde el Menú')
+                    until_str = timezone.localtime(until_dt).strftime('%d/%m/%Y') if until_dt else ''
+                    txt_h = (
+                        f"🌙 <b>Hiatus activado por {days_h} días</b>\n"
+                        "━━━━━━━━━━━━━━━━━━━━\n"
+                        f"📅 <b>Válido hasta:</b> {until_str}\n"
+                        "🛡️ Tu cupo queda protegido. Si regresas antes, toca el botón inferior o escribe <code>/volvi</code>."
+                    )
+                    kb_h = [
+                        [{'text': '☀️ Ya volví (Quitar Hiatus)', 'callback_data': f'hiatus_end:{cb_uid}'}],
+                        back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_h, inline_keyboard=kb_h)
+                    answer_callback_query(cb_id, f"🌙 Hiatus activado ({days_h} días)")
+                    return
+
+                if act_m == 'idols':
+                    all_idols_m = list(IdolProfile.objects.all().order_by('group', 'stage_name'))
+                    idols_url_m = f"{_app_url()}/celestia/idols/?tg_id={cb_uid}&tg_username={encode_param(cb_hdl)}"
+                    if not all_idols_m:
+                        txt_i = "🎀 <b>IDOLS REGISTRADAS</b>\n━━━━━━━━━━━━━━━━━━━━\n<i>Todavía no hay Idols registradas.</i>"
+                    else:
+                        grp_map = defaultdict(list)
+                        for idl_o in all_idols_m:
+                            g_lbl = (idl_o.group or '').strip().upper() or 'SOLISTAS'
+                            grp_map[g_lbl].append(idl_o)
+                        item_lines = []
+                        for g_k in sorted(grp_map.keys(), key=lambda g: ('ZZZ_' if g == 'SOLISTAS' else g)):
+                            names_g = ", ".join(py_html.escape(x.stage_name) for x in grp_map[g_k])
+                            item_lines.append(f"• <b>{py_html.escape(g_k)}</b> ({len(grp_map[g_k])}): {names_g}")
+                        body_i = (
+                            "<blockquote expandable>" + "\n".join(item_lines) + "</blockquote>"
+                            if len(item_lines) > 5 else "\n".join(item_lines)
+                        )
+                        txt_i = (
+                            f"🎀 <b>DIRECTORIO DE IDOLS ({len(all_idols_m)})</b>\n"
+                            f"━━━━━━━━━━━━━━━━━━━━\n"
+                            f"{body_i}\n\n"
+                            f"💡 <i>Usa <code>/libre Nombre</code> para comprobar disponibilidad al instante.</i>"
+                        )
+                    kb_i = [
+                        [{'text': '🌐 Abrir Directorio Web', 'url': idols_url_m}],
+                        back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_i, inline_keyboard=kb_i)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if act_m == 'buscorol':
+                    rp_cfg_m = store.get_rp_topic_config()
+                    topic_note = f" (Tema ID <code>{rp_cfg_m['topic_id']}</code>)" if rp_cfg_m.get('topic_id') else ""
+                    txt_b = (
+                        "🔍 <b>BUSCAR ROL EN CELESTIA</b>\n"
+                        "━━━━━━━━━━━━━━━━━━━━\n"
+                        f"En el <b>Tema oficial de Citas/Rol</b> del grupo{topic_note} escribe:\n"
+                        "• <code>/buscorol [tu idea o trama]</code>\n\n"
+                        "✨ Las Idols podrán tomar tu solicitud con 1 toque, o también puedes pulsar <b>📩 Solicitar Rol</b> en cualquier tarjeta de Idol disponible."
+                    )
+                    kb_b = [
+                        [{'text': '🎀 Ver Idols Registradas', 'callback_data': 'menu_act:idols'}],
+                        back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_b, inline_keyboard=kb_b)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if act_m == 'juegos':
+                    cas_url_m = f"{_app_url()}/celestia/casino/?tg_id={cb_uid}&tg_username={encode_param(cb_hdl)}"
+                    txt_j = (
+                        "🎲 <b>JUEGOS Y CASINO — CELESTIA</b>\n"
+                        "━━━━━━━━━━━━━━━━━━━━\n"
+                        "<b>En cualquier tema del grupo:</b>\n"
+                        "• <code>/parejadeldia</code> · <code>/dispatch</code> · <code>/match</code>\n"
+                        "• <code>/kmb</code> · <code>/botella</code> · <code>/boda</code> · <code>/duelo</code>\n"
+                        "• <code>/ship</code> · <code>/reto</code> · <code>/verdad</code> · <code>/oraculo</code>\n\n"
+                        "🎰 <b>Casino Celestia:</b> Slots, 21, Ruleta, Dado y Buscaminas."
+                    )
+                    kb_j = [
+                        [{'text': '🎰 Abrir Casino Celestia', 'url': cas_url_m}],
+                        back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_j, inline_keyboard=kb_j)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if act_m == 'seridol':
+                    deb_url_m = f"{_app_url()}/celestia/idols/?tg_id={cb_uid}&tg_username={encode_param(cb_hdl)}&debut=1"
+                    txt_s = (
+                        "✨ <b>DEBUTAR COMO IDOL EN CELESTIA</b>\n"
+                        "━━━━━━━━━━━━━━━━━━━━\n"
+                        "Puedes pasar de <b>Cliente ➜ Idol</b> al instante eligiendo un personaje libre (hasta 2 cupos).\n"
+                        "💡 <i>Prueba <code>/libre Nombre</code> primero para confirmar disponibilidad.</i>"
+                    )
+                    kb_s = [
+                        [{'text': '🎀 Elegir mi Idol y Debutar', 'url': deb_url_m}],
+                        back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_s, inline_keyboard=kb_s)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                answer_callback_query(cb_id, "")
+                return
+
+            if cb_data.startswith('staff_hub:'):
+                if not _is_staff_id(cb_uid):
+                    answer_callback_query(cb_id, "Solo el Staff de Celestia puede usar este panel.", show_alert=True)
+                    return
+                sub_sh = cb_data.split(':', 1)[1].strip().lower()
+                staff_back_row = [{'text': '⬅️ Centro Staff', 'callback_data': 'staff_hub:home'}, _close_btn(cb_uid)]
+
+                if sub_sh == 'home':
+                    sh_txt, sh_kb = _build_staff_hub(cb_uid)
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, sh_txt, inline_keyboard=sh_kb)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if sub_sh == 'hiatus':
+                    active_h = store.list_active_hiatus_members()
+                    if not active_h:
+                        txt_sh = "🌙 <b>MIEMBROS EN HIATUS ACTIVO (0)</b>\n━━━━━━━━━━━━━━━━━━━━\n<i>Actualmente no hay ningún miembro en Hiatus.</i>"
+                    else:
+                        h_items = []
+                        for it in active_h[:35]:
+                            idol_p = f" · 🎀 <i>{py_html.escape(it['idols_str'])}</i>" if it.get('idols_str') else ""
+                            h_items.append(
+                                f"• <b>{py_html.escape(it['handle'])}</b>{idol_p}\n"
+                                f"   ⏳ {it['days_left']}d (hasta {it['until_str']}) — <i>{py_html.escape(it['reason'][:70])}</i>"
+                            )
+                        h_body = (
+                            "<blockquote expandable>" + "\n".join(h_items) + "</blockquote>"
+                            if len(h_items) > 5 else "\n".join(h_items)
+                        )
+                        txt_sh = f"🌙 <b>MIEMBROS EN HIATUS ACTIVO ({len(active_h)})</b>\n━━━━━━━━━━━━━━━━━━━━\n{h_body}"
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_sh, inline_keyboard=[staff_back_row])
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if sub_sh in ('miembros', 'miembros_sync'):
+                    if sub_sh == 'miembros_sync':
+                        store.sync_unregistered_group_members(force=True)
+                    idols_map_sh = defaultdict(list)
+                    for _io in IdolProfile.objects.all().order_by('stage_name'):
+                        idols_map_sh[_io.telegram_user_id].append({'id': _io.id, 'stage_name': _io.stage_name, 'group': _io.group or ''})
+                    all_m_sh = store.get_all_member_activities(idols_by_tg=idols_map_sh)
+                    all_m_sh.sort(key=lambda m: ((m.get('display_name') or '').lower(), int(m.get('tg_id') or 0)))
+                    idols_c = sum(1 for m in all_m_sh if m.get('role_group') == 'idol')
+                    clients_c = sum(1 for m in all_m_sh if m.get('role_group') == 'cliente')
+                    staff_c = sum(1 for m in all_m_sh if m.get('role_group') == 'staff')
+                    m_items = []
+                    for i_m, m in enumerate(all_m_sh[:45], 1):
+                        d_nm = py_html.escape(m.get('display_name') or f"Miembro_{m['tg_id']}")
+                        h_s = f"@{py_html.escape(m['tg_handle'])}" if m.get('tg_handle') else "<i>sin @</i>"
+                        rg = m.get('role_group')
+                        rt = f"🎤 {py_html.escape(m.get('idol_names') or 'Idol')}" if rg == 'idol' else ("🛡️ Staff" if rg == 'staff' else "👤 Cliente")
+                        m_items.append(f"{i_m}. <a href=\"tg://user?id={m['tg_id']}\"><b>{d_nm}</b></a> — {h_s} · {rt}")
+                    m_body = (
+                        "<blockquote expandable>" + "\n".join(m_items) + "</blockquote>"
+                        if len(m_items) > 5 else ("\n".join(m_items) if m_items else "<i>Sin miembros registrados.</i>")
+                    )
+                    more_note = f"\n<i>Mostrando 45 de {len(all_m_sh)}. Usa <code>/miembros</code> para listado paginado completo.</i>" if len(all_m_sh) > 45 else ""
+                    txt_sh = (
+                        f"👥 <b>MIEMBROS REGISTRADOS ({len(all_m_sh)})</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"🎤 Idols: <b>{idols_c}</b> · 👤 Clientes: <b>{clients_c}</b> · 🛡️ Staff: <b>{staff_c}</b>\n\n"
+                        f"{m_body}{more_note}"
+                    )
+                    kb_sh = [
+                        [{'text': '🔄 Sincronizar Nombres', 'callback_data': 'staff_hub:miembros_sync'}],
+                        staff_back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_sh, inline_keyboard=kb_sh)
+                    answer_callback_query(cb_id, "✅ Nombres sincronizados." if sub_sh == 'miembros_sync' else "")
+                    return
+
+                if sub_sh == 'digest':
+                    dig_txt = store.build_weekly_digest_text()
+                    kb_sh = [
+                        [{'text': '📤 Enviar Cierre a todo el Staff', 'callback_data': 'staff_hub:digest_send'}],
+                        staff_back_row,
+                    ]
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, dig_txt, inline_keyboard=kb_sh)
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if sub_sh == 'digest_send':
+                    d_res = store.run_scheduled_weekly_monitoring(force_digest=True)
+                    sent_d = int((d_res or {}).get('digest_sent', 0) or 0)
+                    answer_callback_query(cb_id, f"📤 Cierre semanal enviado a {sent_d} cuenta(s) Staff.", show_alert=True)
+                    return
+
+                if sub_sh == 'modhelp':
+                    txt_sh = (
+                        "🛡️ <b>COMANDOS RÁPIDOS DE MODERACIÓN</b>\n"
+                        "━━━━━━━━━━━━━━━━━━━━\n"
+                        "<b>En respuesta (reply) a un mensaje:</b>\n"
+                        "• <code>/aviso</code> — Aviso DM (falta nombre, foto o planilla)\n"
+                        "• <code>/contarpost [+N] [#ig]</code> — Sumar post retroactivo\n"
+                        "• <code>/warn [motivo]</code> · <code>/expediente</code> — Avisos\n"
+                        "• <code>/mute [min]</code> · <code>/unmute</code> · <code>/ban</code>\n\n"
+                        "<b>Utilidades de grupo:</b>\n"
+                        "• <code>/temacitas</code> · <code>/forzarcierre #ID</code> — Citas\n"
+                        "• <code>/censo</code> · <code>/testbienvenida [idol|cliente]</code>\n"
+                        "• <code>/actividad @user</code> — Ficha individual detallada"
+                    )
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_sh, inline_keyboard=[staff_back_row])
+                    answer_callback_query(cb_id, "")
+                    return
+
+                if sub_sh == 'sync_cmds':
+                    sync_r = sync_bot_commands()
+                    txt_sh = (
+                        "🔄 <b>COMANDOS DEL BOT SINCRONIZADOS</b>\n"
+                        "━━━━━━━━━━━━━━━━━━━━\n"
+                        f"✅ <b>Grupo / General:</b> {sync_r.get('commands_count', 10)} comandos limpios\n"
+                        f"✅ <b>Privado (DM):</b> {sync_r.get('private_commands_count', 11)} comandos\n"
+                        f"🛡️ <b>Chats de Staff:</b> {sync_r.get('staff_synced', 0)}/{sync_r.get('staff_total', 0)} actualizados (incluye <code>/staff</code>)\n\n"
+                        "💡 <i>El menú «/» de Telegram ahora muestra solo lo esencial. Todos los comandos antiguos siguen funcionando igual.</i>"
+                    )
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_sh, inline_keyboard=[staff_back_row])
+                    answer_callback_query(cb_id, "✅ Menú de comandos actualizado.")
+                    return
+
+                answer_callback_query(cb_id, "")
                 return
 
             if cb_data.startswith('help_cat:'):
@@ -2605,9 +3168,58 @@ def _process_telegram_update(data):
             return
 
         # ==============================================================
-        # COMANDO: /actividad — Monitor mensual, silenciosos (0 msgs) e individual
+        # COMANDO: /staff (/panelstaff, /admin, /mod) — Centro Unificado Staff
         # ==============================================================
         cmd_tok_act = text.split()[0].split('@')[0] if text.split() else ''
+        if cmd_tok_act in ('/staff', '/panelstaff', '/admin', '/mod'):
+            if not _is_staff_id(user_id):
+                if not is_group:
+                    send_telegram_msg(chat_id=chat_id, text="🛡️ Este centro de control es exclusivo para el Staff de Celestia.")
+                return
+            sh_txt, sh_kb = _build_staff_hub(user_id)
+            dm_res_sh = send_telegram_msg_result(chat_id=user_id, text=sh_txt, inline_keyboard=sh_kb)
+            dm_ok_sh = bool(isinstance(dm_res_sh, dict) and dm_res_sh.get('ok'))
+            if is_group:
+                if dm_ok_sh and message_id:
+                    try:
+                        delete_telegram_message(chat_id, message_id)
+                    except Exception:
+                        pass
+                elif not dm_ok_sh:
+                    _send_ephemeral_if_group(
+                        chat_id,
+                        "📩 Para abrir el Centro de Staff en privado, inicia primero una conversación con el bot.",
+                        in_group_flag=True,
+                        delay_sec=35,
+                        owner_uid=user_id,
+                        button_text="📩 Abrir Bot en Privado",
+                        button_url=_bot_url("staff"),
+                        thread_id=message_thread_id,
+                    )
+            return
+
+        if cmd_tok_act in ('/synccomandos', '/synccommands'):
+            if not _is_staff_id(user_id):
+                return
+            sync_r = sync_bot_commands()
+            _send_ephemeral_if_group(
+                chat_id,
+                (
+                    f"🔄 <b>Comandos sincronizados en Telegram</b>\n"
+                    f"• General/Grupo: <b>{sync_r.get('commands_count', 10)}</b> comandos\n"
+                    f"• Privado: <b>{sync_r.get('private_commands_count', 11)}</b> comandos\n"
+                    f"• Staff: <b>{sync_r.get('staff_synced', 0)}/{sync_r.get('staff_total', 0)}</b> chats actualizados"
+                ),
+                in_group_flag=is_group,
+                delay_sec=35,
+                owner_uid=user_id,
+                thread_id=message_thread_id,
+            )
+            return
+
+        # ==============================================================
+        # COMANDO: /actividad — Monitor mensual, silenciosos (0 msgs) e individual
+        # ==============================================================
         if cmd_tok_act in ('/actividad', '/silenciosos', '/inactivos', '/monitoreo', '/sinactividad'):
             if not _is_staff_id(user_id):
                 if not is_group:
@@ -3044,11 +3656,13 @@ def _process_telegram_update(data):
 
             per_page = 40
             total_pages = max(1, (len(lines_m) + per_page - 1) // per_page)
+            dm_m_ok = False
             if not lines_m:
-                send_telegram_msg(
+                dm_m_res = send_telegram_msg_result(
                     chat_id=user_id,
                     text=f"📋 <b>LISTA DE MIEMBROS ({filt_title})</b>\n\nNo hay miembros que coincidan con este filtro.",
                 )
+                dm_m_ok = bool(isinstance(dm_m_res, dict) and dm_m_res.get('ok'))
             else:
                 for p_idx in range(total_pages):
                     chunk = lines_m[p_idx * per_page : (p_idx + 1) * per_page]
@@ -3075,17 +3689,32 @@ def _process_telegram_update(data):
                             "<i>Usa</i> <code>/miembros sync</code> <i>para actualizar nombres reales, o filtra con</i> "
                             "<code>/miembros idols</code> · <code>/miembros clientes</code> · <code>/miembros sin@</code>"
                         )
-                    send_telegram_msg(
-                        chat_id=user_id,
-                        text=hdr + "\n".join(chunk) + footer,
+                    body_chunk = (
+                        "<blockquote expandable>" + "\n".join(chunk) + "</blockquote>"
+                        if len(chunk) > 6 else "\n".join(chunk)
                     )
+                    dm_m_res = send_telegram_msg_result(
+                        chat_id=user_id,
+                        text=hdr + body_chunk + footer,
+                    )
+                    dm_m_ok = dm_m_ok or bool(isinstance(dm_m_res, dict) and dm_m_res.get('ok'))
 
             if is_group:
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text="📩 Te envié la lista detallada de miembros (A→Z) a tu chat privado.",
-                    message_thread_id=message_thread_id,
-                )
+                if dm_m_ok and message_id:
+                    try:
+                        delete_telegram_message(chat_id, message_id)
+                    except Exception:
+                        pass
+                else:
+                    _send_ephemeral_if_group(
+                        chat_id,
+                        "📩 Te envié la lista detallada de miembros (A→Z) a tu chat privado.",
+                        in_group_flag=True,
+                        delay_sec=25,
+                        owner_uid=user_id,
+                        thread_id=message_thread_id,
+                        add_close=False,
+                    )
             return
 
         if is_group and text.startswith(('/warn', '/mute', '/unmute', '/ban', '/expediente')):
@@ -3235,34 +3864,43 @@ def _process_telegram_update(data):
         if text.startswith('/libre'):
             parts = raw_text.split(None, 1)
             if len(parts) < 2 or not parts[1].strip():
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text="ℹ️ Uso: <code>/libre Karina</code> para comprobar si esa Idol está disponible en Celestia.",
-                    message_thread_id=message_thread_id,
+                _send_ephemeral_if_group(
+                    chat_id,
+                    "ℹ️ Uso: <code>/libre Karina</code> para comprobar si esa Idol está disponible en Celestia.",
+                    in_group_flag=is_group,
+                    delay_sec=35,
+                    owner_uid=user_id,
+                    thread_id=message_thread_id,
                 )
                 return
             query = parts[1].strip()
             matches = list(IdolProfile.objects.filter(stage_name__icontains=query)[:5])
             if not matches:
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text=(
+                _send_ephemeral_if_group(
+                    chat_id,
+                    (
                         f"✅ <b>{py_html.escape(query)}</b> está <b>LIBRE</b> en Celestia.\n"
                         f"🎀 Puedes registrarla ahora mismo (si eres Cliente, tu cuenta pasará automáticamente a Idol)."
                     ),
+                    in_group_flag=is_group,
+                    delay_sec=60,
+                    owner_uid=user_id,
                     button_text="✨ Registrar / Ser Idol",
                     button_url=_bot_url("debut") if is_group else f"{_app_url()}/celestia/idols/?tg_id={user_id}&tg_username={encode_param(handle_real)}&debut=1",
-                    message_thread_id=message_thread_id,
+                    thread_id=message_thread_id,
                 )
             else:
                 lines = [f"🎀 <b>Resultados en Celestia para «{py_html.escape(query)}»:</b>\n"]
                 for m in matches:
                     grp = f" ({py_html.escape(m.group)})" if m.group else ""
                     lines.append(f"  • <b>{py_html.escape(m.stage_name)}</b>{grp} — ocupada por {py_html.escape(m.get_display_owner())}")
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text="\n".join(lines),
-                    message_thread_id=message_thread_id,
+                _send_ephemeral_if_group(
+                    chat_id,
+                    "\n".join(lines),
+                    in_group_flag=is_group,
+                    delay_sec=60,
+                    owner_uid=user_id,
+                    thread_id=message_thread_id,
                 )
             return
 
@@ -3321,19 +3959,25 @@ def _process_telegram_update(data):
             my_idols_cfg = list(IdolProfile.objects.filter(telegram_user_id=user_id).order_by('stage_name'))
             ur_cfg = UserRole.objects.filter(telegram_id=user_id).first()
             if not my_idols_cfg and not (ur_cfg and ur_cfg.role == 'idol'):
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text="🎀 Solo las <b>Idols</b> pueden personalizar su anuncio <code>/disponible</code>. Usa <code>/seridol</code> si quieres debutar como Idol.",
-                    message_thread_id=message_thread_id,
+                _send_ephemeral_if_group(
+                    chat_id,
+                    "🎀 Solo las <b>Idols</b> pueden personalizar su anuncio <code>/disponible</code>. Usa <code>/seridol</code> si quieres debutar como Idol.",
+                    in_group_flag=is_group,
+                    delay_sec=40,
+                    owner_uid=user_id,
+                    thread_id=message_thread_id,
                 )
                 return
             if is_group:
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text=f"✨ <b>{py_html.escape(handle_real)}</b>, personaliza tu anuncio de <code>/disponible</code> (estilo, frase fija, temáticas, horario y foto/GIF) desde tu chat privado con el bot:",
+                _send_ephemeral_if_group(
+                    chat_id,
+                    f"✨ <b>{py_html.escape(handle_real)}</b>, personaliza tu anuncio de <code>/disponible</code> (estilo, frase fija, temáticas, horario y foto/GIF) desde tu chat privado con el bot:",
+                    in_group_flag=True,
+                    delay_sec=45,
+                    owner_uid=user_id,
                     button_text="✨ Personalizar mi /disponible",
                     button_url=_bot_url("midisponible"),
-                    message_thread_id=message_thread_id,
+                    thread_id=message_thread_id,
                 )
                 return
             store.clear_rp_ad_wizard(user_id)
@@ -3348,10 +3992,13 @@ def _process_telegram_update(data):
             rp_cfg = store.get_rp_topic_config()
             req_topic = rp_cfg.get('topic_id')
             if req_topic and int(message_thread_id or 0) != int(req_topic):
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text="📌 <b>Usa <code>/disponible</code> únicamente dentro del Tema oficial de Citas/Rol</b> para mantener ordenado el grupo.",
-                    message_thread_id=message_thread_id,
+                _send_ephemeral_if_group(
+                    chat_id,
+                    "📌 <b>Usa <code>/disponible</code> únicamente dentro del Tema oficial de Citas/Rol</b> para mantener ordenado el grupo.",
+                    in_group_flag=True,
+                    delay_sec=35,
+                    owner_uid=user_id,
+                    thread_id=message_thread_id,
                 )
                 return
 
@@ -3359,13 +4006,16 @@ def _process_telegram_update(data):
             ur_disp = UserRole.objects.filter(telegram_id=user_id).first()
             is_user_idol = bool(user_idols) or bool(ur_disp and ur_disp.role == 'idol')
             if not is_user_idol:
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text=(
+                _send_ephemeral_if_group(
+                    chat_id,
+                    (
                         f"🥂 <b>{py_html.escape(handle_real)}</b>, solo las <b>Idols</b> pueden ponerse disponibles.\n"
                         f"Como Cliente, usa <code>/buscorol [trama]</code> o toca <b>📩 Solicitar Rol</b> en una tarjeta — o usa <code>/seridol</code> para debutar como Idol."
                     ),
-                    message_thread_id=message_thread_id,
+                    in_group_flag=True,
+                    delay_sec=45,
+                    owner_uid=user_id,
+                    thread_id=message_thread_id,
                 )
                 return
 
@@ -3377,10 +4027,13 @@ def _process_telegram_update(data):
                     'accepted': 'con una cita confirmada por iniciar',
                     'in_progress': 'en un rol activo',
                 }.get(existing_open.get('status'), 'activa')
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text=f"ℹ️ <b>{py_html.escape(existing_open.get('idol_name') or handle_real)}</b>, ya tienes una tarjeta <b>{st_lbl}</b> (#{existing_open['id']}). Usa los botones de esa tarjeta o escribe <code>/finrol</code> si estás en rol.",
-                    message_thread_id=message_thread_id,
+                _send_ephemeral_if_group(
+                    chat_id,
+                    f"ℹ️ <b>{py_html.escape(existing_open.get('idol_name') or handle_real)}</b>, ya tienes una tarjeta <b>{st_lbl}</b> (#{existing_open['id']}). Usa los botones de esa tarjeta o escribe <code>/finrol</code> si estás en rol.",
+                    in_group_flag=True,
+                    delay_sec=40,
+                    owner_uid=user_id,
+                    thread_id=message_thread_id,
                 )
                 return
 
@@ -3391,10 +4044,13 @@ def _process_telegram_update(data):
             if note_d.lower() == 'duo' or note_d.lower().startswith('duo ') or note_d.lower() == 'dúo' or note_d.lower().startswith('dúo '):
                 duo_sub = store.get_idol_subunit(user_id)
                 if not duo_sub:
-                    send_telegram_msg(
-                        chat_id=chat_id,
-                        text="👯‍♀️ Aún no formas parte de ninguna Sub-unidad activa. Usa <code>/duo @compañera [Nombre]</code> o créala en el Catálogo web.",
-                        message_thread_id=message_thread_id,
+                    _send_ephemeral_if_group(
+                        chat_id,
+                        "👯‍♀️ Aún no formas parte de ninguna Sub-unidad activa. Usa <code>/duo @compañera [Nombre]</code> o créala en el Catálogo web.",
+                        in_group_flag=True,
+                        delay_sec=40,
+                        owner_uid=user_id,
+                        thread_id=message_thread_id,
                     )
                     return
                 duo_mode = True
@@ -3864,11 +4520,15 @@ def _process_telegram_update(data):
                 in_group=is_group,
                 uid_for_link=user_id,
             )
-            send_telegram_msg(
-                chat_id=chat_id,
-                text=h_txt,
+            _send_ephemeral_if_group(
+                chat_id,
+                h_txt,
+                in_group_flag=is_group,
+                delay_sec=75,
+                owner_uid=user_id,
                 inline_keyboard=h_kb,
-                message_thread_id=message_thread_id,
+                thread_id=message_thread_id,
+                add_close=False,
             )
             return
 
@@ -3904,27 +4564,40 @@ def _process_telegram_update(data):
             if text.startswith('/enhiatus') or arg1 in ('lista', 'list', 'activos', 'ver', 'quienes', 'todos'):
                 active_list = store.list_active_hiatus_members()
                 if not active_list:
-                    send_telegram_msg(
-                        chat_id=chat_id,
-                        text="🌙 <b>Permisos de Hiatus Activos</b>\n\n<i>Actualmente no hay ningún miembro en Hiatus.</i>",
-                        message_thread_id=message_thread_id,
+                    _send_ephemeral_if_group(
+                        chat_id,
+                        "🌙 <b>Permisos de Hiatus Activos</b>\n\n<i>Actualmente no hay ningún miembro en Hiatus.</i>",
+                        in_group_flag=is_group,
+                        delay_sec=50,
+                        owner_uid=user_id,
+                        thread_id=message_thread_id,
                     )
                     return
-                lines = [
-                    f"🌙 <b>MIEMBROS EN HIATUS ACTIVO ({len(active_list)})</b>",
-                    "━━━━━━━━━━━━━━━━━━━━",
-                ]
+                item_lines = []
                 for it in active_list[:30]:
                     idol_part = f" · 🎀 <i>{py_html.escape(it['idols_str'])}</i>" if it['idols_str'] else ""
-                    lines.append(
+                    item_lines.append(
                         f"• <b>{py_html.escape(it['handle'])}</b>{idol_part}\n"
                         f"   ⏳ Quedan <b>{it['days_left']}d</b> (hasta {it['until_str']}) — <i>{py_html.escape(it['reason'][:80])}</i>"
                     )
-                lines.append("━━━━━━━━━━━━━━━━━━━━\n💡 <i>Usa <code>/volvi</code> para terminar tu Hiatus antes de tiempo.</i>")
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text="\n".join(lines),
-                    message_thread_id=message_thread_id,
+                body_h = (
+                    "<blockquote expandable>" + "\n".join(item_lines) + "</blockquote>"
+                    if len(item_lines) > 5 else "\n".join(item_lines)
+                )
+                txt_hl = (
+                    f"🌙 <b>MIEMBROS EN HIATUS ACTIVO ({len(active_list)})</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"{body_h}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"💡 <i>Usa <code>/volvi</code> para terminar tu Hiatus antes de tiempo.</i>"
+                )
+                _send_ephemeral_if_group(
+                    chat_id,
+                    txt_hl,
+                    in_group_flag=is_group,
+                    delay_sec=75,
+                    owner_uid=user_id,
+                    thread_id=message_thread_id,
                 )
                 return
 
@@ -3961,26 +4634,36 @@ def _process_telegram_update(data):
             upcoming = store.list_upcoming_birthdays()[:10]
             portal_bday_url = _bot_url("cumples") if is_group else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tab=cumples"
             if not upcoming:
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text="🎂 <b>Cumpleaños de Celestia</b>\n\nAún no hay fechas registradas. ¡Guarda tu cumpleaños y el de tu Idol desde el Portal!",
+                _send_ephemeral_if_group(
+                    chat_id,
+                    "🎂 <b>Cumpleaños de Celestia</b>\n\nAún no hay fechas registradas. ¡Guarda tu cumpleaños y el de tu Idol desde el Portal!",
+                    in_group_flag=is_group,
+                    delay_sec=60,
+                    owner_uid=user_id,
                     button_text="🎂 Registrar mi Cumpleaños",
                     button_url=portal_bday_url,
-                    message_thread_id=message_thread_id,
+                    thread_id=message_thread_id,
                 )
             else:
-                lines = ["🎂 <b>Próximos Cumpleaños — Celestia</b>\n"]
+                b_items = []
                 for b in upcoming:
                     badge = "🎉 <b>¡HOY!</b>" if b['is_today'] else f"en {b['days_left']}d"
                     icon = "🌟" if b['kind'] == 'idol' else "🎈"
                     extra = f" <i>({py_html.escape(b['sublabel'])})</i>" if b['kind'] == 'idol' else ""
-                    lines.append(f"  {icon} <b>{py_html.escape(b['label'])}</b>{extra} — {b['date_text']} ({badge})")
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text="\n".join(lines),
+                    b_items.append(f"{icon} <b>{py_html.escape(b['label'])}</b>{extra} — {b['date_text']} ({badge})")
+                body_b = (
+                    "<blockquote expandable>" + "\n".join(b_items) + "</blockquote>"
+                    if len(b_items) > 5 else "\n".join("  " + ln for ln in b_items)
+                )
+                _send_ephemeral_if_group(
+                    chat_id,
+                    f"🎂 <b>Próximos Cumpleaños — Celestia</b>\n\n{body_b}",
+                    in_group_flag=is_group,
+                    delay_sec=75,
+                    owner_uid=user_id,
                     button_text="🎂 Guardar / Ver Cumpleaños",
                     button_url=portal_bday_url,
-                    message_thread_id=message_thread_id,
+                    thread_id=message_thread_id,
                 )
             return
 
@@ -4705,26 +5388,24 @@ def _process_telegram_update(data):
         if text.startswith(('/juegos', '/dinamicas', '/dinámicas', '!juegos')):
             cfg_dc = store.get_daily_couple_config()
             hr_lbl = cfg_dc.get('target_hour', '14:00')
-            send_telegram_msg(
-                chat_id=chat_id,
-                text=(
-                    "🎮 <b>JUEGOS Y DINÁMICAS RANDOM — CELESTIA</b> ✨\n"
+            _send_ephemeral_if_group(
+                chat_id,
+                (
+                    "🎮 <b>JUEGOS Y DINÁMICAS — CELESTIA</b> ✨\n"
                     "<i>Funcionan en cualquier topic del grupo:</i>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
-                    f"💘 <code>/parejadeldia</code> — Ver la Pareja Oficial del Día (se sortea cada día a las {py_html.escape(hr_lbl)})\n"
-                    "📰 <code>/dispatch</code> — Lanzar una exclusiva o rumor estilo Dispatch Korea\n"
-                    "🥂 <code>/match</code> — Cita sorpresa con alguien al azar del grupo\n"
-                    "💋 <code>/kmb</code> — Beso, Boda o Bloqueo con 3 personas al azar\n"
-                    "🍾 <code>/botella</code> — Girar la botella en el chat con reto rápido\n"
-                    "💍 <code>/boda</code> — Boda relámpago de rol (al azar o <code>/boda @a @b</code>)\n"
-                    "⚔️ <code>/duelo</code> — Duelo random de carisma/tensión entre 2 miembros\n"
-                    "🔮 <code>/oraculo ¿pregunta?</code> — Consultar al Oráculo de Celestia\n"
-                    "💞 <code>/ship @a @b</code> — Compatibilidad entre 2 personas\n"
-                    "💋 <code>/besar</code> · <code>/morder</code> · <code>/abrazar</code> · <code>/acorralar</code> · <code>/seducir</code> — Acciones de rol con contador (respondiendo a alguien o con @usuario)\n"
-                    "🎲 <code>/reto</code> y <code>/verdad</code> — Retos y verdades de rol\n"
-                    "💌 <code>/confesar texto</code> — Enviar confesión anónima"
+                    f"💘 <code>/parejadeldia</code> — Pareja Oficial del Día ({py_html.escape(hr_lbl)})\n"
+                    "📰 <code>/dispatch</code> — Exclusiva o rumor estilo Dispatch\n"
+                    "🥂 <code>/match</code> · 💋 <code>/kmb</code> — Cita sorpresa y Beso/Boda/Bloqueo\n"
+                    "🍾 <code>/botella</code> · 💍 <code>/boda</code> — Botella y boda relámpago\n"
+                    "⚔️ <code>/duelo</code> · 💞 <code>/ship</code> · 🔮 <code>/oraculo</code>\n"
+                    "🎲 <code>/reto</code> · <code>/verdad</code> · 🎰 <code>/casino</code> · 💌 <code>/confesar</code>\n"
+                    "💋 <b>Acciones RP:</b> <code>/besar</code> · <code>/morder</code> · <code>/abrazar</code> · <code>/acorralar</code> · <code>/seducir</code>"
                 ),
-                message_thread_id=message_thread_id,
+                in_group_flag=is_group,
+                delay_sec=75,
+                owner_uid=user_id,
+                thread_id=message_thread_id,
             )
             return
 
@@ -4986,18 +5667,24 @@ def _process_telegram_update(data):
 
         if text.startswith(('/reglas', '/guia', '/normas')):
             rules = guide_cfg.get('rules') or []
-            rules_lines = [f"  {idx+1}. {py_html.escape(r)}" for idx, r in enumerate(rules[:8])]
-            msg_txt = (
-                f"📖 <b>Normas Oficiales — Celestia</b>\n\n"
-                + ("\n".join(rules_lines) if rules_lines else "Consulta la guía completa en el Portal.")
-            )
+            rules_lines = [f"{idx+1}. {py_html.escape(r)}" for idx, r in enumerate(rules[:10])]
+            if len(rules_lines) > 5:
+                rules_body = "<blockquote expandable>" + "\n".join(rules_lines) + "</blockquote>"
+            elif rules_lines:
+                rules_body = "\n".join("  " + ln for ln in rules_lines)
+            else:
+                rules_body = "Consulta la guía completa en el Portal."
+            msg_txt = f"📖 <b>Normas Oficiales — Celestia</b>\n\n{rules_body}"
             btn_url = _bot_url("guia") if is_group else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tab=guia"
-            send_telegram_msg(
-                chat_id=chat_id,
-                text=msg_txt,
+            _send_ephemeral_if_group(
+                chat_id,
+                msg_txt,
+                in_group_flag=is_group,
+                delay_sec=75,
+                owner_uid=user_id,
                 button_text="📖 Abrir Guía Interactiva",
                 button_url=btn_url,
-                message_thread_id=message_thread_id,
+                thread_id=message_thread_id,
             )
             return
 
@@ -5094,15 +5781,18 @@ def _process_telegram_update(data):
             total_idols = idols_qs.count()
 
             if total_idols == 0:
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text=(
+                _send_ephemeral_if_group(
+                    chat_id,
+                    (
                         "✨ <b>CELESTIA — LISTA OFICIAL DE IDOLS</b> ✨\n\n"
                         "<i>Todavía no hay Idols registradas en Celestia.</i>"
                     ),
+                    in_group_flag=is_group,
+                    delay_sec=60,
+                    owner_uid=user_id,
                     button_text="🎀 Abrir Lista de Idols",
                     button_url=app_link,
-                    message_thread_id=message_thread_id
+                    thread_id=message_thread_id,
                 )
                 return
 
@@ -5114,42 +5804,58 @@ def _process_telegram_update(data):
 
             sorted_groups = sorted(grouped.keys(), key=lambda g: ('ZZZ_' if 'SOLISTAS' in g else g))
 
+            use_expandable = (total_idols > 6)
             chunks = []
-            current_chunk = [
-                "✨ <b>CELESTIA — IDOLS REGISTRADAS</b> ✨\n",
-                f"📊 <b>Total registradas:</b> {total_idols}\n",
-                "━━━━━━━━━━━━━━━━━━━━\n"
-            ]
-            current_len = sum(len(s) for s in current_chunk)
+            body_parts = []
+            current_len = 0
+
+            def _flush_idols_chunk(parts_list, is_first, is_last_flag):
+                hdr_i = (
+                    f"✨ <b>CELESTIA — IDOLS REGISTRADAS ({total_idols})</b> ✨\n━━━━━━━━━━━━━━━━━━━━\n"
+                    if is_first else
+                    "✨ <b>CELESTIA — IDOLS (Continuación)</b>\n━━━━━━━━━━━━━━━━━━━━\n"
+                )
+                body_str = "\n".join(parts_list).strip()
+                if use_expandable:
+                    body_str = f"<blockquote expandable>{body_str}</blockquote>"
+                foot_i = (
+                    "\n💡 <i>Usa <code>/libre Nombre</code> para consultar disponibilidad o abre el directorio abajo.</i>"
+                    if is_last_flag else ""
+                )
+                return hdr_i + body_str + foot_i
 
             for grp in sorted_groups:
                 idols_in_grp = grouped[grp]
                 grp_icon = "🌟" if "SOLISTAS" in grp else "🎀"
-                lines_grp = [f"\n{grp_icon} <b>{py_html.escape(grp)}</b> ({len(idols_in_grp)})\n"]
+                lines_grp = [f"{grp_icon} <b>{py_html.escape(grp)}</b> ({len(idols_in_grp)})"]
                 for idol in sorted(idols_in_grp, key=lambda x: x.stage_name.lower()):
                     owner = idol.get_display_owner()
-                    lines_grp.append(f"  • <b>{py_html.escape(idol.stage_name)}</b> — {py_html.escape(owner)}\n")
+                    lines_grp.append(f"  • <b>{py_html.escape(idol.stage_name)}</b> — {py_html.escape(owner)}")
 
-                group_text = "".join(lines_grp)
-                if current_len + len(group_text) > 3500:
-                    chunks.append("".join(current_chunk))
-                    current_chunk = ["✨ <b>CELESTIA — IDOLS (Continuación)</b>\n━━━━━━━━━━━━━━━━━━━━\n", group_text]
-                    current_len = sum(len(s) for s in current_chunk)
+                group_text = "\n".join(lines_grp) + "\n"
+                if body_parts and current_len + len(group_text) > 3200:
+                    chunks.append(_flush_idols_chunk(body_parts, is_first=(len(chunks) == 0), is_last_flag=False))
+                    body_parts = [group_text]
+                    current_len = len(group_text)
                 else:
-                    current_chunk.append(group_text)
+                    body_parts.append(group_text)
                     current_len += len(group_text)
 
-            current_chunk.append("\n━━━━━━━━━━━━━━━━━━━━\n💡 <i>Usa /libre Nombre para consultar disponibilidad o abre el directorio abajo.</i>")
-            chunks.append("".join(current_chunk))
+            if body_parts:
+                chunks.append(_flush_idols_chunk(body_parts, is_first=(len(chunks) == 0), is_last_flag=True))
 
             for idx, chunk_text in enumerate(chunks):
                 is_last = (idx == len(chunks) - 1)
-                send_telegram_msg(
-                    chat_id=chat_id,
-                    text=chunk_text,
+                _send_ephemeral_if_group(
+                    chat_id,
+                    chunk_text,
+                    in_group_flag=is_group,
+                    delay_sec=90,
+                    owner_uid=user_id,
                     button_text="🎀 Abrir Directorio Celestia" if is_last else None,
                     button_url=app_link if is_last else None,
-                    message_thread_id=message_thread_id
+                    thread_id=message_thread_id,
+                    add_close=is_last,
                 )
             return
 
@@ -5200,13 +5906,17 @@ def _process_telegram_update(data):
                                 delete_telegram_message(chat_id, message_id)
                             except Exception:
                                 pass
-                        send_telegram_msg(
-                            chat_id=chat_id,
-                            text=(
-                                f"✨ <b>{py_html.escape(first_name)}</b>, los comandos rápidos (<code>/perfil</code>, <code>/ranking</code>, <code>/idols</code>, <code>/libre</code>, <code>/ship</code>, <code>/reto</code>, <code>/verdad</code>) "
-                                f"puedes usarlos en cualquier topic, pero el acceso a la <b>Mini App</b> se usa en su topic oficial (ID <code>{allowed_tid}</code>) o en tu chat privado con el bot."
+                        _send_ephemeral_if_group(
+                            chat_id,
+                            (
+                                f"✨ <b>{py_html.escape(first_name)}</b>, los comandos rápidos (<code>/perfil</code>, <code>/top</code>, <code>/idols</code>, <code>/libre</code>, <code>/ship</code>, <code>/reto</code>) "
+                                f"funcionan en cualquier topic, pero el acceso a la <b>Mini App</b> se usa en su topic oficial (ID <code>{allowed_tid}</code>) o en tu chat privado con el bot."
                             ),
-                            message_thread_id=message_thread_id,
+                            in_group_flag=True,
+                            delay_sec=30,
+                            owner_uid=user_id,
+                            thread_id=message_thread_id,
+                            add_close=False,
                         )
                         return
 
@@ -5254,8 +5964,23 @@ def _process_telegram_update(data):
                     store.ensure_group_member_registered(user_id, username=username or '', first_name=first_name, is_bot=False)
 
             start_arg = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ''
+            if (not is_group) and (not text.startswith('/id')):
+                if start_arg == 'staff' and _is_staff_id(user_id):
+                    sh_txt, sh_kb = _build_staff_hub(user_id)
+                    send_telegram_msg_result(chat_id=chat_id, text=sh_txt, inline_keyboard=sh_kb)
+                    return
+                if start_arg in ('', 'entrar', 'menu'):
+                    m_txt, m_kb = _build_main_menu(
+                        user_id,
+                        first_name=first_name,
+                        handle_real=handle_real,
+                        is_staff_flag=_is_staff_id(user_id),
+                    )
+                    send_telegram_msg_result(chat_id=chat_id, text=m_txt, inline_keyboard=m_kb)
+                    return
+
             if is_group:
-                app_link = _bot_url("entrar")
+                app_link = _bot_url("menu")
             elif start_arg == 'casino':
                 app_link = f"{_app_url()}/celestia/casino/?tg_id={user_id}&tg_username={encode_param(handle_real)}"
             elif start_arg == 'idols':
@@ -5310,19 +6035,32 @@ def _process_telegram_update(data):
                     f"💬 <b>Chat ID:</b> <code>{chat_id}</code>" + (f"\n🧵 <b>Topic ID:</b> <code>{message_thread_id}</code>" if message_thread_id else "") + extra_diag
                 )
                 btn_txt = "✨ Abrir Celestia"
-            else:
-                texto = (
-                    f"✨ <b>¡Bienvenida/o a Celestia, {py_html.escape(first_name)}!</b>\n\n"
-                    f"Desde la Mini App puedes consultar las reglas, ver la lista oficial de Idols, gestionar tu permiso de ausencia (Hiatus) y enviar tickets al Staff."
+                _send_ephemeral_if_group(
+                    chat_id,
+                    texto,
+                    in_group_flag=is_group,
+                    delay_sec=60,
+                    owner_uid=user_id,
+                    button_text=btn_txt,
+                    button_url=app_link,
+                    thread_id=message_thread_id,
                 )
-                btn_txt = "✨ Abrir Portal Celestia"
+                return
 
-            send_telegram_msg(
-                chat_id=chat_id,
-                text=texto,
+            texto = (
+                f"✨ <b>¡Hola, {py_html.escape(first_name)}!</b>\n\n"
+                f"Abre tu <b>Menú Interactivo de Celestia</b> en privado para gestionar tu perfil, rol, Estrellas, Hiatus o abrir el Portal web:"
+            )
+            btn_txt = "✨ Abrir mi Menú en el Bot" if is_group else "✨ Abrir Portal Celestia"
+            _send_ephemeral_if_group(
+                chat_id,
+                texto,
+                in_group_flag=is_group,
+                delay_sec=50,
+                owner_uid=user_id,
                 button_text=btn_txt,
                 button_url=app_link,
-                message_thread_id=message_thread_id,
+                thread_id=message_thread_id,
             )
             return
 

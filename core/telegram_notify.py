@@ -70,7 +70,8 @@ def _safe_clip_tg_text(text, max_len=4096):
     s = _polish_tg_layout(text)
     if len(s) <= max_len:
         return s
-    cut = s[:max_len - 18]
+    reserve = 42
+    cut = s[:max(64, max_len - reserve)]
     nl = cut.rfind('\n')
     if nl > max_len // 2:
         cut = cut[:nl]
@@ -79,7 +80,19 @@ def _safe_clip_tg_text(text, max_len=4096):
     last_close = cut.rfind('>')
     if last_open > last_close:
         cut = cut[:last_open]
-    return cut.rstrip() + "\n… (truncado)"
+    cut = cut.rstrip()
+    # Cerrar etiquetas abiertas críticas (especialmente <blockquote expandable>)
+    open_bq = len(_re.findall(r'<blockquote(?:\s[^>]*)?>', cut, _re.IGNORECASE))
+    close_bq = len(_re.findall(r'</blockquote>', cut, _re.IGNORECASE))
+    closing_suffix = ""
+    for tag_name in ('pre', 'code', 'i', 'b'):
+        opens = len(_re.findall(rf'<{tag_name}(?:\s[^>]*)?>', cut, _re.IGNORECASE))
+        closes = len(_re.findall(rf'</{tag_name}>', cut, _re.IGNORECASE))
+        if opens > closes:
+            closing_suffix += f"</{tag_name}>" * (opens - closes)
+    if open_bq > close_bq:
+        closing_suffix += "</blockquote>" * (open_bq - close_bq)
+    return cut + closing_suffix + "\n… (truncado)"
 
 
 def _strip_tg_html(text):
@@ -230,6 +243,60 @@ def send_telegram_msg(
 
 def delete_telegram_message(chat_id, message_id):
     return tg_api_call('deleteMessage', {'chat_id': chat_id, 'message_id': message_id})
+
+
+def schedule_delete_telegram_message(chat_id, message_id, delay_sec=55):
+    """Programa el borrado automático de un mensaje en segundo plano (hilo daemon)."""
+    if not chat_id or not message_id:
+        return None
+    try:
+        delay_val = float(delay_sec)
+    except (ValueError, TypeError):
+        delay_val = 55.0
+    if delay_val <= 0:
+        try:
+            delete_telegram_message(chat_id, message_id)
+        except Exception:
+            pass
+        return None
+
+    def _run_del():
+        try:
+            delete_telegram_message(chat_id, message_id)
+        except Exception:
+            pass
+
+    t = threading.Timer(delay_val, _run_del)
+    t.daemon = True
+    t.start()
+    return t
+
+
+def send_telegram_msg_ephemeral(
+    chat_id,
+    text,
+    delay_sec=55,
+    button_text=None,
+    button_url=None,
+    message_thread_id=None,
+    inline_keyboard=None,
+    reply_to_message_id=None,
+):
+    """Envía un mensaje y programa su auto-limpieza tras delay_sec segundos (ideal para respuestas de utilidad en grupo)."""
+    res = send_telegram_msg_result(
+        chat_id=chat_id,
+        text=text,
+        button_text=button_text,
+        button_url=button_url,
+        message_thread_id=message_thread_id,
+        inline_keyboard=inline_keyboard,
+        reply_to_message_id=reply_to_message_id,
+    )
+    if delay_sec and delay_sec > 0 and isinstance(res, dict) and res.get('ok'):
+        mid = (res.get('result') or {}).get('message_id')
+        if mid:
+            schedule_delete_telegram_message(chat_id, mid, delay_sec=delay_sec)
+    return res
 
 
 def restrict_chat_member(chat_id, user_id, minutes=60, can_send=False):
@@ -684,8 +751,122 @@ def send_telegram_animation_result(
     return res
 
 
+CORE_BOT_COMMANDS = [
+    {'command': 'menu', 'description': 'Abrir tu menú principal interactivo'},
+    {'command': 'idols', 'description': 'Ver lista oficial de Idols'},
+    {'command': 'disponible', 'description': 'Ponerse disponible para rol (Idols)'},
+    {'command': 'buscorol', 'description': 'Publicar búsqueda de rol (Clientes)'},
+    {'command': 'perfil', 'description': 'Ver tu perfil, posts y música'},
+    {'command': 'top', 'description': 'Ranking de actividad y posts'},
+    {'command': 'estrellas', 'description': 'Estrellas, misiones y tienda'},
+    {'command': 'juegos', 'description': 'Ver juegos y dinámicas del chat'},
+    {'command': 'hiatus', 'description': 'Activar o ver permisos de Hiatus'},
+    {'command': 'ayuda', 'description': 'Guía rápida de comandos por tema'},
+]
+
+PRIVATE_BOT_COMMANDS = CORE_BOT_COMMANDS + [
+    {'command': 'entrevista', 'description': 'Entrevista de ingreso a Celestia'},
+]
+
+STAFF_BOT_COMMANDS = [
+    {'command': 'staff', 'description': 'Centro de control del Staff'},
+] + CORE_BOT_COMMANDS
+
+
+def sync_bot_commands(staff_ids=None):
+    """Sincroniza en Telegram una lista limpia (~10 comandos) + scope privado para el Staff."""
+    res_def = tg_api_call(
+        'setMyCommands',
+        {'commands': CORE_BOT_COMMANDS, 'scope': {'type': 'default'}},
+        timeout=8,
+    )
+    res_grp = tg_api_call(
+        'setMyCommands',
+        {'commands': CORE_BOT_COMMANDS, 'scope': {'type': 'all_group_chats'}},
+        timeout=8,
+    )
+    res_prv = tg_api_call(
+        'setMyCommands',
+        {'commands': PRIVATE_BOT_COMMANDS, 'scope': {'type': 'all_private_chats'}},
+        timeout=8,
+    )
+
+    resolved_staff = []
+    if staff_ids is not None:
+        resolved_staff = list(staff_ids)
+    else:
+        try:
+            from core import celestia_store as _store
+            resolved_staff = list(_store.get_all_staff_tg_ids())
+        except Exception:
+            resolved_staff = []
+
+    unique_staff = []
+    seen = set()
+    for raw_sid in resolved_staff:
+        try:
+            sid_int = int(raw_sid)
+        except (ValueError, TypeError):
+            continue
+        if sid_int > 0 and sid_int not in seen:
+            seen.add(sid_int)
+            unique_staff.append(sid_int)
+
+    staff_synced = 0
+    for sid_int in unique_staff:
+        r_st = tg_api_call(
+            'setMyCommands',
+            {
+                'commands': STAFF_BOT_COMMANDS,
+                'scope': {'type': 'chat', 'chat_id': sid_int},
+            },
+            timeout=6,
+        )
+        if isinstance(r_st, dict) and r_st.get('ok'):
+            staff_synced += 1
+
+    return {
+        'ok': bool(res_def.get('ok') or res_grp.get('ok') or res_prv.get('ok')),
+        'default_ok': bool(res_def.get('ok')),
+        'group_ok': bool(res_grp.get('ok')),
+        'private_ok': bool(res_prv.get('ok')),
+        'commands_count': len(CORE_BOT_COMMANDS),
+        'private_commands_count': len(PRIVATE_BOT_COMMANDS),
+        'staff_commands_count': len(STAFF_BOT_COMMANDS),
+        'staff_total': len(unique_staff),
+        'staff_synced': staff_synced,
+    }
+
+
+def trigger_sync_bot_commands_bg(staff_ids=None, force=False):
+    """Sincroniza los comandos de Telegram en segundo plano 1 vez cada 24h sin frenar el webhook."""
+    try:
+        from django.core.cache import cache as _cmd_cache
+    except Exception:
+        _cmd_cache = None
+
+    cache_key = 'celestia_sync_bot_cmds_v3'
+    if not force and _cmd_cache is not None:
+        try:
+            if _cmd_cache.get(cache_key):
+                return False
+            _cmd_cache.set(cache_key, 1, 86400)
+        except Exception:
+            pass
+
+    def _bg_worker():
+        try:
+            sync_bot_commands(staff_ids=staff_ids)
+        except Exception as _e:
+            print(f"⚠️ Error sincronizando comandos en segundo plano: {_e}")
+
+    t = threading.Thread(target=_bg_worker, daemon=True, name='celestia_cmd_sync')
+    t.start()
+    return True
+
+
 def setup_bot_webhook_and_commands(base_url):
-    """Registra el webhook en Telegram y configura la lista oficial de comandos (/)."""
+    """Registra el webhook en Telegram y configura la lista limpia oficial de comandos (/)."""
     clean_base = (base_url or '').strip().rstrip('/')
     if not clean_base.startswith('https://'):
         clean_base = clean_base.replace('http://', 'https://', 1)
@@ -704,42 +885,7 @@ def setup_bot_webhook_and_commands(base_url):
         ],
     }, timeout=10)
 
-    commands = [
-        {'command': 'start', 'description': 'Abrir Portal Celestia'},
-        {'command': 'ayuda', 'description': 'Menú interactivo de comandos por categoría'},
-        {'command': 'idols', 'description': 'Lista oficial de Idols registradas'},
-        {'command': 'libre', 'description': 'Comprobar si una Idol está libre'},
-        {'command': 'seridol', 'description': 'Pasar de Cliente a Idol en 1 paso'},
-        {'command': 'disponible', 'description': 'Ponerse disponible para rol (solo Idols)'},
-        {'command': 'midisponible', 'description': 'Personalizar tu anuncio de /disponible (Idols)'},
-        {'command': 'buscorol', 'description': 'Publicar búsqueda de rol (Clientes)'},
-        {'command': 'citas', 'description': 'Ver Idols disponibles y roles activos'},
-        {'command': 'finrol', 'description': 'Finalizar tu sesión de rol activa'},
-        {'command': 'resena', 'description': 'Dejar una reseña corta tras calificar un rol'},
-        {'command': 'toprol', 'description': 'Top Idols mejor calificadas (1-10) y horas en rol'},
-        {'command': 'entrevista', 'description': 'Completar entrevista de ingreso a Celestia'},
-        {'command': 'perfil', 'description': 'Ver perfil, posts y radar musical'},
-        {'command': 'ranking', 'description': 'Ver Top semanal de Idols y chat'},
-        {'command': 'hiatus', 'description': 'Activar permiso de ausencia (/hiatus días motivo)'},
-        {'command': 'volvi', 'description': 'Quitar mi Hiatus y volver a estado activo'},
-        {'command': 'preguntar', 'description': 'Hacer pregunta anónima (Buzón Ask)'},
-        {'command': 'confesar', 'description': 'Enviar confesión anónima al grupo'},
-        {'command': 'casino', 'description': 'Abrir Casino Celestia (Slots, Buscaminas, 21, Ruleta)'},
-        {'command': 'topcasino', 'description': 'Ver Top de fichas del Casino Celestia'},
-        {'command': 'juegos', 'description': 'Ver juegos y dinámicas del chat'},
-        {'command': 'parejadeldia', 'description': 'Ver la Pareja Oficial del Día'},
-        {'command': 'dispatch', 'description': 'Lanzar exclusiva o rumor de Dispatch'},
-        {'command': 'duo', 'description': 'Invitar o gestionar tu Sub-unidad / Dúo oficial'},
-        {'command': 'buscotrama', 'description': 'Publicar una idea de rol en la Cartelera de Tramas'},
-        {'command': 'estrellas', 'description': 'Ver tus Estrellas, Rango Mensual y Tienda VIP'},
-        {'command': 'misiones', 'description': 'Ver y reclamar misiones diarias y semanales'},
-        {'command': 'topestrellas', 'description': 'Ranking mensual de Estrellas de Celestia'},
-        {'command': 'cumples', 'description': 'Ver próximos cumpleaños'},
-        {'command': 'reglas', 'description': 'Ver normas de Celestia'},
-        {'command': 'actividad', 'description': 'Monitor mensual y usuarios sin mensajes (Staff)'},
-        {'command': 'aviso', 'description': 'Panel rápido de avisos (solo Staff)'},
-    ]
-    cmd_res = tg_api_call('setMyCommands', {'commands': commands}, timeout=8)
+    cmd_sync = sync_bot_commands()
     info = tg_api_call('getWebhookInfo', {}, timeout=8)
 
     return {
@@ -747,7 +893,8 @@ def setup_bot_webhook_and_commands(base_url):
         'bot_username': bot_user,
         'webhook_url': webhook_url,
         'webhook_result': wh,
-        'commands_ok': bool(cmd_res.get('ok')),
+        'commands_ok': bool(cmd_sync.get('ok')),
+        'commands_sync': cmd_sync,
         'info': info.get('result') if info.get('ok') else {},
         'error': '' if wh.get('ok') else str(wh.get('error') or 'No se pudo configurar el webhook'),
     }
