@@ -1027,6 +1027,14 @@ def _process_telegram_update(data):
             cb_chat_id = cb_msg.get('chat', {}).get('id')
             cb_msg_id = cb_msg.get('message_id')
 
+            _official_gid_cb = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
+            if cb_uid and cb_chat_id and _official_gid_cb and str(cb_chat_id) == _official_gid_cb and cb_data != 'auto_reg_click':
+                _cb_un = cb_from.get('username') or ''
+                _cb_fn = cb_from.get('first_name') or ''
+                if not store.is_bot_account(cb_uid, _cb_un, _cb_fn, cb_from.get('is_bot', False)):
+                    store.ensure_group_member_registered(cb_uid, username=_cb_un, first_name=_cb_fn, is_bot=False)
+                    store.record_group_activity(cb_uid, username=_cb_un, first_name=_cb_fn, is_group_msg=False)
+
             if cb_data == 'auto_reg_click':
                 cb_uname = cb_from.get('username') or ''
                 cb_fname = cb_from.get('first_name') or 'Miembro'
@@ -2128,7 +2136,7 @@ def _process_telegram_update(data):
 
         official_gid_str = str(getattr(settings, 'TELEGRAM_GROUP_ID', '') or '').strip()
 
-        # 1a-bis. EVENTO message_reaction en el Grupo Oficial: auto-registrar como Cliente a quien reaccione a un mensaje
+        # 1a-bis. EVENTO message_reaction en el Grupo Oficial: auto-registrar y sumar reacción real (#3/#4)
         mr = data.get('message_reaction')
         if mr:
             mr_chat_id = (mr.get('chat') or {}).get('id')
@@ -2139,7 +2147,8 @@ def _process_telegram_update(data):
                 mr_fname = mr_user.get('first_name') or 'Miembro'
                 if mr_uid and not store.is_bot_account(mr_uid, mr_uname, mr_fname, mr_user.get('is_bot', False)):
                     store.ensure_group_member_registered(mr_uid, username=mr_uname, first_name=mr_fname, is_bot=False)
-                    store.record_group_activity(mr_uid, username=mr_uname, first_name=mr_fname, is_group_msg=False)
+                    new_reacts = mr.get('new_reaction') or []
+                    store.record_group_activity(mr_uid, username=mr_uname, first_name=mr_fname, is_group_msg=False, is_reaction=bool(new_reacts))
             return
 
         # 1b. EVENTO chat_member (solo para el Grupo Oficial de Celestia, nunca para el Grupo de Entrevistas)

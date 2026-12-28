@@ -966,7 +966,7 @@
                 <div class="idol-row p-3 rounded-xl bg-slate-950/75 border {% if item.is_featured %}border-amber-400/75 shadow-md{% elif item.activity_status == 'inactive' %}border-rose-500/35{% elif item.activity_status == 'warning' %}border-amber-400/35{% elif item.is_mine %}border-amber-400/50{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
                      data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
                      data-status="{{ item.activity_status }}"
-                     data-quota-ok="{% if item.quota.compliant %}1{% else %}0{% endif %}"
+                     data-quota-ok="{% if item.quota.compliant or item.is_newcomer %}1{% else %}0{% endif %}"
                      data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }} {{ item.subunit_label|lower }}">
 
                     <div class="flex items-center gap-3">
@@ -1165,7 +1165,7 @@
                         Meta: <strong class="text-white">{{ weekly_posts_warn.min_posts_week }} posts/sem</strong> o <strong class="text-white">{{ weekly_posts_warn.min_roles_month }} roles/mes</strong>
                         · <span class="text-rose-200 font-semibold">⚠️ Sin meta: {{ weekly_posts_warn.urgent|length }}</span>
                         · <span class="text-emerald-200">✅ Roles OK: {{ weekly_posts_warn.roles_ok|length }}</span>
-                        · <span class="text-sky-200">🌙 Hiatus: {{ weekly_posts_warn.hiatus|length }}</span>
+                        · <span class="text-sky-200">🌙 Hiatus: {{ weekly_posts_warn.hiatus|length }}</span>{% if weekly_posts_warn.newcomers %} · <span class="text-lime-200">🌱 Nuevas: {{ weekly_posts_warn.newcomers|length }}</span>{% endif %}
                     </p>
                 </div>
                 <div class="flex items-center gap-1.5">
@@ -1201,11 +1201,11 @@
         </div>
 
         {% for item in idols_by_inactivity %}
-        <div class="radar-row p-3.5 rounded-2xl bg-[#0b1930] border {% if not item.quota.compliant or item.activity_status == 'inactive' %}border-rose-500/45{% elif item.activity_status == 'warning' %}border-amber-400/45{% elif item.activity_status == 'hiatus' %}border-sky-400/35{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
+        <div class="radar-row p-3.5 rounded-2xl bg-[#0b1930] border {% if item.is_newcomer %}border-lime-400/35{% elif not item.quota.compliant or item.activity_status == 'inactive' %}border-rose-500/45{% elif item.activity_status == 'warning' %}border-amber-400/45{% elif item.activity_status == 'hiatus' %}border-sky-400/35{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
              data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
              data-group="{{ item.group_upper|lower }}"
              data-status="{{ item.activity_status }}"
-             data-quota-ok="{% if item.quota.compliant %}1{% else %}0{% endif %}"
+             data-quota-ok="{% if item.quota.compliant or item.is_newcomer %}1{% else %}0{% endif %}"
              data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }}">
 
             <div class="flex items-center gap-3">
@@ -1221,23 +1221,23 @@
                 <div class="min-w-0 flex-1">
                     <div class="flex items-center justify-between gap-2">
                         <p class="text-sm font-bold text-white truncate">{{ item.stage_name }} <span class="text-[11px] font-normal text-amber-200/90">· {{ item.group }}</span></p>
-                        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 {% if item.activity_status == 'inactive' %}bg-rose-500/20 text-rose-200{% elif item.activity_status == 'warning' %}bg-amber-400/15 text-amber-200{% elif item.activity_status == 'hiatus' %}bg-sky-500/20 text-sky-200{% else %}bg-emerald-500/15 text-emerald-200{% endif %}">
+                        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 {% if item.is_newcomer %}bg-lime-500/20 text-lime-200{% elif item.activity_status == 'inactive' %}bg-rose-500/20 text-rose-200{% elif item.activity_status == 'warning' %}bg-amber-400/15 text-amber-200{% elif item.activity_status == 'hiatus' %}bg-sky-500/20 text-sky-200{% else %}bg-emerald-500/15 text-emerald-200{% endif %}">
                             {{ item.activity_label }}
                         </span>
                     </div>
                     <p class="text-[11px] text-slate-300 truncate">{{ item.owner }}</p>
                     <p class="text-[10.5px] text-slate-400 font-mono mt-0.5">
-                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem · 📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} sem ({{ item.posts_month }} mes) · 🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }} mes{% if item.rp_ratings_count > 0 %} · ⭐ {{ item.rp_rating_str }}{% endif %}
+                        ⏱️ {{ item.days_inactive_label }} · 💬 {{ item.msg_week }} sem · 👍 {{ item.react_month|default:0 }} reac · 📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} sem ({{ item.posts_month }} mes) · 🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }} mes{% if item.rp_ratings_count > 0 %} · ⭐ {{ item.rp_rating_str }}{% endif %}
                     </p>
-                    <p class="text-[10px] font-semibold mt-0.5 {% if item.quota.tone == 'emerald' %}text-emerald-300{% elif item.quota.tone == 'sky' %}text-sky-300{% else %}text-rose-300{% endif %}">
-                        {{ item.quota.status_badge }} · {{ item.quota.reason_text }}
+                    <p class="text-[10px] font-semibold mt-0.5 {% if item.is_newcomer %}text-lime-300{% elif item.quota.tone == 'emerald' %}text-emerald-300{% elif item.quota.tone == 'sky' %}text-sky-300{% else %}text-rose-300{% endif %}">
+                        {% if item.is_newcomer %}🌱 Nuevo ingreso ({{ item.days_since_join }}d) · Cupo protegido en periodo inicial{% else %}{{ item.quota.status_badge }} · {{ item.quota.reason_text }}{% endif %}
                     </p>
                 </div>
             </div>
 
             {% if item.last_notice %}
-            <p class="text-[10.5px] text-amber-200 bg-amber-400/10 border border-amber-400/25 rounded-lg px-2.5 py-1">
-                📩 Ya avisada el <strong>{{ item.last_notice.sent_at }}</strong> ({{ item.last_notice.count }}x por {{ item.last_notice.by }})
+            <p class="text-[10.5px] rounded-lg px-2.5 py-1 border {% if item.notice_status == 'reactivated' %}text-emerald-200 bg-emerald-500/10 border-emerald-400/30{% else %}text-amber-200 bg-amber-400/10 border-amber-400/25{% endif %}">
+                📩 Avisada el <strong>{{ item.last_notice.sent_at }}</strong> ({{ item.last_notice.count }}x por {{ item.last_notice.by }}) · <strong>{{ item.notice_status_label }}</strong>
             </p>
             {% endif %}
 

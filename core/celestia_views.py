@@ -1255,7 +1255,7 @@ def idols_directory(request):
     flat_idols_list = []
     occupied_payload = []
     existing_groups_set = set()
-    status_counts = {'active': 0, 'warning': 0, 'inactive': 0, 'hiatus': 0, 'quota_missing': 0}
+    status_counts = {'active': 0, 'warning': 0, 'inactive': 0, 'hiatus': 0, 'quota_missing': 0, 'newcomer': 0}
 
     for idol in all_idols:
         clean_grp = (idol.group or '').strip()
@@ -1272,6 +1272,9 @@ def idols_directory(request):
         posts_total_cnt = pm_row['total_posts'] if pm_row else 0
 
         act_status = act['status'] if act else 'active'
+        is_newcomer_owner = bool(act and act.get('is_newcomer'))
+        if is_newcomer_owner:
+            status_counts['newcomer'] += 1
         if act_status in status_counts:
             status_counts[act_status] += 1
         days_in = int(act.get('days_inactive', 0)) if act else 0
@@ -1310,6 +1313,21 @@ def idols_directory(request):
         raw_revs_list = (rp_stage_row.get('recent_reviews') or rp_owner_row.get('recent_reviews') or [])[:6]
         tagged_revs = [{**rv, 'is_pinned': int(rv.get('session_id') or 0) in pinned_sids} for rv in raw_revs_list if isinstance(rv, dict)]
 
+        quota_obj = store.evaluate_idol_retention_quota(
+            posts_week=posts_week_cnt,
+            rp_month_sessions=int(rp_owner_row.get('idol_month_sessions', 0) or 0),
+            is_hiatus=(act_status == 'hiatus'),
+            min_posts_week=min_pw_dir,
+            min_roles_month=min_rm_dir,
+        )
+        notice_st_val, notice_st_lbl, _ = store._compute_notice_response_state(
+            last_notice,
+            last_msg_dt=act.get('last_msg_at') if act else None,
+            last_react_dt=act.get('last_reaction_at') if act else None,
+            last_rp_dt=store._parse_iso(rp_owner_row.get('last_rp_at')),
+            is_compliant=bool(quota_obj.get('compliant')),
+        )
+
         item_dict = {
             'id': idol.id,
             'stage_name': idol.stage_name,
@@ -1322,15 +1340,20 @@ def idols_directory(request):
             'can_release': (idol.telegram_user_id == tg_id) or is_mod,
             'activity_status': act_status,
             'activity_label': act['status_label'] if act else 'Activa',
+            'is_newcomer': is_newcomer_owner,
+            'days_since_join': int(act.get('days_since_join', 999)) if act else 999,
             'days_inactive': days_in,
             'days_inactive_label': days_in_lbl,
             'msg_week': int(act.get('msg_week', 0)) if act else 0,
             'msg_month': int(act.get('msg_month', 0)) if act else 0,
             'msg_total': int(act.get('msg_total', 0)) if act else 0,
+            'react_month': int(act.get('react_month', 0)) if act else 0,
             'posts_week': posts_week_cnt,
             'posts_month': posts_month_cnt,
             'posts_total': posts_total_cnt,
             'last_notice': last_notice,
+            'notice_status': notice_st_val,
+            'notice_status_label': notice_st_lbl,
             'rp_rating_str': (
                 ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('avg_rating_str')
                 if ((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('by_idol', {}).get((idol.stage_name or '').strip().lower()) or {}).get('ratings_count', 0) > 0
@@ -1355,13 +1378,7 @@ def idols_directory(request):
                 or (rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_sessions', 0)
             ),
             'rp_month_sessions': int((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_month_sessions', 0) or 0),
-            'quota': store.evaluate_idol_retention_quota(
-                posts_week=posts_week_cnt,
-                rp_month_sessions=int((rp_stats_bulk.get(idol.telegram_user_id) or {}).get('idol_month_sessions', 0) or 0),
-                is_hiatus=(act_status == 'hiatus'),
-                min_posts_week=min_pw_dir,
-                min_roles_month=min_rm_dir,
-            ),
+            'quota': quota_obj,
             'rp_reviews': tagged_revs,
             'pinned_reviews': pinned_revs,
             'medals': medals_list,
@@ -1386,13 +1403,14 @@ def idols_directory(request):
             'owner': owner_disp,
         })
 
-    status_counts['quota_missing'] = sum(1 for it in flat_idols_list if not it['quota']['compliant'])
+    status_counts['quota_missing'] = sum(1 for it in flat_idols_list if not it['quota']['compliant'] and not it['is_newcomer'])
     enforce_q_dir = bool(ia_cfg.get('enforce_quota', True))
     risk_owners_set = {
         it['telegram_user_id']
         for it in flat_idols_list
         if str(it['telegram_user_id']) != str(ADMIN_TG_ID)
         and not it['quota']['is_hiatus']
+        and not it['is_newcomer']
         and ((not it['quota']['compliant']) if enforce_q_dir else (it['activity_status'] in ('inactive', 'warning')))
     }
     status_counts['at_risk'] = len(risk_owners_set)
@@ -2015,6 +2033,9 @@ def staff_panel(request):
                 enforce_quota=(request.POST.get('enforce_quota') == '1'),
                 min_posts_week=(request.POST.get('min_posts_week') or '2').strip(),
                 min_roles_month=(request.POST.get('min_roles_month') or '2').strip(),
+                newcomer_grace_days=(request.POST.get('newcomer_grace_days') or '5').strip(),
+                weekly_preventive_dm=(request.POST.get('weekly_preventive_dm') == '1'),
+                weekly_digest_staff_dm=(request.POST.get('weekly_digest_staff_dm') == '1'),
                 notify_idol_dm=(request.POST.get('notify_idol_dm') == '1'),
                 notify_staff_dm=(request.POST.get('notify_staff_dm') == '1'),
                 skip_staff=(request.POST.get('skip_staff') == '1'),
@@ -2028,7 +2049,7 @@ def staff_panel(request):
             st_ia = "ACTIVADO" if cfg_ia['enabled'] else "DESACTIVADO"
             messages.success(
                 request,
-                f"🤖 Radar Idol {st_ia} (mín. {cfg_ia['min_posts_week']} posts/sem o {cfg_ia['min_roles_month']} roles/mes · {cfg_ia['warn_days']}d · gracia {cfg_ia['grace_hours']}h) y Temas de posts actualizados."
+                f"🤖 Radar Idol {st_ia} (mín. {cfg_ia['min_posts_week']}p/sem o {cfg_ia['min_roles_month']}r/mes · {cfg_ia['warn_days']}d · nuevos {cfg_ia['newcomer_grace_days']}d · gracia {cfg_ia['grace_hours']}h) y Temas actualizados."
             )
             return redirect(base_redirect)
 
@@ -2036,7 +2057,15 @@ def staff_panel(request):
             res_ia = store.run_inactivity_auto_alert_check(force=True, actor_label=tg_username)
             messages.success(
                 request,
-                f"📡 Revisión ejecutada ({res_ia.get('checked', 0)} Idols): {res_ia.get('warned', 0)} avisadas hoy · {res_ia.get('grace_expired', 0)} con plazo de gracia vencido."
+                f"📡 Revisión ejecutada ({res_ia.get('checked', 0)} Idols · {res_ia.get('newcomers_skipped', 0)} nuevas protegidas): {res_ia.get('warned', 0)} avisadas · {res_ia.get('grace_expired', 0)} con plazo vencido."
+            )
+            return redirect(base_redirect)
+
+        elif action == 'send_weekly_digest_now':
+            res_wd = store.run_scheduled_weekly_monitoring(force_digest=True)
+            messages.success(
+                request,
+                f"📊 Resumen semanal ({res_wd.get('week_key')}) enviado por DM a {res_wd.get('digest_sent', 0)} Staff."
             )
             return redirect(base_redirect)
 
@@ -2698,18 +2727,31 @@ def staff_panel(request):
         _m['posts_week'] = int(_pm.get('week_posts', 0) or 0)
         _m['posts_total'] = int(_pm.get('total_posts', 0) or 0)
         _m['rp_month_sessions'] = int(_rp.get('idol_month_sessions', 0) or 0)
+        _m['client_month_sessions'] = int(_rp.get('client_month_sessions', 0) or 0)
         _m['rp_sessions'] = int(_rp.get('idol_sessions', 0) or 0) + int(_rp.get('client_sessions', 0) or 0)
         if _m.get('role_group') == 'idol' or _m.get('idols'):
-            _m['idol_quota'] = store.evaluate_idol_retention_quota(
+            _q_sp = store.evaluate_idol_retention_quota(
                 posts_week=_m['posts_week'],
                 rp_month_sessions=_m['rp_month_sessions'],
                 is_hiatus=bool(_m.get('is_hiatus')),
                 min_posts_week=_min_pw_sp,
                 min_roles_month=_min_rm_sp,
             )
+            _m['idol_quota'] = _q_sp
+            if _m.get('last_notice'):
+                _nst, _nlbl, _ = store._compute_notice_response_state(
+                    _m['last_notice'],
+                    last_msg_dt=_m.get('last_msg_at'),
+                    last_react_dt=_m.get('last_reaction_at'),
+                    last_rp_dt=store._parse_iso(_rp.get('last_rp_at')),
+                    is_compliant=bool(_q_sp.get('compliant')),
+                )
+                _m['notice_status'] = _nst
+                _m['notice_status_label'] = _nlbl
         else:
             _m['idol_quota'] = None
     analytics = store.get_group_analytics()
+    weekly_trend = store.get_weekly_trend_summary()
     tickets = store.list_tickets()
     open_tickets_count = sum(1 for t in tickets if t.get('status') != 'resolved')
     join_requests = store.list_join_requests(only_pending=True)
@@ -2737,9 +2779,13 @@ def staff_panel(request):
         if m['status'] in ('inactive', 'warning') and not m.get('is_banned') and str(m['tg_id']) != str(ADMIN_TG_ID)
     )
     silent_month_count = sum(1 for m in members if m.get('silent_month') and not m.get('is_banned'))
+    truly_silent_month_count = sum(1 for m in members if m.get('truly_silent_month') and not m.get('is_banned'))
+    newcomer_count = sum(1 for m in members if m.get('is_newcomer') and not m.get('is_banned'))
+    notice_pending_count = sum(1 for m in members if m.get('notice_status') == 'pending' and not m.get('is_banned'))
+    notice_reactivated_count = sum(1 for m in members if m.get('notice_status') == 'reactivated' and not m.get('is_banned'))
     silent_month_elig_count = sum(
         1 for m in members
-        if m.get('silent_month') and not m.get('is_hiatus') and not m.get('is_banned') and str(m['tg_id']) != str(ADMIN_TG_ID)
+        if m.get('silent_month') and not m.get('is_hiatus') and not m.get('is_newcomer') and not m.get('is_banned') and str(m['tg_id']) != str(ADMIN_TG_ID)
     )
     silent_month_idols_count = sum(
         1 for m in members if m.get('silent_month') and m.get('role_group') == 'idol' and not m.get('is_banned')
@@ -2747,11 +2793,11 @@ def staff_panel(request):
     silent_month_clients_count = sum(
         1 for m in members if m.get('silent_month') and m.get('role_group') == 'cliente' and not m.get('is_banned')
     )
-    active_month_count = max(0, len([m for m in members if not m.get('is_banned')]) - silent_month_count)
+    active_month_count = sum(1 for m in members if m.get('has_activity_month') and not m.get('is_banned'))
     hiatus_count = sum(1 for m in members if m['status'] == 'hiatus')
     quota_missing_idols_count = sum(
         1 for m in members
-        if not m.get('is_banned') and m.get('idol_quota') and not m['idol_quota']['compliant']
+        if not m.get('is_banned') and not m.get('is_newcomer') and m.get('idol_quota') and not m['idol_quota']['compliant']
     )
     total_idols = sum(len(v) for v in idols_by_tg.values())
     tg_group_total = store.get_cached_group_member_count()
@@ -2871,7 +2917,12 @@ def staff_panel(request):
         'inspected_idol_quota': inspected_idol_quota,
         'inspected_activity': inspected_activity,
         'current_month_label': current_month_label,
+        'weekly_trend': weekly_trend,
         'silent_month_count': silent_month_count,
+        'truly_silent_month_count': truly_silent_month_count,
+        'newcomer_count': newcomer_count,
+        'notice_pending_count': notice_pending_count,
+        'notice_reactivated_count': notice_reactivated_count,
         'silent_month_elig_count': silent_month_elig_count,
         'silent_month_idols_count': silent_month_idols_count,
         'silent_month_clients_count': silent_month_clients_count,

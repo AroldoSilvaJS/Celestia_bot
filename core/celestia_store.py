@@ -232,7 +232,7 @@ def _effective_msg_month(rec, week_key=None, month_key=None):
     return 0
 
 
-def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
+def record_group_activity(tg_id, username='', first_name='', is_group_msg=True, is_reaction=False):
     if not tg_id:
         return
     tg_id = int(tg_id)
@@ -249,10 +249,17 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
         'month_key': month_key,
         'msg_week': 0,
         'week_key': week_key,
+        'react_total': 0,
+        'react_month': 0,
+        'react_week': 0,
+        'last_reaction_at': '',
+        'first_seen': now.isoformat(),
         'last_seen': _now_iso(),
         'last_msg_at': now.isoformat() if is_group_msg else '',
         'hiatus_reason': '',
     })
+    if not rec.get('first_seen'):
+        rec['first_seen'] = rec.get('last_seen') or now.isoformat()
     if username:
         rec['username'] = username if username.startswith('@') else f"@{username}"
     if first_name:
@@ -260,16 +267,23 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
     if rec.get('week_key') != week_key:
         rec['week_key'] = week_key
         rec['msg_week'] = 0
+        rec['react_week'] = 0
     if rec.get('month_key') != month_key:
         # Si es la primera vez que activamos contador mensual en este registro, heredar lo de la semana actual
         seed_m = int(rec.get('msg_week', 0)) if (not rec.get('month_key') and rec.get('week_key') == week_key) else 0
         rec['month_key'] = month_key
         rec['msg_month'] = seed_m
+        rec['react_month'] = 0
     if is_group_msg:
         rec['msg_total'] = int(rec.get('msg_total', 0)) + 1
         rec['msg_month'] = int(rec.get('msg_month', 0)) + 1
         rec['msg_week'] = int(rec.get('msg_week', 0)) + 1
         rec['last_msg_at'] = now.isoformat()
+    if is_reaction:
+        rec['react_total'] = int(rec.get('react_total', 0) or 0) + 1
+        rec['react_month'] = int(rec.get('react_month', 0) or 0) + 1
+        rec['react_week'] = int(rec.get('react_week', 0) or 0) + 1
+        rec['last_reaction_at'] = now.isoformat()
     rec['last_seen'] = now.isoformat()
     _set_json(key, rec)
 
@@ -279,30 +293,40 @@ def record_group_activity(tg_id, username='', first_name='', is_group_msg=True):
         pass
 
     if is_group_msg:
-        _increment_analytics(now)
+        _increment_analytics(now, kind='msg')
         try:
             from core import stars_store
             stars_store.record_idol_chat_msg_for_missions(tg_id)
         except Exception:
             pass
+    elif is_reaction:
+        _increment_analytics(now, kind='reaction')
 
 
-def _increment_analytics(now_dt):
+def _increment_analytics(now_dt, kind='msg'):
     day_key = now_dt.strftime('%Y-%m-%d')
     hour_key = f"{now_dt.hour:02d}"
     with _locked_setting_tx('celestia_stats_v1'):
-        stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
-        days = stats.get('days', {})
-        days[day_key] = int(days.get(day_key, 0)) + 1
-        # Conservar últimos 30 días
-        if len(days) > 30:
-            for old_k in sorted(days.keys())[:-30]:
-                days.pop(old_k, None)
-        stats['days'] = days
+        stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}, 'reactions': {}})
+        if kind == 'reaction':
+            reacts = stats.get('reactions', {}) if isinstance(stats.get('reactions'), dict) else {}
+            reacts[day_key] = int(reacts.get(day_key, 0)) + 1
+            if len(reacts) > 30:
+                for old_k in sorted(reacts.keys())[:-30]:
+                    reacts.pop(old_k, None)
+            stats['reactions'] = reacts
+        else:
+            days = stats.get('days', {})
+            days[day_key] = int(days.get(day_key, 0)) + 1
+            # Conservar últimos 30 días
+            if len(days) > 30:
+                for old_k in sorted(days.keys())[:-30]:
+                    days.pop(old_k, None)
+            stats['days'] = days
 
-        hours = stats.get('hours', {})
-        hours[hour_key] = int(hours.get(hour_key, 0)) + 1
-        stats['hours'] = hours
+            hours = stats.get('hours', {})
+            hours[hour_key] = int(hours.get(hour_key, 0)) + 1
+            stats['hours'] = hours
         _set_json('celestia_stats_v1', stats)
 
 
@@ -921,17 +945,75 @@ def invalidate_directory_cache():
         pass
 
 
+def _parse_notice_dt(notice):
+    """Devuelve datetime aware de un aviso en celestia_idol_warnings_v1 (ISO o 'dd/mm HH:MM')."""
+    if not isinstance(notice, dict):
+        return None
+    iso_val = notice.get('sent_at_iso') or ''
+    if iso_val:
+        dt = _parse_iso(iso_val)
+        if dt is not None:
+            return dt
+    raw_s = (notice.get('sent_at') or '').strip()
+    if not raw_s:
+        return None
+    dt = _parse_iso(raw_s)
+    if dt is not None:
+        return dt
+    try:
+        now_loc = timezone.localtime(timezone.now())
+        parsed = datetime.strptime(raw_s, '%d/%m %H:%M').replace(year=now_loc.year)
+        if timezone.is_naive(parsed):
+            parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
+        if (parsed - now_loc).total_seconds() > 86400:
+            parsed = parsed.replace(year=now_loc.year - 1)
+        return parsed
+    except Exception:
+        return None
+
+
+def _compute_notice_response_state(notice, last_msg_dt=None, last_react_dt=None, last_rp_dt=None, is_compliant=None):
+    """
+    Evalúa si un miembro avisado respondió tras recibir su último aviso.
+    Retorna (status, label, hrs_since): status in ('none', 'pending', 'reactivated').
+    """
+    notice_dt = _parse_notice_dt(notice)
+    if notice_dt is None:
+        return 'none', '', None
+    now = timezone.now()
+    hrs_since = max(0, int((now - notice_dt).total_seconds() // 3600))
+    latest_act = None
+    for dt_c in (last_msg_dt, last_react_dt, last_rp_dt):
+        if dt_c is not None and (latest_act is None or dt_c > latest_act):
+            latest_act = dt_c
+    responded_by_act = bool(latest_act is not None and latest_act > (notice_dt + timedelta(seconds=10)))
+    if is_compliant is True or responded_by_act:
+        return 'reactivated', '✅ Reactivada tras aviso', hrs_since
+    time_txt = f"{hrs_since}h" if hrs_since < 48 else f"{hrs_since // 24}d"
+    return 'pending', f'⏳ Avisada hace {time_txt} (sin resp.)', hrs_since
+
+
 def get_all_member_activities(idols_by_tg=None):
     _trigger_background_group_sync()
 
     cfg = get_mod_config()
     warn_days = int(cfg.get('inactive_warn_days', 4))
     crit_days = int(cfg.get('inactive_critical_days', 8))
+    ia_cfg = get_inactivity_auto_config()
+    newcomer_grace_days = max(1, int(ia_cfg.get('newcomer_grace_days', 5) or 5))
     now = timezone.now()
     week_key = _current_week_key()
+    month_key = _current_act_month_key()
 
     profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.all()}
     roles_map = {r.telegram_id: r for r in UserRole.objects.all()}
+
+    earliest_idol_dt_map = {}
+    for _uid_i, _cdt in IdolProfile.objects.values_list('telegram_user_id', 'created_at'):
+        if _cdt is not None:
+            _prev_i = earliest_idol_dt_map.get(int(_uid_i))
+            if _prev_i is None or _cdt < _prev_i:
+                earliest_idol_dt_map[int(_uid_i)] = _cdt
 
     activity_map = {}
     for row in KingdomSetting.objects.filter(key__startswith='activity:'):
@@ -970,6 +1052,9 @@ def get_all_member_activities(idols_by_tg=None):
         )
     ]
 
+    rp_map = get_all_rp_stats_map()
+    notices_map = get_idol_activity_notices()
+
     members = []
     for uid in all_ids:
         raw_rec = activity_map.get(uid)
@@ -980,11 +1065,36 @@ def get_all_member_activities(idols_by_tg=None):
         last_dt = _parse_iso(rec.get('last_seen'))
         if not last_dt and role and role.created_at:
             last_dt = role.created_at
-        days_inactive = max(0, (now - last_dt).days) if last_dt else 999
         last_msg_dt = _parse_iso(rec.get('last_msg_at'))
         if not last_msg_dt and int(rec.get('msg_total', 0) or 0) > 0:
             last_msg_dt = _parse_iso(rec.get('last_seen'))
+        last_react_dt = _parse_iso(rec.get('last_reaction_at'))
+
+        rp_row = rp_map.get(uid) or {}
+        last_rp_dt = _parse_iso(rp_row.get('last_rp_at'))
+
+        effective_last_dt = None
+        for _dc in (last_dt, last_msg_dt, last_react_dt, last_rp_dt):
+            if _dc is not None and (effective_last_dt is None or _dc > effective_last_dt):
+                effective_last_dt = _dc
+
+        days_inactive = max(0, (now - effective_last_dt).days) if effective_last_dt else 999
         days_no_msg = max(0, (now - last_msg_dt).days) if last_msg_dt else 999
+
+        # Protección automática de recién ingresos (#7)
+        join_candidates = []
+        fs_dt = _parse_iso(rec.get('first_seen'))
+        if fs_dt is not None:
+            join_candidates.append(fs_dt)
+        if role and role.created_at:
+            join_candidates.append(role.created_at)
+        if uid in earliest_idol_dt_map:
+            join_candidates.append(earliest_idol_dt_map[uid])
+        if last_msg_dt is not None:
+            join_candidates.append(last_msg_dt)
+        joined_dt = min(join_candidates) if join_candidates else effective_last_dt
+        days_since_join = max(0, int((now - joined_dt).total_seconds() // 86400)) if joined_dt else 999
+        is_newcomer = bool(joined_dt is not None and days_since_join < newcomer_grace_days and str(uid) != '7474444797')
 
         is_hiatus = bool(prof and prof.is_shield_active)
         hiatus_days = prof.days_of_shield_remaining if is_hiatus else 0
@@ -995,7 +1105,10 @@ def get_all_member_activities(idols_by_tg=None):
             status_label = f'Hiatus ({hiatus_days}d)'
         elif days_inactive <= warn_days:
             status = 'active'
-            status_label = 'Activo'
+            status_label = '🌱 Nuevo ingreso' if is_newcomer else 'Activo'
+        elif is_newcomer:
+            status = 'active'
+            status_label = f'🌱 Nuevo ({days_since_join}d)'
         elif days_inactive < crit_days:
             status = 'warning'
             status_label = f'{days_inactive}d inactivo'
@@ -1005,6 +1118,15 @@ def get_all_member_activities(idols_by_tg=None):
 
         msg_week = int(rec.get('msg_week', 0)) if rec.get('week_key') == week_key else 0
         msg_month = _effective_msg_month(rec, week_key=week_key)
+        react_week = int(rec.get('react_week', 0) or 0) if rec.get('week_key') == week_key else 0
+        react_month = int(rec.get('react_month', 0) or 0) if rec.get('month_key') == month_key else 0
+        react_total = int(rec.get('react_total', 0) or 0)
+        rp_idol_month = int(rp_row.get('idol_month_sessions', 0) or 0)
+        rp_client_month = int(rp_row.get('client_month_sessions', 0) or 0)
+        has_other_activity = bool(react_month > 0 or rp_idol_month > 0 or rp_client_month > 0)
+        has_activity_month = bool(msg_month > 0 or has_other_activity)
+        truly_silent_month = bool(not has_activity_month)
+
         raw_u = (rec.get('username') or (prof.username if prof and prof.username else '') or '').strip()
         first_n = (rec.get('first_name') or '').strip()
         if raw_u.startswith('@'):
@@ -1056,6 +1178,15 @@ def get_all_member_activities(idols_by_tg=None):
             else:
                 last_msg_label = f'Hace {days_no_msg}d'
             last_msg_date_str = timezone.localtime(last_msg_dt).strftime('%d/%m %H:%M') if last_msg_dt else 'Sin mensajes'
+
+        last_notice = notices_map.get(str(uid)) if isinstance(notices_map, dict) else None
+        notice_status, notice_status_label, notice_hrs_since = _compute_notice_response_state(
+            last_notice,
+            last_msg_dt=last_msg_dt,
+            last_react_dt=last_react_dt,
+            last_rp_dt=last_rp_dt,
+        )
+
         members.append({
             'tg_id': uid,
             'username': username,
@@ -1069,11 +1200,26 @@ def get_all_member_activities(idols_by_tg=None):
             'msg_total': msg_total_val,
             'msg_month': msg_month,
             'msg_week': msg_week,
+            'react_total': react_total,
+            'react_month': react_month,
+            'react_week': react_week,
+            'rp_idol_month': rp_idol_month,
+            'client_month_sessions': rp_client_month,
             'silent_month': bool(msg_month == 0),
+            'has_other_activity': has_other_activity,
+            'has_activity_month': has_activity_month,
+            'truly_silent_month': truly_silent_month,
+            'is_newcomer': is_newcomer,
+            'days_since_join': days_since_join,
+            'last_notice': last_notice if isinstance(last_notice, dict) else None,
+            'notice_status': notice_status,
+            'notice_status_label': notice_status_label,
+            'notice_hrs_since': notice_hrs_since,
             'days_inactive': days_inactive,
             'days_no_msg': days_no_msg,
-            'last_seen': last_dt,
+            'last_seen': effective_last_dt,
             'last_msg_at': last_msg_dt,
+            'last_reaction_at': last_react_dt,
             'last_msg_label': last_msg_label,
             'last_msg_date_str': last_msg_date_str,
             'status': status,
@@ -1117,19 +1263,22 @@ def get_cached_group_member_count(force=False):
 
 
 def get_group_analytics():
-    stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}})
+    stats = _get_json('celestia_stats_v1', {'days': {}, 'hours': {}, 'joins': {}, 'leaves': {}, 'reactions': {}})
     now = timezone.localtime(timezone.now())
     days_series = []
     max_day = 1
     joins_7d = 0
     leaves_7d = 0
     total_7d = 0
+    reactions_7d = 0
+    react_dict = stats.get('reactions', {}) or {}
     for i in range(6, -1, -1):
         d = now - timedelta(days=i)
         dk = d.strftime('%Y-%m-%d')
         cnt = int(stats.get('days', {}).get(dk, 0))
         joins_7d += int(stats.get('joins', {}).get(dk, 0))
         leaves_7d += int(stats.get('leaves', {}).get(dk, 0))
+        reactions_7d += int(react_dict.get(dk, 0) or 0)
         total_7d += cnt
         if cnt > max_day:
             max_day = cnt
@@ -1148,6 +1297,7 @@ def get_group_analytics():
     today_count = int(days_dict.get(today_str, 0) or 0)
     total_30d = sum(int(v or 0) for v in days_dict.values())
     total_month = sum(int(v or 0) for k, v in days_dict.items() if str(k).startswith(month_prefix))
+    reactions_month = sum(int(v or 0) for k, v in react_dict.items() if str(k).startswith(month_prefix))
     joins_30d = sum(int(v or 0) for v in joins_dict.values())
     leaves_30d = sum(int(v or 0) for v in leaves_dict.values())
     hours = stats.get('hours', {})
@@ -1158,6 +1308,8 @@ def get_group_analytics():
         'total_7d': total_7d,
         'total_month': total_month,
         'total_30d': total_30d,
+        'reactions_7d': reactions_7d,
+        'reactions_month': reactions_month,
         'joins_7d': joins_7d,
         'leaves_7d': leaves_7d,
         'joins_30d': joins_30d,
@@ -6467,6 +6619,8 @@ def _default_rp_user_stat():
         'client_sessions': 0,
         'client_minutes': 0,
         'client_week_minutes': 0,
+        'client_month_sessions': 0,
+        'client_month_minutes': 0,
         'last_rp_at': '',
     }
 
@@ -6529,6 +6683,8 @@ def _build_rp_session_floors_map(wk=None, mk=None, sessions=None):
                 'client_sessions': 0,
                 'client_minutes': 0,
                 'client_week_minutes': 0,
+                'client_month_sessions': 0,
+                'client_month_minutes': 0,
                 'ratings_count': 0,
                 'ratings_sum': 0,
                 'by_idol': {},
@@ -6602,6 +6758,9 @@ def _build_rp_session_floors_map(wk=None, mk=None, sessions=None):
             cl['client_minutes'] += dur_mins
             if s_wk == cur_wk:
                 cl['client_week_minutes'] += dur_mins
+            if s_mk == cur_mk:
+                cl['client_month_sessions'] += 1
+                cl['client_month_minutes'] += dur_mins
 
     return floors
 
@@ -6627,12 +6786,18 @@ def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None, wk=None, s
     if raw_mk == cur_mk:
         idol_msess = int(raw_dict.get('idol_month_sessions', 0) or 0)
         idol_mmins = int(raw_dict.get('idol_month_minutes', 0) or 0)
+        client_msess = int(raw_dict.get('client_month_sessions', 0) or 0)
+        client_mmins = int(raw_dict.get('client_month_minutes', 0) or 0)
     elif not raw_mk and legacy_month_sessions is not None:
         idol_msess = max(0, int(legacy_month_sessions or 0))
         idol_mmins = 0
+        client_msess = 0
+        client_mmins = 0
     else:
         idol_msess = 0
         idol_mmins = 0
+        client_msess = 0
+        client_mmins = 0
 
     idol_sess = int(r.get('idol_sessions', 0) or 0)
     idol_mins = int(r.get('idol_minutes', 0) or 0)
@@ -6655,6 +6820,8 @@ def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None, wk=None, s
         client_sess = max(client_sess, int(fl.get('client_sessions', 0) or 0))
         client_mins = max(client_mins, int(fl.get('client_minutes', 0) or 0))
         client_wmins = max(client_wmins, int(fl.get('client_week_minutes', 0) or 0))
+        client_msess = max(client_msess, int(fl.get('client_month_sessions', 0) or 0))
+        client_mmins = max(client_mmins, int(fl.get('client_month_minutes', 0) or 0))
         if int(fl.get('ratings_count', 0) or 0) > cnt:
             cnt = int(fl.get('ratings_count', 0) or 0)
             rsum = int(fl.get('ratings_sum', 0) or 0)
@@ -6728,6 +6895,8 @@ def _enrich_rp_stat_row(raw_row, legacy_month_sessions=None, mk=None, wk=None, s
         'client_hours_str': format_rp_minutes(client_mins),
         'client_week_minutes': client_wmins,
         'client_week_hours_str': format_rp_minutes(client_wmins),
+        'client_month_sessions': client_msess,
+        'client_month_minutes': client_mmins,
         'last_rp_at': r.get('last_rp_at') or '',
     }
 
@@ -7685,10 +7854,14 @@ def _credit_rp_session_stats(s, duration_mins):
         if raw_cr.get('month_key') != mk:
             cr['idol_month_minutes'] = 0
             cr['idol_month_sessions'] = 0
+            cr['client_month_sessions'] = 0
+            cr['client_month_minutes'] = 0
             cr['month_key'] = mk
         cr['client_sessions'] = int(cr.get('client_sessions', 0)) + 1
         cr['client_minutes'] = int(cr.get('client_minutes', 0)) + duration_mins
         cr['client_week_minutes'] = int(cr.get('client_week_minutes', 0)) + duration_mins
+        cr['client_month_sessions'] = int(cr.get('client_month_sessions', 0) or 0) + 1
+        cr['client_month_minutes'] = int(cr.get('client_month_minutes', 0) or 0) + duration_mins
         cr['last_rp_at'] = _now_iso()
         stats[str(client_uid)] = cr
 
@@ -8190,11 +8363,16 @@ DEFAULT_INACTIVITY_AUTO_CONFIG = {
     'enforce_quota': True,
     'min_posts_week': 2,
     'min_roles_month': 2,
+    'newcomer_grace_days': 5,
+    'weekly_preventive_dm': True,
+    'weekly_digest_staff_dm': True,
     'notify_idol_dm': True,
     'notify_staff_dm': True,
     'skip_staff': True,
     'last_run_at': '',
     'last_staff_digest_at': '',
+    'last_preventive_week': '',
+    'last_sunday_digest_week': '',
     'last_run_summary': '',
 }
 
@@ -8216,6 +8394,9 @@ def save_inactivity_auto_config(
     enforce_quota=None,
     min_posts_week=None,
     min_roles_month=None,
+    newcomer_grace_days=None,
+    weekly_preventive_dm=None,
+    weekly_digest_staff_dm=None,
     notify_idol_dm=None,
     notify_staff_dm=None,
     skip_staff=None,
@@ -8250,6 +8431,15 @@ def save_inactivity_auto_config(
             cfg['min_roles_month'] = max(1, min(20, int(min_roles_month)))
         except (ValueError, TypeError):
             pass
+    if newcomer_grace_days is not None:
+        try:
+            cfg['newcomer_grace_days'] = max(1, min(14, int(newcomer_grace_days)))
+        except (ValueError, TypeError):
+            pass
+    if weekly_preventive_dm is not None:
+        cfg['weekly_preventive_dm'] = bool(weekly_preventive_dm)
+    if weekly_digest_staff_dm is not None:
+        cfg['weekly_digest_staff_dm'] = bool(weekly_digest_staff_dm)
     if notify_idol_dm is not None:
         cfg['notify_idol_dm'] = bool(notify_idol_dm)
     if notify_staff_dm is not None:
@@ -8371,6 +8561,7 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
     enforce_quota = bool(cfg.get('enforce_quota', True))
     min_posts_week = max(1, int(cfg.get('min_posts_week', 2) or 2))
     min_roles_month = max(1, int(cfg.get('min_roles_month', 2) or 2))
+    newcomer_grace_days = max(1, int(cfg.get('newcomer_grace_days', 5) or 5))
     notify_idol_dm = bool(cfg.get('notify_idol_dm', True))
     notify_staff_dm = bool(cfg.get('notify_staff_dm', True))
     skip_staff = bool(cfg.get('skip_staff', True))
@@ -8393,7 +8584,7 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
         idols_by_owner.setdefault(uid, []).append(idl)
 
     if not idols_by_owner:
-        return {'ran': True, 'warned': 0, 'grace_expired': 0, 'checked': 0}
+        return {'ran': True, 'warned': 0, 'grace_expired': 0, 'checked': 0, 'newcomers_skipped': 0}
 
     # Actividad, posts y roles en bulk
     act_keys = [f"activity:{uid}" for uid in idols_by_owner.keys()]
@@ -8408,9 +8599,11 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
     rp_map = get_all_rp_stats_map()
     notices_map = get_idol_activity_notices()
     profiles_map = {p.telegram_user_id: p for p in UserProfile.objects.filter(telegram_user_id__in=list(idols_by_owner.keys()))}
+    roles_map = {r.telegram_id: r for r in UserRole.objects.filter(telegram_id__in=list(idols_by_owner.keys()))}
 
     newly_warned = []
     grace_expired = []
+    newcomers_skipped = 0
 
     for uid, idol_objs in idols_by_owner.items():
         if uid in hiatus_uids:
@@ -8421,6 +8614,7 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
         act = act_map.get(f"activity:{uid}") or {}
         last_seen_dt = _parse_iso(act.get('last_seen'))
         ref_dates = [getattr(o, 'created_at', None) for o in idol_objs if getattr(o, 'created_at', None)]
+        earliest_debut_dt = min(ref_dates) if ref_dates else None
         latest_debut_dt = max(ref_dates) if ref_dates else None
         if last_seen_dt is None:
             last_seen_dt = latest_debut_dt
@@ -8428,6 +8622,15 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
             days_inactive = warn_days
         else:
             days_inactive = max(0, int((now - last_seen_dt).total_seconds() // 86400))
+
+        # Protección de recién ingreso (#7)
+        role_o = roles_map.get(uid)
+        join_cands = [d for d in (_parse_iso(act.get('first_seen')), getattr(role_o, 'created_at', None), earliest_debut_dt) if d is not None]
+        joined_dt = min(join_cands) if join_cands else earliest_debut_dt
+        days_since_join = max(0, int((now - joined_dt).total_seconds() // 86400)) if joined_dt else warn_days
+        if days_since_join < newcomer_grace_days:
+            newcomers_skipped += 1
+            continue
 
         days_since_debut = max(0, int((now - latest_debut_dt).total_seconds() // 86400)) if latest_debut_dt else warn_days
 
@@ -8459,7 +8662,7 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
         idol_names_str = ", ".join(o.stage_name for o in idol_objs)
 
         prev_notice = notices_map.get(str(uid)) if isinstance(notices_map, dict) else None
-        prev_dt = _parse_iso(prev_notice.get('sent_at')) if isinstance(prev_notice, dict) else None
+        prev_dt = _parse_notice_dt(prev_notice)
 
         if prev_dt is not None:
             hrs_since_notice = (now - prev_dt).total_seconds() / 3600.0
@@ -8549,10 +8752,275 @@ def run_inactivity_auto_alert_check(force=False, actor_label='Sistema Auto'):
         'checked': len(idols_by_owner),
         'warned': len(newly_warned),
         'grace_expired': len(grace_expired),
+        'newcomers_skipped': newcomers_skipped,
     }
 
+
+def _compute_weekly_metrics_for_week(target_week_key=None):
+    """Calcula métricas semanales (mensajes, reacciones, posts de Idols, roles completados y % meta Idols)."""
+    now_loc = timezone.localtime(timezone.now())
+    wk = target_week_key or _week_key_for_dt(now_loc)
+    is_cur = (wk == _week_key_for_dt(now_loc))
+
+    stats = _get_json('celestia_stats_v1', {'days': {}, 'reactions': {}})
+    days_dict = stats.get('days') if isinstance(stats.get('days'), dict) else {}
+    react_dict = stats.get('reactions') if isinstance(stats.get('reactions'), dict) else {}
+
+    msgs_cnt = 0
+    reacts_cnt = 0
+    for dk, val in days_dict.items():
+        try:
+            d_obj = datetime.strptime(str(dk), '%Y-%m-%d').date()
+            iso = d_obj.isocalendar()
+            if f"{iso[0]}-W{iso[1]:02d}" == wk:
+                msgs_cnt += int(val or 0)
+        except Exception:
+            continue
+    for dk, val in react_dict.items():
+        try:
+            d_obj = datetime.strptime(str(dk), '%Y-%m-%d').date()
+            iso = d_obj.isocalendar()
+            if f"{iso[0]}-W{iso[1]:02d}" == wk:
+                reacts_cnt += int(val or 0)
+        except Exception:
+            continue
+
+    roles_cnt = 0
+    try:
+        for s in (_load_rp_sessions() or {}).values():
+            if not isinstance(s, dict) or s.get('status') not in ('completed', 'rated'):
+                continue
+            dt_s = _parse_iso(s.get('ended_at')) or _parse_iso(s.get('started_at')) or _parse_iso(s.get('created_at'))
+            if dt_s is not None and _week_key_for_dt(dt_s) == wk:
+                roles_cnt += 1
+    except Exception:
+        pass
+
+    posts_cnt = 0
+    compliance_pct = 0
+    active_members_cnt = 0
+    if is_cur:
+        try:
+            pm_map = get_all_post_music_map()
+            posts_cnt = sum(int((v or {}).get('week_posts', 0) or 0) for v in pm_map.values())
+        except Exception:
+            pm_map = {}
+        try:
+            warn_data = build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24)
+            eval_total = max(0, int(warn_data.get('total_owners', 0)) - len(warn_data.get('hiatus', [])) - len(warn_data.get('newcomers', [])))
+            ok_owners = max(0, eval_total - len(warn_data.get('urgent', [])))
+            compliance_pct = int(round((ok_owners / eval_total) * 100)) if eval_total > 0 else 100
+        except Exception:
+            compliance_pct = 0
+        try:
+            for row in KingdomSetting.objects.filter(key__startswith='activity:'):
+                rec = json.loads(row.value)
+                if rec.get('week_key') == wk and (int(rec.get('msg_week', 0) or 0) > 0 or int(rec.get('react_week', 0) or 0) > 0):
+                    active_members_cnt += 1
+        except Exception:
+            pass
+
+    return {
+        'week_key': wk,
+        'msgs': msgs_cnt,
+        'reactions': reacts_cnt,
+        'posts': posts_cnt,
+        'roles': roles_cnt,
+        'compliance_pct': compliance_pct,
+        'active_members': active_members_cnt,
+        'updated_at': _now_iso(),
+    }
+
+
+def record_weekly_snapshot(target_week_key=None):
+    """Guarda o actualiza el snapshot semanal en celestia_weekly_snapshots_v1 (conserva últimas 12 semanas)."""
+    now_loc = timezone.localtime(timezone.now())
+    wk = target_week_key or _week_key_for_dt(now_loc)
+    is_cur = (wk == _week_key_for_dt(now_loc))
+    metrics = _compute_weekly_metrics_for_week(wk)
+    with _locked_setting_tx('celestia_weekly_snapshots_v1'):
+        snaps = _get_json('celestia_weekly_snapshots_v1', {})
+        if not isinstance(snaps, dict):
+            snaps = {}
+        existing = snaps.get(wk) if isinstance(snaps.get(wk), dict) else {}
+        if not is_cur and existing:
+            metrics['posts'] = max(int(metrics.get('posts', 0) or 0), int(existing.get('posts', 0) or 0))
+            metrics['compliance_pct'] = int(existing.get('compliance_pct', metrics.get('compliance_pct', 0)) or 0)
+            metrics['active_members'] = max(int(metrics.get('active_members', 0) or 0), int(existing.get('active_members', 0) or 0))
+        snaps[wk] = metrics
+        if len(snaps) > 12:
+            for old_w in sorted(snaps.keys())[:-12]:
+                snaps.pop(old_w, None)
+        _set_json('celestia_weekly_snapshots_v1', snaps)
+    return metrics
+
+
+def get_weekly_trend_summary():
+    """Compara la semana actual contra la semana anterior usando snapshots y celestia_stats_v1 (#8)."""
+    now_loc = timezone.localtime(timezone.now())
+    cur_wk = _week_key_for_dt(now_loc)
+    prev_dt = now_loc - timedelta(days=7)
+    prev_wk = _week_key_for_dt(prev_dt)
+
+    cur_m = _compute_weekly_metrics_for_week(cur_wk)
+    snaps = _get_json('celestia_weekly_snapshots_v1', {})
+    if not isinstance(snaps, dict):
+        snaps = {}
+    prev_snap = snaps.get(prev_wk) if isinstance(snaps.get(prev_wk), dict) else None
+    prev_calc = _compute_weekly_metrics_for_week(prev_wk)
+    prev_m = {
+        'week_key': prev_wk,
+        'msgs': max(int(prev_calc.get('msgs', 0) or 0), int((prev_snap or {}).get('msgs', 0) or 0)),
+        'reactions': max(int(prev_calc.get('reactions', 0) or 0), int((prev_snap or {}).get('reactions', 0) or 0)),
+        'posts': int((prev_snap or {}).get('posts', 0) or 0),
+        'roles': max(int(prev_calc.get('roles', 0) or 0), int((prev_snap or {}).get('roles', 0) or 0)),
+        'compliance_pct': int((prev_snap or {}).get('compliance_pct', 0) or 0),
+    }
+
+    def _diff_item(cur_val, prev_val, is_pct=False):
+        c = int(cur_val or 0)
+        p = int(prev_val or 0)
+        delta = c - p
+        if p > 0 and not is_pct:
+            pct = int(round((delta / p) * 100))
+            delta_str = f"+{pct}%" if pct > 0 else (f"{pct}%" if pct < 0 else "=")
+        elif delta > 0:
+            delta_str = f"+{delta}{' pts' if is_pct else ''}"
+        elif delta < 0:
+            delta_str = f"{delta}{' pts' if is_pct else ''}"
+        else:
+            delta_str = "="
+        trend = 'up' if delta > 0 else ('down' if delta < 0 else 'flat')
+        return {
+            'current': c,
+            'prev': p,
+            'delta': delta,
+            'delta_str': delta_str,
+            'trend': trend,
+        }
+
+    return {
+        'current_week': cur_wk,
+        'prev_week': prev_wk,
+        'has_prev_data': bool(prev_m['msgs'] or prev_m['roles'] or prev_m['posts'] or prev_m['reactions']),
+        'msgs': _diff_item(cur_m['msgs'], prev_m['msgs']),
+        'reactions': _diff_item(cur_m['reactions'], prev_m['reactions']),
+        'posts': _diff_item(cur_m['posts'], prev_m['posts']),
+        'roles': _diff_item(cur_m['roles'], prev_m['roles']),
+        'compliance': _diff_item(cur_m['compliance_pct'], prev_m['compliance_pct'], is_pct=True),
+    }
+
+
+def run_scheduled_weekly_monitoring(force_preventive=False, force_digest=False, now_override=None):
+    """
+    Resúmenes programados (#5):
+    - Preventivo de fin de semana (Viernes >=12h o Sábado): DM cordial a Idols faltantes de posts (sin roles_ok/hiatus/nuevas).
+    - Cierre semanal (Domingo >=18h o Lunes si cerró sin envío): snapshot (#8) + resumen comparativo al Staff por DM.
+    """
+    import html as py_html
+    from .telegram_notify import send_telegram_msg
+
+    cfg = get_inactivity_auto_config()
+    now_loc = timezone.localtime(now_override or timezone.now())
+    cur_wk = _week_key_for_dt(now_loc)
+    wd = now_loc.weekday()  # 0=Lun .. 4=Vie, 5=Sab, 6=Dom
+    hr = now_loc.hour
+
+    # Siempre mantener actualizado el snapshot de la semana en curso
+    record_weekly_snapshot(cur_wk)
+
+    preventive_sent = 0
+    digest_sent = 0
+
+    is_weekend_window = (wd == 4 and hr >= 12) or (wd == 5)
+    if (cfg.get('enabled') or force_preventive) and cfg.get('weekly_preventive_dm', True):
+        if force_preventive or (is_weekend_window and cfg.get('last_preventive_week') != cur_wk):
+            wdata = build_weekly_posts_warning_list(
+                skip_staff=bool(cfg.get('skip_staff', True)),
+                cooldown_hours=24,
+            )
+            for row in wdata.get('urgent', []):
+                if not force_preventive and row.get('warned_recently'):
+                    continue
+                uid_t = int(row['tg_id'])
+                try:
+                    send_telegram_msg(
+                        chat_id=uid_t,
+                        text=(
+                            f"🌸 <b>Recordatorio amable de fin de semana — Celestia</b>\n\n"
+                            f"Hola <b>{py_html.escape(row['mention_label'])}</b>, ¡casi cierra la semana ({cur_wk})!\n"
+                            f"🎀 <b>Idol(s):</b> {py_html.escape(row['idol_names'])}\n"
+                            f"📸 <b>Posts esta semana:</b> <code>{row['posts_week']}/{row['min_posts_week']}</code> · "
+                            f"🎭 <b>Roles mes:</b> <code>{row['rp_month_sessions']}/{row['min_roles_month']}</code>\n\n"
+                            f"Aún estás a tiempo de subir <b>{row['missing_posts']} post(s)</b> con hashtag (#Ig, #Of, #Hot o #Antojo) antes del cierre dominical, o activar <code>/hiatus [días] [motivo]</code> si estás ocupada. ✨"
+                        ),
+                    )
+                    preventive_sent += 1
+                    record_idol_activity_notice(
+                        uid_t,
+                        sent_by='Preventivo Fin de Semana',
+                        note=f"Recordatorio fin de semana {cur_wk} ({row['posts_week']}/{row['min_posts_week']} posts)",
+                        idol_names=row['idol_names'],
+                    )
+                except Exception:
+                    pass
+            cfg = get_inactivity_auto_config()
+            cfg['last_preventive_week'] = cur_wk
+            _set_json('celestia_inactivity_auto_cfg_v1', cfg)
+
+    is_sunday_window = (wd == 6 and hr >= 18)
+    if (cfg.get('enabled') or force_digest) and cfg.get('weekly_digest_staff_dm', True):
+        if force_digest or (is_sunday_window and cfg.get('last_sunday_digest_week') != cur_wk):
+            trend = get_weekly_trend_summary()
+            wdata = build_weekly_posts_warning_list(
+                skip_staff=bool(cfg.get('skip_staff', True)),
+                cooldown_hours=24,
+            )
+            urgent_list = wdata.get('urgent') or []
+            roles_ok_cnt = len(wdata.get('roles_ok') or [])
+            hiatus_cnt = len(wdata.get('hiatus') or [])
+            newcomer_cnt = len(wdata.get('newcomers') or [])
+            compliant_cnt = int(wdata.get('compliant_count', 0) or 0) + roles_ok_cnt
+
+            lines = [
+                f"📊 <b>CIERRE SEMANAL DE CELESTIA ({cur_wk})</b>",
+                "━━━━━━━━━━━━━━━━━━━━",
+                f"💬 <b>Mensajes chat:</b> {trend['msgs']['current']} <i>({trend['msgs']['delta_str']} vs sem. ant.)</i>",
+                f"👍 <b>Reacciones grupo:</b> {trend['reactions']['current']} <i>({trend['reactions']['delta_str']})</i>",
+                f"📸 <b>Posts de Idols:</b> {trend['posts']['current']} <i>({trend['posts']['delta_str']})</i>",
+                f"🎭 <b>Roles completados:</b> {trend['roles']['current']} <i>({trend['roles']['delta_str']})</i>",
+                f"🎯 <b>Cumplimiento Idols:</b> <b>{trend['compliance']['current']}%</b> <i>({trend['compliance']['delta_str']})</i>",
+                f"   └ ✅ {compliant_cnt} al día · ⚠️ {len(urgent_list)} sin meta · 🌙 {hiatus_cnt} Hiatus · 🌱 {newcomer_cnt} nuevas",
+            ]
+            if urgent_list:
+                lines.append("\n⚠️ <b>Idols que cerraron sin meta semanal:</b>")
+                for u_row in urgent_list[:15]:
+                    lines.append(
+                        f"  • {py_html.escape(u_row['mention_label'])} ({py_html.escape(u_row['idol_names'])}) — {u_row['posts_week']}/{u_row['min_posts_week']}p · {u_row['rp_month_sessions']}r"
+                    )
+            else:
+                lines.append("\n✨ <i>¡Todas las Idols activas cumplieron su meta esta semana!</i>")
+
+            digest_txt = "\n".join(lines)
+            for sid_admin in get_all_staff_tg_ids():
+                try:
+                    send_telegram_msg(chat_id=sid_admin, text=digest_txt)
+                    digest_sent += 1
+                except Exception:
+                    pass
+            cfg = get_inactivity_auto_config()
+            cfg['last_sunday_digest_week'] = cur_wk
+            _set_json('celestia_inactivity_auto_cfg_v1', cfg)
+
+    return {
+        'week_key': cur_wk,
+        'preventive_sent': preventive_sent,
+        'digest_sent': digest_sent,
+    }
+
+
 def trigger_inactivity_auto_alert_bg():
-    """Ejecuta run_inactivity_auto_alert_check() en segundo plano como máximo cada 6 horas si está activado."""
+    """Ejecuta run_inactivity_auto_alert_check() y resúmenes semanales en segundo plano cada 6 horas si está activado."""
     from django.core.cache import cache as _icache
     import threading
     if _icache.get('celestia_inactivity_auto_chk_v1'):
@@ -8562,6 +9030,10 @@ def trigger_inactivity_auto_alert_bg():
     def _run():
         try:
             run_inactivity_auto_alert_check(force=False, actor_label='Radar Auto')
+        except Exception:
+            pass
+        try:
+            run_scheduled_weekly_monitoring()
         except Exception:
             pass
 
@@ -11289,14 +11761,25 @@ def build_member_activity_dossier(tg_id):
     except Exception:
         pass
 
+    wk_cur = _current_week_key()
+    mk_cur = _current_act_month_key()
+    react_week = int(act.get('react_week', 0) or 0) if act.get('week_key') == wk_cur else 0
+    react_month = int(act.get('react_month', 0) or 0) if act.get('month_key') == mk_cur else 0
+    react_total = int(act.get('react_total', 0) or 0)
+    client_month_sess = int(rp.get('client_month_sessions', 0) or 0)
+
     return {
         'tg_id': uid,
-        'month_key': act.get('month_key') or _current_act_month_key(),
-        'month_label': _format_month_label_es(act.get('month_key') or _current_act_month_key()),
+        'month_key': act.get('month_key') or mk_cur,
+        'month_label': _format_month_label_es(act.get('month_key') or mk_cur),
         'msg_week': msg_week,
         'msg_month': msg_month,
         'msg_total': msg_total,
+        'react_week': react_week,
+        'react_month': react_month,
+        'react_total': react_total,
         'silent_month': bool(msg_month == 0),
+        'has_activity_month': bool(msg_month > 0 or react_month > 0 or client_month_sess > 0 or int(rp.get('idol_month_sessions', 0) or 0) > 0),
         'days_no_msg': days_no_msg,
         'days_inactive': days_inactive,
         'last_msg_label': last_msg_label,
@@ -11315,6 +11798,7 @@ def build_member_activity_dossier(tg_id):
         'idol_hours_str': rp.get('idol_hours_str') or '0m',
         'avg_rating_str': rp.get('avg_rating_str') or 'Sin notas',
         'client_sessions': int(rp.get('client_sessions', 0) or 0),
+        'client_month_sessions': client_month_sess,
         'client_hours_str': rp.get('client_hours_str') or '0m',
         'idol_quota': evaluate_idol_retention_quota(
             posts_week=int(pm.get('week_posts_all', 0) or 0),
@@ -11346,6 +11830,7 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
 
     total_m = len(all_members)
     silent_all = [m for m in all_members if m.get('silent_month')]
+    truly_silent_cnt = sum(1 for m in silent_all if m.get('truly_silent_month'))
     silent_idols = [m for m in silent_all if m.get('role_group') == 'idol']
     silent_clients = [m for m in silent_all if m.get('role_group') == 'cliente']
     hiatus_cnt = sum(1 for m in all_members if m.get('is_hiatus'))
@@ -11371,7 +11856,7 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
     if fmode == 'all':
         rows.sort(key=lambda m: (int(m.get('msg_month', 0)), -int(m.get('days_no_msg', 999)), (m.get('display_name') or '').lower()))
     else:
-        rows.sort(key=lambda m: (1 if m.get('is_hiatus') else 0, 1 if m.get('role_group') == 'staff' else 0, -int(m.get('days_no_msg', 999)), (m.get('display_name') or '').lower()))
+        rows.sort(key=lambda m: (1 if m.get('is_hiatus') else 0, 1 if m.get('is_newcomer') else 0, 1 if m.get('has_other_activity') else 0, 1 if m.get('role_group') == 'staff' else 0, -int(m.get('days_no_msg', 999)), (m.get('display_name') or '').lower()))
 
     per_page = 16
     total_rows = len(rows)
@@ -11382,8 +11867,8 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
     lines = [
         f"📊 <b>MONITOR DE ACTIVIDAD — {_h.escape(month_lbl.upper())}</b>",
         "━━━━━━━━━━━━━━━━━━━━",
-        f"👥 <b>Miembros:</b> {total_m} · 🟢 <b>Con msgs mes:</b> {active_month_cnt} · 🔇 <b>0 msgs mes:</b> {len(silent_all)} · 🌙 <b>Hiatus:</b> {hiatus_cnt}",
-        f"💬 <b>Chat del grupo:</b> {analytics.get('total_month', 0)} mes · {analytics.get('total_7d', 0)} sem · Hoy: {analytics.get('today_count', 0)}",
+        f"👥 <b>Miembros:</b> {total_m} · 🟢 <b>Con msgs mes:</b> {active_month_cnt} · 🔇 <b>0 msgs:</b> {len(silent_all)} (<i>{truly_silent_cnt} sin reac/rol</i>) · 🌙 <b>Hiatus:</b> {hiatus_cnt}",
+        f"💬 <b>Chat del grupo:</b> {analytics.get('total_month', 0)} mes · {analytics.get('total_7d', 0)} sem · Hoy: {analytics.get('today_count', 0)} · 👍 Reac 7d: {analytics.get('reactions_7d', 0)}",
         "━━━━━━━━━━━━━━━━━━━━",
         f"<b>{_h.escape(sub_title)}</b> ({total_rows}) · Pág. {cur_page}/{total_pages}",
         "",
@@ -11402,11 +11887,25 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
                 r_tag = f"🛡️ {_h.escape(m.get('role_label') or 'Staff')}"
             else:
                 r_tag = "👤 Cliente"
-            hiatus_tag = " · 🌙 Hiatus" if m.get('is_hiatus') else ""
+            extra_tags = []
+            if m.get('is_newcomer'):
+                extra_tags.append("🌱 Nuevo")
+            if m.get('is_hiatus'):
+                extra_tags.append("🌙 Hiatus")
+            if m.get('notice_status') == 'reactivated':
+                extra_tags.append("✅ Reactivada")
+            elif m.get('notice_status') == 'pending':
+                extra_tags.append("⏳ Avisada")
+            hiatus_tag = (" · " + " · ".join(extra_tags)) if extra_tags else ""
+            rm_tot = int(m.get('rp_idol_month', 0) or 0) + int(m.get('client_month_sessions', 0) or 0)
+            rc_m = int(m.get('react_month', 0) or 0)
             if m.get('silent_month'):
-                act_tag = f"🔇 0 mes ({_h.escape(m.get('last_msg_label') or 'Sin msgs')})"
+                if m.get('has_other_activity'):
+                    act_tag = f"🔇 0 msgs · 👍 {rc_m} reac · 🎭 {rm_tot} roles mes"
+                else:
+                    act_tag = f"🔇 0 todo ({_h.escape(m.get('last_msg_label') or 'Sin msgs')})"
             else:
-                act_tag = f"💬 {m.get('msg_month', 0)} mes · {m.get('msg_week', 0)} sem"
+                act_tag = f"💬 {m.get('msg_month', 0)} mes · {m.get('msg_week', 0)} sem" + (f" · 👍 {rc_m}" if rc_m > 0 else "") + (f" · 🎭 {rm_tot}r" if rm_tot > 0 else "")
             lines.append(
                 f"{idx}. <a href=\"tg://user?id={uid_m}\"><b>{d_name}</b></a>{handle_str} · {r_tag}{hiatus_tag}\n"
                 f"    └ {act_tag}"
@@ -11444,41 +11943,16 @@ def build_staff_activity_report_payload(filter_mode='silent', page=1, app_url=''
     return "\n".join(lines), kb
 
 
-def _parse_notice_dt(notice):
-    """Devuelve datetime aware de un aviso en celestia_idol_warnings_v1 (ISO o 'dd/mm HH:MM')."""
-    if not isinstance(notice, dict):
-        return None
-    iso_val = notice.get('sent_at_iso') or ''
-    if iso_val:
-        dt = _parse_iso(iso_val)
-        if dt is not None:
-            return dt
-    raw_s = (notice.get('sent_at') or '').strip()
-    if not raw_s:
-        return None
-    dt = _parse_iso(raw_s)
-    if dt is not None:
-        return dt
-    try:
-        now_loc = timezone.localtime(timezone.now())
-        parsed = datetime.strptime(raw_s, '%d/%m %H:%M').replace(year=now_loc.year)
-        if timezone.is_naive(parsed):
-            parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
-        if (parsed - now_loc).total_seconds() > 86400:
-            parsed = parsed.replace(year=now_loc.year - 1)
-        return parsed
-    except Exception:
-        return None
-
-
 def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
     """
     Construye la lista rápida de aviso para las Idols que no han cumplido
     el mínimo de posts semanales (agrupada por dueña para no duplicar avisos).
+    Excluye automáticamente recién ingresos (#7) y Hiatus de los avisos urgentes.
     """
     cfg = get_inactivity_auto_config()
     min_posts_week = max(1, int(cfg.get('min_posts_week', 2) or 2))
     min_roles_month = max(1, int(cfg.get('min_roles_month', 2) or 2))
+    newcomer_grace_days = max(1, int(cfg.get('newcomer_grace_days', 5) or 5))
     now = timezone.now()
     staff_ids = set(get_all_staff_tg_ids()) if skip_staff else set()
 
@@ -11504,6 +11978,7 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
             'urgent': [],
             'roles_ok': [],
             'hiatus': [],
+            'newcomers': [],
             'all_missing': [],
             'compliant_count': 0,
             'pending_warn_count': 0,
@@ -11517,6 +11992,17 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
         int(p.telegram_user_id): p
         for p in UserProfile.objects.filter(telegram_user_id__in=owner_uids)
     }
+    roles_map = {
+        int(r.telegram_id): r
+        for r in UserRole.objects.filter(telegram_id__in=owner_uids)
+    }
+    act_map = {}
+    for ks in KingdomSetting.objects.filter(key__in=[f"activity:{u}" for u in owner_uids]):
+        try:
+            _av = json.loads(ks.value)
+            act_map[int(_av.get('tg_id'))] = _av
+        except Exception:
+            pass
     pm_map = get_all_post_music_map()
     rp_map = get_all_rp_stats_map()
     notices_map = get_idol_activity_notices()
@@ -11524,6 +12010,7 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
     urgent = []
     roles_ok_list = []
     hiatus_list = []
+    newcomers_list = []
     compliant_count = 0
     cd_hrs = max(0, int(cooldown_hours or 24))
 
@@ -11531,12 +12018,22 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
         if skip_staff and uid in staff_ids:
             continue
         prof = profiles_map.get(uid)
+        role_o = roles_map.get(uid)
+        act_o = act_map.get(uid) or {}
         is_hiatus = (uid in hiatus_uids) or bool(prof and getattr(prof, 'is_shield_active', False))
         pm_row = pm_map.get(uid) or {}
         rp_row = rp_map.get(uid) or {}
         pw = max(0, int(pm_row.get('week_posts', 0) or 0))
         pm_cnt = max(0, int(pm_row.get('month_posts', 0) or 0))
         rm = max(0, int(rp_row.get('idol_month_sessions', 0) or 0))
+
+        # Chequeo de recién ingreso (#7)
+        debut_dates = [getattr(o, 'created_at', None) for o in idol_objs if getattr(o, 'created_at', None)]
+        earliest_debut = min(debut_dates) if debut_dates else None
+        join_cands = [d for d in (_parse_iso(act_o.get('first_seen')), getattr(role_o, 'created_at', None), earliest_debut) if d is not None]
+        joined_dt = min(join_cands) if join_cands else earliest_debut
+        days_since_join = max(0, int((now - joined_dt).total_seconds() // 86400)) if joined_dt else 999
+        is_newcomer = bool(joined_dt is not None and days_since_join < newcomer_grace_days and str(uid) != '7474444797')
 
         quota = evaluate_idol_retention_quota(
             posts_week=pw,
@@ -11570,6 +12067,13 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
         last_dt = _parse_notice_dt(last_notice)
         hrs_since_notice = ((now - last_dt).total_seconds() / 3600.0) if last_dt is not None else None
         warned_recently = bool(cd_hrs > 0 and hrs_since_notice is not None and hrs_since_notice < cd_hrs)
+        notice_status, notice_status_label, _ = _compute_notice_response_state(
+            last_notice,
+            last_msg_dt=_parse_iso(act_o.get('last_msg_at')),
+            last_react_dt=_parse_iso(act_o.get('last_reaction_at')),
+            last_rp_dt=_parse_iso(rp_row.get('last_rp_at')),
+            is_compliant=bool(quota.get('compliant')),
+        )
 
         row = {
             'tg_id': uid,
@@ -11584,16 +12088,22 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
             'min_posts_week': min_posts_week,
             'min_roles_month': min_roles_month,
             'is_hiatus': is_hiatus,
+            'is_newcomer': is_newcomer,
+            'days_since_join': days_since_join,
             'is_staff': uid in staff_ids,
             'roles_ok': bool(quota.get('roles_ok')),
             'compliant': bool(quota.get('compliant')),
             'last_notice': last_notice if isinstance(last_notice, dict) else None,
+            'notice_status': notice_status,
+            'notice_status_label': notice_status_label,
             'warned_recently': warned_recently,
             'hrs_since_notice': int(hrs_since_notice) if hrs_since_notice is not None else None,
             'quota': quota,
         }
         if is_hiatus:
             hiatus_list.append(row)
+        elif is_newcomer:
+            newcomers_list.append(row)
         elif quota.get('roles_ok'):
             roles_ok_list.append(row)
         else:
@@ -11602,6 +12112,7 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
     urgent.sort(key=lambda r: (r['posts_week'], r['rp_month_sessions'], r['idol_names'].lower()))
     roles_ok_list.sort(key=lambda r: (r['posts_week'], r['idol_names'].lower()))
     hiatus_list.sort(key=lambda r: r['idol_names'].lower())
+    newcomers_list.sort(key=lambda r: r['idol_names'].lower())
     all_missing = urgent + roles_ok_list
 
     def _fmt_lines(rows_list, show_roles_badge=False):
@@ -11625,7 +12136,7 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
         ] + _fmt_lines(urgent, show_roles_badge=False)
         mention_text_urgent = "\n".join(lines_u)
     else:
-        mention_text_urgent = "✨ ¡Todas las Idols activas cumplieron su meta semanal de posts o están cubiertas por roles/Hiatus!"
+        mention_text_urgent = "✨ ¡Todas las Idols activas cumplieron su meta semanal de posts o están cubiertas por roles/Hiatus/ingreso reciente!"
 
     if all_missing:
         lines_a = [
@@ -11657,6 +12168,7 @@ def build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24):
         'urgent': urgent,
         'roles_ok': roles_ok_list,
         'hiatus': hiatus_list,
+        'newcomers': newcomers_list,
         'all_missing': all_missing,
         'compliant_count': compliant_count,
         'pending_warn_count': pending_warn_count,
@@ -11741,6 +12253,7 @@ def build_weekly_posts_warning_report_payload(filter_mode='urgent', page=1, app_
     urgent = data['urgent']
     roles_ok = data['roles_ok']
     hiatus = data['hiatus']
+    newcomers = data.get('newcomers') or []
     all_missing = data['all_missing']
 
     fmode = (filter_mode or 'urgent').strip().lower()
@@ -11770,7 +12283,7 @@ def build_weekly_posts_warning_report_payload(filter_mode='urgent', page=1, app_
         "📢 <b>LISTA RÁPIDA DE AVISO — POSTS SEMANALES</b>",
         "━━━━━━━━━━━━━━━━━━━━",
         f"📌 <b>Meta:</b> {min_p} posts/sem o {min_r} roles/mes · Semana: <code>{_h.escape(data['week_label'])}</code>",
-        f"⚠️ <b>Sin meta:</b> {len(urgent)} · ✅ <b>Cubiertas por roles:</b> {len(roles_ok)} · 🌙 <b>Hiatus:</b> {len(hiatus)}",
+        f"⚠️ <b>Sin meta:</b> {len(urgent)} · ✅ <b>Roles OK:</b> {len(roles_ok)} · 🌙 <b>Hiatus:</b> {len(hiatus)} · 🌱 <b>Nuevas:</b> {len(newcomers)}",
         f"🟢 <b>Con {min_p}+ posts esta semana:</b> {data['compliant_count']}",
         "━━━━━━━━━━━━━━━━━━━━",
         f"<b>{_h.escape(sub_title)}</b> ({total_rows}) · Pág. {cur_page}/{total_pages}",
@@ -11786,7 +12299,11 @@ def build_weekly_posts_warning_report_payload(filter_mode='urgent', page=1, app_
             handle_str = f" @{_h.escape(r['tg_handle'])}" if r.get('tg_handle') else " <i>sin @</i>"
             idols_str = _h.escape(r['idol_names'])
             notice_tag = ""
-            if r.get('last_notice'):
+            if r.get('notice_status') == 'reactivated':
+                notice_tag = " · ✅ Reactivada tras aviso"
+            elif r.get('notice_status') == 'pending' and r.get('last_notice'):
+                notice_tag = f" · ⏳ Avisada {_h.escape(r['last_notice'].get('sent_at', ''))}"
+            elif r.get('last_notice'):
                 notice_tag = f" · 📩 {_h.escape(r['last_notice'].get('sent_at', ''))}"
             if r.get('is_hiatus'):
                 st_ico = "🌙"
@@ -11860,9 +12377,9 @@ def build_staff_individual_activity_payload(target_uid, app_url='', staff_uid=0)
         else "🟢 <b>Sin Hiatus</b>"
     )
     status_emoji = (
-        "🔇 <b>SIN MENSAJES ESTE MES (0)</b>"
-        if dos.get('silent_month')
-        else f"💬 <b>Activo este mes:</b> {dos['msg_month']} msgs"
+        f"🔇 <b>0 msgs este mes</b> (👍 {dos['react_month']} reac · 🎭 {dos['idol_month_sessions'] + dos['client_month_sessions']} roles)"
+        if (dos.get('silent_month') and dos.get('has_activity_month'))
+        else ("🔇 <b>SIN ACTIVIDAD ESTE MES (0 msgs/reac/roles)</b>" if dos.get('silent_month') else f"💬 <b>Activo este mes:</b> {dos['msg_month']} msgs")
     )
 
     txt = (
@@ -11873,11 +12390,11 @@ def build_staff_individual_activity_payload(target_uid, app_url='', staff_uid=0)
         f"{hiatus_str}\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"🗣️ {status_emoji}\n"
-        f"• <b>Mensajes chat:</b> {dos['msg_week']} sem · <b>{dos['msg_month']} mes</b> · {dos['msg_total']} total\n"
+        f"• <b>Mensajes chat:</b> {dos['msg_week']} sem · <b>{dos['msg_month']} mes</b> · {dos['msg_total']} total · 👍 <b>Reac:</b> {dos['react_month']} mes ({dos['react_total']} total)\n"
         f"• <b>Último mensaje:</b> {_h.escape(dos['last_msg_label'])} ({_h.escape(dos['last_msg_date_str'])})\n"
         f"📸 <b>Posts (#Ig/#Of/#Hot/#Antojo):</b> {dos['month_posts_all']} mes · {dos['week_posts_all']} sem · {dos['total_posts_all']} total\n"
         f"   └ Mes: #Ig {int(pm_m.get('ig', 0))} · #Of {int(pm_m.get('of', 0))} · #Hot {int(pm_m.get('hot', 0))} · #Antojo {int(pm_m.get('antojo', 0))}\n"
-        f"🎭 <b>Roles/Citas:</b> {dos['idol_month_sessions']} este mes / {dos['idol_sessions']} total como Idol ({dos['idol_hours_str']}, {dos['avg_rating_str']}) · {dos['client_sessions']} como Cliente\n"
+        f"🎭 <b>Roles/Citas:</b> {dos['idol_month_sessions']} mes / {dos['idol_sessions']} total como Idol ({dos['idol_hours_str']}, {dos['avg_rating_str']}) · {dos['client_month_sessions']} mes / {dos['client_sessions']} total como Cliente\n"
         f"⭐ <b>Estrellas:</b> {dos['stars_month']} este mes · {dos['stars_balance']} saldo ({dos['stars_rank_icon']} {_h.escape(dos['stars_rank_name'])})\n"
         + (f"📌 <b>Meta Idol ({_h.escape(dos['idol_quota']['status_badge'])}):</b> {_h.escape(dos['idol_quota']['progress_text'])}\n" if idols_str or 'Idol' in role_lbl else "")
         + f"⚠️ <b>Advertencias:</b> {len(mod_dos.get('warnings') or [])}/3"
