@@ -153,6 +153,43 @@
             transform: scale(0.92);
         }
 
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .tab-scroll-strip {
+            -webkit-overflow-scrolling: touch;
+            scroll-snap-type: x proximity;
+        }
+        .tab-scroll-strip > button {
+            scroll-snap-align: center;
+        }
+
+        details.celestia-accordion > summary {
+            list-style: none;
+        }
+        details.celestia-accordion > summary::-webkit-details-marker {
+            display: none;
+        }
+        details.celestia-accordion > summary .acc-chevron {
+            transition: transform 0.2s ease;
+        }
+        details.celestia-accordion[open] > summary .acc-chevron {
+            transform: rotate(180deg);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+                scroll-behavior: auto !important;
+            }
+        }
+
         html {
             scroll-behavior: smooth;
         }
@@ -201,13 +238,13 @@
     {% endif %}
 
     <!-- Header Celestia -->
-    <header class="w-full max-w-md pt-3 pb-2 px-4 flex items-center justify-between gap-2 z-20 relative">
+    <header class="w-full {% block container_max_w %}max-w-md{% endblock %} pt-3 pb-2 px-4 flex items-center justify-between gap-2 z-20 relative">
         <div class="flex items-center gap-2 min-w-0">
             {% if not hide_bottom_nav and request.path != '/' %}
             <button type="button" onclick="universalNav('/')"
                     aria-label="Volver al menú principal"
                     title="Menú principal"
-                    class="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-200 flex items-center justify-center shrink-0 active:scale-90 transition-all">
+                    class="w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-200 flex items-center justify-center shrink-0 active:scale-90 transition-all">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M15 18l-6-6 6-6"/>
                 </svg>
@@ -215,12 +252,12 @@
             {% endif %}
             <button type="button" onclick="universalNav('/')" class="flex items-center gap-2.5 text-left min-w-0 active:scale-95 transition-transform">
                 <img src="{% static 'img/logo_celestia.png' %}" alt="Celestia"
-                     class="w-9 h-9 rounded-xl object-cover bg-black border border-vip-gold/55 shadow-[0_0_16px_rgba(212,175,55,0.3)] shrink-0">
+                     class="w-9 h-9 rounded-xl object-cover bg-black border border-vip-gold/55 shadow-[0_0_16px_rgba(212,175,55,0.28)] shrink-0">
                 <div class="min-w-0">
                     <h1 class="font-serif text-base font-black tracking-[0.18em] text-gold-gradient uppercase leading-none truncate">
                         Celestia
                     </h1>
-                    <p class="text-[10px] text-stone-400 font-medium tracking-wide mt-0.5 truncate">
+                    <p class="text-[10px] text-slate-400 font-medium tracking-wide mt-0.5 truncate">
                         Gestión &amp; Comunidad
                     </p>
                 </div>
@@ -230,7 +267,7 @@
         {% if not hide_bottom_nav %}
         <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" onclick="universalNav('/celestia/portal/?tab=perfil')"
-                    class="w-9 h-9 rounded-xl bg-black/70 hover:bg-black border border-white/15 hover:border-vip-gold/45 text-slate-200 flex items-center justify-center shadow active:scale-90 transition-all"
+                    class="w-10 h-10 rounded-xl bg-[#081529] hover:bg-[#0d2040] border border-white/15 hover:border-vip-gold/45 text-slate-200 flex items-center justify-center shadow active:scale-90 transition-all"
                     title="Mi Perfil">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="8" r="4"/>
@@ -240,7 +277,7 @@
 
             {% if celestia_is_staff %}
             <button type="button" onclick="universalNav('/celestia/staff/')"
-                    class="h-9 px-2.5 rounded-xl bg-sky-950/75 hover:bg-sky-900/80 border border-sky-400/40 text-sky-200 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 active:scale-95 transition-all"
+                    class="h-10 px-2.5 rounded-xl bg-vip-gold/15 hover:bg-vip-gold/25 border border-vip-gold/40 text-amber-200 text-[10.5px] font-bold tracking-wide flex items-center gap-1 active:scale-95 transition-all whitespace-nowrap"
                     title="Panel Staff">
                 <span>🛡️</span>
                 <span>Staff</span>
@@ -249,11 +286,11 @@
 
             <button type="button"
                     onclick="universalNav('{% if celestia_is_staff %}/celestia/staff/?tab=tickets{% else %}/celestia/portal/?tab=tickets{% endif %}')"
-                    class="relative bg-black/70 hover:bg-black border border-vip-gold/40 text-yellow-300 w-9 h-9 rounded-xl flex items-center justify-center text-sm shadow active:scale-90 transition-all"
+                    class="relative bg-[#081529] hover:bg-[#0d2040] border border-vip-gold/35 text-amber-300 w-10 h-10 rounded-xl flex items-center justify-center text-sm shadow active:scale-90 transition-all"
                     title="Tickets y Avisos">
                 <span>🔔</span>
                 {% if unread_notifications_count > 0 %}
-                    <span class="absolute -top-1.5 -right-1.5 bg-rose-600 text-white text-[9px] font-mono font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center border border-black shadow">
+                    <span class="absolute -top-1.5 -right-1.5 bg-rose-600 text-white text-[9px] font-mono font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center border border-[#040B18] shadow tabular-nums">
                         {{ unread_notifications_count }}
                     </span>
                 {% endif %}
@@ -262,20 +299,20 @@
         {% endif %}
     </header>
 
-    <div class="w-full max-w-md px-4 mb-2">
+    <div class="w-full {% block divider_max_w %}max-w-md{% endblock %} px-4 mb-2">
         <div class="w-full h-[1px] bg-gradient-to-r from-transparent via-vip-gold/35 to-transparent"></div>
     </div>
 
     <!-- Aviso Público de Celestia -->
     {% if broadcast_active and broadcast_message %}
-    <div class="w-full max-w-md px-4 mb-3 z-20">
-        <div class="p-3.5 rounded-2xl border border-yellow-500/60 bg-gradient-to-r from-amber-950/90 via-[#091830] to-[#0b1e3d] shadow-lg flex items-start gap-3">
+    <div class="w-full {% block broadcast_max_w %}max-w-md{% endblock %} px-4 mb-3 z-20">
+        <div class="p-3.5 rounded-2xl border border-vip-gold/45 bg-gradient-to-r from-[#1a1710] via-[#091830] to-[#0b1e3d] shadow-lg flex items-start gap-3">
             <span class="text-lg flex-shrink-0 mt-0.5">📢</span>
             <div class="flex flex-col min-w-0">
-                <span class="text-[10px] font-mono font-black uppercase tracking-widest text-yellow-400">
+                <span class="text-[10px] font-mono font-black uppercase tracking-widest text-amber-300">
                     Aviso de Celestia
                 </span>
-                <p class="text-xs text-stone-200 font-medium leading-relaxed mt-0.5">
+                <p class="text-xs text-slate-200 font-medium leading-relaxed mt-0.5">
                     {{ broadcast_message }}
                 </p>
             </div>
@@ -284,7 +321,7 @@
     {% endif %}
 
     <!-- Contenedor Principal -->
-    <main class="w-full max-w-md flex-1 px-4 z-10 transition-opacity duration-300">
+    <main class="w-full {% block main_max_w %}max-w-md{% endblock %} flex-1 px-4 z-10 transition-opacity duration-300">
         {% block content %}
         {% endblock %}
     </main>
@@ -292,7 +329,7 @@
     <!-- Barra de Navegación Inferior (5 Pestañas Principales) -->
     {% if not hide_bottom_nav %}
     <div class="fixed bottom-0 inset-x-0 z-[99999] pointer-events-none pb-[max(0.6rem,env(safe-area-inset-bottom))] px-3 pt-1.5">
-        <nav aria-label="Navegación principal" class="max-w-md mx-auto pointer-events-auto bg-[#061326]/95 border border-vip-gold/35 backdrop-blur-xl rounded-2xl p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.95)]">
+        <nav aria-label="Navegación principal" class="max-w-md sm:max-w-lg mx-auto pointer-events-auto bg-[#061326]/95 border border-vip-gold/35 backdrop-blur-xl rounded-2xl p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.95)]">
             <div class="grid grid-cols-5 gap-1 items-center justify-items-stretch" id="bottom-nav-bar">
 
                 <button type="button" data-nav="/" onclick="universalNav('/')"
@@ -350,24 +387,52 @@
         <div class="vip-panel modal-spring-in p-5 max-w-xs w-full text-center border border-vip-gold/55 rounded-3xl shadow-2xl flex flex-col items-center bg-gradient-to-b from-[#0d2244] to-black">
             <span id="vip-modal-icon" class="text-3xl mb-1">✦</span>
             <h4 id="vip-modal-title" class="font-serif text-sm font-black text-gold-gradient uppercase tracking-wider mb-1">Aviso de Celestia</h4>
-            <p id="vip-modal-text" class="text-xs text-stone-300 leading-relaxed mb-4"></p>
-            <button type="button" onclick="closeVipAlert()" class="w-full btn-gold py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow">
+            <p id="vip-modal-text" class="text-xs text-slate-300 leading-relaxed mb-4"></p>
+            <button type="button" onclick="closeVipAlert()" class="w-full btn-gold min-h-[42px] py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow">
                 Entendido
             </button>
         </div>
     </div>
 
+    <!-- Modal de Confirmación Celestia (reemplaza window.confirm) -->
+    <div id="celestia-confirm-modal" class="hidden fixed inset-0 z-[1000000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="celestia-confirm-title">
+        <div class="vip-panel modal-spring-in p-5 max-w-sm w-full border border-vip-gold/45 rounded-3xl shadow-2xl flex flex-col gap-3 bg-gradient-to-b from-[#0d2040] to-[#050d1d]" onclick="event.stopPropagation()">
+            <div class="flex items-start gap-3">
+                <div id="celestia-confirm-icon" class="w-10 h-10 rounded-xl bg-amber-400/15 border border-vip-gold/40 flex items-center justify-center text-lg shrink-0">
+                    ✦
+                </div>
+                <div class="min-w-0">
+                    <h4 id="celestia-confirm-title" class="font-serif text-sm font-bold text-amber-200 tracking-wide">Confirmar acción</h4>
+                    <p id="celestia-confirm-message" class="text-xs text-slate-300 leading-relaxed mt-1 whitespace-pre-line"></p>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
+                <button type="button" id="celestia-confirm-cancel"
+                        class="min-h-[44px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-slate-300 transition-colors">
+                    Cancelar
+                </button>
+                <button type="button" id="celestia-confirm-ok"
+                        class="min-h-[44px] px-3 rounded-xl bg-vip-gold hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors">
+                    Confirmar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor de Toast Flotante -->
+    <div id="celestia-toast-host" class="fixed top-4 inset-x-4 z-[1000001] pointer-events-none flex flex-col items-center gap-2"></div>
+
     <!-- Lightbox de Imágenes -->
     <div id="image-lightbox-modal" class="hidden fixed inset-0 z-[999999] bg-black/95 backdrop-blur-2xl flex flex-col items-center justify-center p-3 select-none" onclick="closeImageLightbox()">
         <button type="button" onclick="closeImageLightbox()"
-                class="absolute top-4 right-4 text-stone-300 hover:text-white bg-black/80 border border-vip-gold/50 rounded-full w-10 h-10 flex items-center justify-center text-xl z-20 shadow-lg active:scale-90 transition-all">
+                class="absolute top-4 right-4 text-slate-300 hover:text-white bg-black/80 border border-vip-gold/50 rounded-full w-10 h-10 flex items-center justify-center text-xl z-20 shadow-lg active:scale-90 transition-all">
             &times;
         </button>
         <div class="relative max-w-md w-full flex flex-col items-center modal-spring-in" onclick="event.stopPropagation()">
             <div class="rounded-3xl overflow-hidden border-2 border-vip-gold/50 shadow-2xl bg-black max-h-[82vh] flex items-center justify-center">
                 <img id="lightbox-img" src="" alt="Vista previa" class="w-full h-auto max-h-[80vh] object-contain block">
             </div>
-            <p id="lightbox-caption" class="text-xs text-stone-200 text-center mt-3 px-4 italic font-medium leading-relaxed"></p>
+            <p id="lightbox-caption" class="text-xs text-slate-200 text-center mt-3 px-4 italic font-medium leading-relaxed"></p>
         </div>
     </div>
 
@@ -537,8 +602,189 @@
             });
         })();
 
+        window.celestiaHaptic = function(kind = 'light') {
+            try {
+                const hf = window.Telegram?.WebApp?.HapticFeedback;
+                if (!hf) return;
+                if (kind === 'success' || kind === 'warning' || kind === 'error') {
+                    hf.notificationOccurred(kind);
+                } else if (kind === 'selection') {
+                    hf.selectionChanged();
+                } else {
+                    hf.impactOccurred(kind);
+                }
+            } catch(e) {}
+        };
+
+        // Sincronizar botón nativo BackButton de Telegram en subpáginas
+        (function syncTelegramBackButton() {
+            try {
+                const bb = tgApp?.BackButton;
+                if (!bb) return;
+                const path = window.location.pathname || '/';
+                const isHome = (path === '/' || path === '');
+                const isPublicInterview = path.startsWith('/celestia/entrevista');
+                if (!isHome && !isPublicInterview) {
+                    bb.show();
+                    bb.onClick(() => window.universalNav('/'));
+                } else {
+                    bb.hide();
+                }
+            } catch(e) {}
+        })();
+
+        window.showCelestiaToast = function(msg, tone = 'info', duration = 2600) {
+            const host = document.getElementById('celestia-toast-host');
+            if (!host || !msg) return;
+            const toneCls = tone === 'success'
+                ? 'bg-emerald-950/95 border-emerald-400/55 text-emerald-100'
+                : tone === 'error'
+                ? 'bg-rose-950/95 border-rose-400/55 text-rose-100'
+                : tone === 'warning'
+                ? 'bg-amber-950/95 border-amber-400/55 text-amber-100'
+                : 'bg-[#0b1930]/95 border-vip-gold/50 text-slate-100';
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto max-w-sm px-4 py-2.5 rounded-2xl border backdrop-blur-md text-xs font-semibold shadow-2xl modal-spring-in ${toneCls}`;
+            el.textContent = msg;
+            host.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translateY(-8px)';
+                el.style.transition = 'all 0.25s ease';
+                setTimeout(() => el.remove(), 260);
+            }, duration);
+        };
+
+        let _celestiaConfirmResolve = null;
+        window.openCelestiaConfirm = function(opts) {
+            const modal = document.getElementById('celestia-confirm-modal');
+            const titleEl = document.getElementById('celestia-confirm-title');
+            const msgEl = document.getElementById('celestia-confirm-message');
+            const iconEl = document.getElementById('celestia-confirm-icon');
+            const okBtn = document.getElementById('celestia-confirm-ok');
+            const cancelBtn = document.getElementById('celestia-confirm-cancel');
+            if (!modal || !msgEl || !okBtn || !cancelBtn) {
+                return Promise.resolve(true);
+            }
+            const cfg = (typeof opts === 'string') ? { message: opts } : (opts || {});
+            const rawMsg = String(cfg.message || '¿Confirmas esta acción?');
+            const isDanger = Boolean(cfg.danger) || /🚨|⚠️|borrar|eliminar|vaciar|reiniciar|revocar|forzar/i.test(rawMsg);
+            titleEl.textContent = cfg.title || (isDanger ? 'Confirmar acción importante' : 'Confirmar acción');
+            msgEl.textContent = rawMsg;
+            iconEl.textContent = cfg.icon || (isDanger ? '⚠️' : '✦');
+            iconEl.className = isDanger
+                ? 'w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-400/45 flex items-center justify-center text-lg shrink-0'
+                : 'w-10 h-10 rounded-xl bg-amber-400/15 border border-vip-gold/40 flex items-center justify-center text-lg shrink-0';
+            okBtn.textContent = cfg.confirmText || (isDanger ? 'Sí, continuar' : 'Confirmar');
+            okBtn.className = isDanger
+                ? 'min-h-[44px] px-3 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-extrabold transition-colors'
+                : 'min-h-[44px] px-3 rounded-xl bg-vip-gold hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors';
+            cancelBtn.textContent = cfg.cancelText || 'Cancelar';
+
+            window.celestiaHaptic(isDanger ? 'warning' : 'medium');
+            modal.classList.remove('hidden');
+
+            return new Promise((resolve) => {
+                _celestiaConfirmResolve = resolve;
+                const finish = (val) => {
+                    modal.classList.add('hidden');
+                    const r = _celestiaConfirmResolve;
+                    _celestiaConfirmResolve = null;
+                    if (r) r(val);
+                };
+                okBtn.onclick = () => { window.celestiaHaptic('light'); finish(true); };
+                cancelBtn.onclick = () => { window.celestiaHaptic('selection'); finish(false); };
+                modal.onclick = () => finish(false);
+            });
+        };
+
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && _celestiaConfirmResolve) {
+                const modal = document.getElementById('celestia-confirm-modal');
+                if (modal) modal.classList.add('hidden');
+                const r = _celestiaConfirmResolve;
+                _celestiaConfirmResolve = null;
+                r(false);
+            }
+        });
+
+        // Intercepción global de data-confirm en formularios/botones + protección anti doble envío
+        (function setupFormConfirmAndLoadingGuard() {
+            let lastClickedSubmitter = null;
+            document.addEventListener('click', (ev) => {
+                const btn = ev.target && ev.target.closest ? ev.target.closest('button[type="submit"], input[type="submit"], button:not([type])') : null;
+                if (btn && btn.form) {
+                    lastClickedSubmitter = btn;
+                }
+            }, true);
+
+            function applySubmitLoading(form, submitter) {
+                if (!form || (form.method || '').toLowerCase() === 'get') return;
+                if (form.dataset.noLoadingGuard === '1') return;
+                const btn = submitter || form.querySelector('button[type="submit"]');
+                if (!btn || btn.dataset.loadingActive === '1') return;
+                btn.dataset.loadingActive = '1';
+                btn.dataset.origHtml = btn.innerHTML;
+                setTimeout(() => {
+                    btn.disabled = true;
+                    btn.classList.add('opacity-70', 'cursor-wait');
+                }, 15);
+                setTimeout(() => {
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-70', 'cursor-wait');
+                    if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+                    delete btn.dataset.loadingActive;
+                }, 7500);
+            }
+
+            window.addEventListener('pageshow', () => {
+                document.querySelectorAll('[data-loading-active="1"]').forEach((btn) => {
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-70', 'cursor-wait');
+                    if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+                    delete btn.dataset.loadingActive;
+                });
+            });
+
+            document.addEventListener('submit', (ev) => {
+                const form = ev.target;
+                if (!form || form.tagName !== 'FORM') return;
+                const submitter = ev.submitter || (lastClickedSubmitter && lastClickedSubmitter.form === form ? lastClickedSubmitter : null);
+                const confirmMsg = (submitter && submitter.getAttribute('data-confirm')) || form.getAttribute('data-confirm');
+                if (confirmMsg && form.dataset.celestiaConfirmed !== '1') {
+                    ev.preventDefault();
+                    const isDanger = (submitter && submitter.getAttribute('data-confirm-danger') === '1') || form.getAttribute('data-confirm-danger') === '1';
+                    window.openCelestiaConfirm({ message: confirmMsg, danger: isDanger }).then((ok) => {
+                        if (!ok) return;
+                        form.dataset.celestiaConfirmed = '1';
+                        applySubmitLoading(form, submitter);
+                        if (typeof form.requestSubmit === 'function') {
+                            try {
+                                if (submitter && form.contains(submitter)) form.requestSubmit(submitter);
+                                else form.requestSubmit();
+                                return;
+                            } catch(e) {}
+                        }
+                        if (submitter && submitter.name) {
+                            const hidden = document.createElement('input');
+                            hidden.type = 'hidden';
+                            hidden.name = submitter.name;
+                            hidden.value = submitter.value || '';
+                            form.appendChild(hidden);
+                        }
+                        form.submit();
+                    });
+                    return;
+                }
+                if (form.dataset.celestiaConfirmed === '1') {
+                    delete form.dataset.celestiaConfirmed;
+                }
+                applySubmitLoading(form, submitter);
+            }, true);
+        })();
+
         window.showVipAlert = function(msg, title = "Aviso de Celestia", icon = "✦") {
-            try { window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('warning'); } catch(e) {}
+            window.celestiaHaptic('warning');
             document.getElementById('vip-modal-title').innerText = title;
             document.getElementById('vip-modal-text').innerText = msg;
             document.getElementById('vip-modal-icon').innerText = icon;
@@ -549,7 +795,7 @@
         };
 
         window.openImageLightbox = function(src, caption = '') {
-            try { window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium'); } catch(e) {}
+            window.celestiaHaptic('medium');
             const modal = document.getElementById('image-lightbox-modal');
             const img = document.getElementById('lightbox-img');
             const cap = document.getElementById('lightbox-caption');

@@ -107,15 +107,32 @@ def main_menu(request):
         IdolProfile.objects.filter(telegram_user_id=tg_id).update(owner_username=clean_handle)
 
     total_idols = IdolProfile.objects.count()
-    my_idols_count = IdolProfile.objects.filter(telegram_user_id=tg_id).count()
+    my_idols_qs = IdolProfile.objects.filter(telegram_user_id=tg_id)
+    my_idols_count = my_idols_qs.count()
+    try:
+        my_idol_names = list(my_idols_qs.values_list('stage_name', flat=True)[:4])
+    except Exception:
+        my_idol_names = []
     my_activity = store.get_member_activity(tg_id)
     guide = store.get_guide_config()
 
     open_tickets_count = 0
     pending_joins_count = 0
+    stars_pending_orders_count = 0
     if is_mod:
-        open_tickets_count = sum(1 for t in store.list_tickets() if t.get('status') != 'resolved')
-        pending_joins_count = len(store.list_join_requests(only_pending=True)) + len(store.list_interviews(only_pending=True))
+        try:
+            open_tickets_count = sum(1 for t in store.list_tickets() if t.get('status') != 'resolved')
+            pending_joins_count = len(store.list_join_requests(only_pending=True)) + len(store.list_interviews(only_pending=True))
+        except Exception:
+            open_tickets_count = 0
+            pending_joins_count = 0
+        try:
+            from core import stars_store as _st_menu
+            stars_pending_orders_count = sum(
+                1 for o in (_st_menu.list_orders() or []) if o.get('status') == 'pending'
+            )
+        except Exception:
+            stars_pending_orders_count = 0
 
     casino_chips = 0
     try:
@@ -146,6 +163,15 @@ def main_menu(request):
     except Exception:
         pass
 
+    idol_quota = None
+    if role == 'idol' or my_idols_count > 0 or is_idol_eligible:
+        try:
+            idol_quota = store.get_idol_retention_status(tg_id)
+        except Exception:
+            idol_quota = None
+
+    is_hiatus_active = bool(getattr(user_profile, 'is_shield_active', False))
+
     raw_disp = (user_profile.username or '').strip()
     if not raw_disp or raw_disp.lower().startswith(('noble_', 'none', 'undefined', 'null')):
         display_name = f"Miembro #{str(tg_id)[-4:]}"
@@ -162,16 +188,20 @@ def main_menu(request):
         'user_profile': user_profile,
         'total_idols': total_idols,
         'my_idols_count': my_idols_count,
+        'my_idol_names': my_idol_names,
         'my_activity': my_activity,
         'guide': guide,
         'open_tickets_count': open_tickets_count,
         'pending_joins_count': pending_joins_count,
+        'stars_pending_orders_count': stars_pending_orders_count,
         'casino_chips': casino_chips,
         'available_idols_count': available_idols_count,
         'is_idol_eligible': is_idol_eligible,
         'stars_balance': stars_balance,
         'stars_rank_label': stars_rank_label,
         'stars_claimable': stars_claimable,
+        'idol_quota': idol_quota,
+        'is_hiatus_active': is_hiatus_active,
     })
 
 
@@ -1642,7 +1672,7 @@ def _process_telegram_update(data):
                 return
 
             if cb_data.startswith((
-                'rp_req:', 'rp_acc:', 'rp_rej:', 'rp_start:', 'rp_end:', 'rp_rate:', 'rp_cancel:',
+                'rp_req:', 'rp_acc:', 'rp_rej:', 'rp_start:', 'rp_ping:', 'rp_end:', 'rp_rate:', 'rp_cancel:',
                 'rp_pick_idol:', 'rp_pick_cancel:', 'rp_claim_seek:', 'rp_swap_idol:', 'rp_review_btn:',
             )):
                 parts_rp = cb_data.split(':')
@@ -1837,6 +1867,33 @@ def _process_telegram_update(data):
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
                         _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
+                    return
+
+                if act_rp == 'rp_ping' and len(parts_rp) == 2 and parts_rp[1].isdigit():
+                    sid_p = int(parts_rp[1])
+                    sess_p = store.get_rp_session(sid_p)
+                    if not sess_p:
+                        answer_callback_query(cb_id, "🔕 Esta sesión de rol ya no existe.", show_alert=True)
+                        return
+                    st_p = sess_p.get('status')
+                    if st_p == 'in_progress':
+                        st_dt_p = store._parse_iso(sess_p.get('started_at'))
+                        el_s_p = max(1, int((timezone.now() - st_dt_p).total_seconds())) if st_dt_p else 0
+                        el_lbl_p = store.format_rp_duration(el_s_p) if el_s_p >= 60 else f"{el_s_p}s"
+                        st_hm_p = timezone.localtime(st_dt_p).strftime('%H:%M') if st_dt_p else 'Ahora'
+                        answer_callback_query(
+                            cb_id,
+                            f"⏱️ Rol #{sid_p} activo · Llevan {el_lbl_p} (iniciado a las {st_hm_p}).",
+                            show_alert=True,
+                        )
+                    elif st_p in ('completed', 'rated'):
+                        dur_p = store.format_rp_duration(sess_p.get('duration_seconds', 0))
+                        answer_callback_query(cb_id, f"🏁 Este rol ya finalizó ({dur_p}).", show_alert=True)
+                    else:
+                        answer_callback_query(cb_id, "🔕 Esta cita ya fue cerrada.", show_alert=True)
+                    card_txt, card_kb = _render_rp_card(sess_p)
+                    if cb_chat_id and cb_msg_id:
+                        _update_rp_msg(sess_p, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
                     return
 
                 if act_rp == 'rp_end' and len(parts_rp) == 2 and parts_rp[1].isdigit():
@@ -3163,6 +3220,8 @@ def _process_telegram_update(data):
         # En mensajes editados no se re-ejecutan comandos ni dinámicas (ya pasaron hashtags y filtros arriba)
         if is_edited_msg:
             return
+        if is_official_group:
+            store.trigger_rp_auto_cleanup_bg()
 
         if not raw_text:
             return
@@ -4471,8 +4530,17 @@ def _process_telegram_update(data):
                 lines.append("🔴 <b>EN CITA / EN ROL:</b>")
                 st_icons = {'requested': '📩 Solicitado', 'accepted': '🟡 Confirmado', 'in_progress': '🔴 En rol'}
                 for b in busy:
+                    dur_tag = ""
+                    if b.get('status') == 'in_progress' and b.get('started_at'):
+                        try:
+                            _sdt = store._parse_iso(b['started_at'])
+                            if _sdt:
+                                _els = max(0, int((timezone.now() - _sdt).total_seconds()))
+                                dur_tag = f" — ⏱️ {store.format_rp_duration(_els) if _els >= 60 else 'recién iniciado'}"
+                        except Exception:
+                            dur_tag = ""
                     lines.append(
-                        f"  • <code>#{b['id']}</code> {st_icons.get(b.get('status'), '🔴')} <b>{py_html.escape(b['idol_name'])}</b> × <b>{py_html.escape(b.get('client_handle') or '')}</b>"
+                        f"  • <code>#{b['id']}</code> {st_icons.get(b.get('status'), '🔴')} <b>{py_html.escape(b['idol_name'])}</b> × <b>{py_html.escape(b.get('client_handle') or '')}</b>{dur_tag}"
                     )
             send_telegram_msg(chat_id=chat_id, text="\n".join(lines), message_thread_id=message_thread_id)
             return

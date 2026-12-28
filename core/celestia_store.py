@@ -7084,22 +7084,32 @@ def render_rp_card_payload(session, idol_stats_override=None):
 
     if st == 'in_progress':
         started_lbl = ''
+        elapsed_lbl = ''
         if session.get('started_at'):
             try:
-                started_dt = timezone.localtime(datetime.fromisoformat(session['started_at']))
-                started_lbl = started_dt.strftime('%H:%M')
+                started_dt = _parse_iso(session['started_at'])
+                if started_dt:
+                    started_lbl = timezone.localtime(started_dt).strftime('%H:%M')
+                    el_secs = max(0, int((timezone.now() - started_dt).total_seconds()))
+                    if el_secs >= 60:
+                        elapsed_lbl = format_rp_duration(el_secs)
             except Exception:
                 started_lbl = ''
+                elapsed_lbl = ''
+        time_tail = f" · <b>Llevan {elapsed_lbl}</b>" if elapsed_lbl else " <i>(contando tiempo...)</i>"
         txt = (
             f"🔴 <b>EN ROL ACTIVO</b> <i>(#{sid})</i>\n"
             f"────────────\n\n"
             f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"🥂 <b>Cliente:</b> <b>{client_handle}</b>\n"
-            f"⏱️ <b>Iniciado:</b> {started_lbl or 'Ahora'} <i>(contando tiempo...)</i>"
+            f"⏱️ <b>Iniciado:</b> {started_lbl or 'Ahora'}{time_tail}"
             f"{note_block}\n\n"
             f"⏹️ <i>Al terminar, cualquiera de los dos toca <b>Finalizar Rol</b> (o escribe <code>/finrol</code>).</i>"
         )
-        kb = [[{'text': '⏹️ Finalizar Rol', 'callback_data': f'rp_end:{sid}'}]]
+        kb = [[
+            {'text': '⏱️ Ver tiempo', 'callback_data': f'rp_ping:{sid}'},
+            {'text': '⏹️ Finalizar Rol', 'callback_data': f'rp_end:{sid}'},
+        ]]
         return txt, kb
 
     if st == 'completed':
@@ -7389,8 +7399,10 @@ def run_rp_auto_cleanup():
                             ))
                 elif elapsed_secs >= remind_hrs * 3600 and not s.get('reminded_at'):
                     s['reminded_at'] = _now_iso()
+                    s['timer_refreshed_at'] = _now_iso()
                     changed = True
                     summary['reminded'] += 1
+                    pending_card_updates.append(dict(s))
                     for uid_n in {int(s.get('idol_tg_id') or 0), int(s.get('duo_partner_uid') or 0), int(s.get('client_tg_id') or 0)}:
                         if uid_n:
                             pending_dms.append((
@@ -7402,6 +7414,12 @@ def run_rp_auto_cleanup():
                                     f"(se cerrará automáticamente al llegar a {close_hrs}h)."
                                 ),
                             ))
+                elif elapsed_secs >= 300:
+                    last_ref_dt = _parse_iso(s.get('timer_refreshed_at')) or dt
+                    if (now - last_ref_dt).total_seconds() >= 540:
+                        s['timer_refreshed_at'] = _now_iso()
+                        changed = True
+                        pending_card_updates.append(dict(s))
 
         if changed:
             _save_rp_sessions(sessions)

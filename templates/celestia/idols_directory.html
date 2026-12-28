@@ -1,15 +1,58 @@
 {% extends 'base.html' %}
+{% block container_max_w %}max-w-md lg:max-w-5xl{% endblock %}
+{% block divider_max_w %}max-w-md lg:max-w-5xl{% endblock %}
+{% block broadcast_max_w %}max-w-md lg:max-w-5xl{% endblock %}
+{% block main_max_w %}max-w-md lg:max-w-5xl{% endblock %}
 
 {% block content %}
-<div class="flex flex-col gap-4 mt-1 pb-32 max-w-md mx-auto">
+<style>
+    #idolGroupsContainer[data-layout="grid"] .idol-group-items {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.625rem;
+    }
+    @media (min-width: 640px) {
+        #idolGroupsContainer[data-layout="grid"] .idol-group-items {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+    @media (min-width: 1024px) {
+        #idolGroupsContainer[data-layout="grid"] .idol-group-items {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+    }
+    #idolGroupsContainer[data-layout="grid"] .idol-card-header {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 0.5rem;
+    }
+    #idolGroupsContainer[data-layout="grid"] .idol-avatar-box {
+        width: 4.5rem;
+        height: 4.5rem;
+    }
+    #idolGroupsContainer[data-layout="grid"] .idol-title-row {
+        flex-direction: column;
+        align-items: center;
+        gap: 0.25rem;
+    }
+    #idolGroupsContainer[data-layout="grid"] .idol-metrics-row {
+        justify-content: center;
+    }
+    #idolGroupsContainer[data-layout="grid"] .idol-secondary-block {
+        display: none;
+    }
+</style>
+
+<div class="flex flex-col gap-4 mt-1 pb-32 w-full mx-auto">
 
     <!-- Encabezado -->
-    <div class="flex items-center justify-between px-1">
-        <div>
-            <p class="text-[11px] text-amber-300/80 font-medium tracking-wide">Registro Oficial · Celestia</p>
-            <h1 class="font-serif text-xl font-bold text-white tracking-wide">Gestión & Lista de Idols</h1>
+    <div class="flex items-center justify-between px-1 gap-3">
+        <div class="min-w-0">
+            <p class="text-[11px] text-amber-300/85 font-medium tracking-wide">Registro Oficial · Celestia</p>
+            <h1 class="font-serif text-xl font-bold text-white tracking-wide truncate">Gestión &amp; Lista de Idols</h1>
         </div>
-        <div class="px-3 py-1.5 rounded-2xl bg-[#0b1930] border border-amber-400/25 text-right">
+        <div class="px-3.5 py-1.5 rounded-2xl bg-[#0b1930] border border-vip-gold/30 text-right shrink-0">
             <p class="font-mono text-lg font-black text-amber-300 tabular-nums leading-none">{{ total_idols }}</p>
             <p class="text-[10px] text-slate-400 mt-0.5">Ocupadas</p>
         </div>
@@ -17,24 +60,20 @@
 
     {% if is_client_role and not my_idol_cards %}
     <!-- TARJETA ESPECIAL DE AUTODEBUT: CLIENTE -> IDOL -->
-    <div class="p-4 rounded-2xl bg-gradient-to-br from-[#23103b] via-[#131c3a] to-[#0a162b] border border-fuchsia-400/40 flex flex-col gap-3 shadow-xl">
+    <div class="p-4 rounded-2xl bg-[#0a182e] border border-vip-gold/35 flex flex-col gap-3 shadow-xl">
         <div class="flex items-start justify-between gap-3">
             <div>
-                <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-[10px] font-bold text-amber-200">🥂 Rol actual: Cliente</span>
-                    <span class="text-slate-400 text-[10px] font-bold">➜</span>
-                    <span class="px-2 py-0.5 rounded-md bg-fuchsia-500/20 border border-fuchsia-400/40 text-[10px] font-bold text-fuchsia-200">🎀 Idol</span>
-                </div>
-                <h2 class="text-base font-bold text-white mt-2">🌟 Debutar como Idol en Celestia</h2>
+                <p class="text-[10.5px] font-bold uppercase tracking-wider text-amber-300">🥂 Cliente ➜ 🎀 Idol</p>
+                <h2 class="text-base font-bold text-white mt-1">Debutar como Idol en Celestia</h2>
                 <p class="text-[11.5px] text-slate-300 leading-relaxed mt-1">
-                    ¿Quieres dejar de ser solo Cliente y llevar tu propia Idol? Elige un personaje libre (hasta <strong>2 cupos</strong>) y tu cuenta pasará automáticamente a <strong class="text-fuchsia-200">Idol</strong> al instante, conservando tu historial y puntos.
+                    ¿Quieres dejar de ser solo Cliente y llevar tu propia Idol? Elige un personaje libre (hasta <strong>2 cupos</strong>) y tu cuenta pasará automáticamente a <strong class="text-amber-200">Idol</strong> al instante, conservando tu historial y puntos.
                 </p>
             </div>
         </div>
         {% if can_register_more %}
         <button type="button" onclick="openRegisterDrawer('')"
-                class="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-amber-400 to-fuchsia-400 text-slate-950 font-extrabold text-xs shadow-lg active:scale-[0.98] transition-transform">
-            ✨ Elegir mi Idol y Pasar a Idol Ahora
+                class="w-full min-h-[44px] rounded-xl bg-vip-gold hover:bg-amber-300 text-slate-950 font-extrabold text-xs shadow-lg active:scale-[0.98] transition-all">
+            Elegir mi Idol y Pasar a Idol Ahora →
         </button>
         {% else %}
         <div class="p-3 rounded-xl border border-rose-400/30 bg-rose-950/25 text-[11px] text-rose-200">
@@ -115,7 +154,7 @@
                     {% endif %}
 
                     <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                          onsubmit="return confirm('¿Seguro que deseas liberar a {{ my_i.stage_name|escapejs }}?\n\nSi solo quieres subir foto o cambiar el grupo, NO la liberes: usa «📷 Foto (Gratis)».\nSi luego registras otra Idol distinta este mismo mes, contará como 1 de tus 3 cambios mensuales.')">
+                          data-confirm="¿Seguro que deseas liberar a {{ my_i.stage_name }}?&#10;&#10;Si solo quieres subir foto o cambiar el grupo, NO la liberes: usa «📷 Foto (Gratis)».&#10;Si luego registras otra Idol distinta este mismo mes, contará como 1 de tus 3 cambios mensuales." data-confirm-danger="1">
                         {% csrf_token %}
                         <input type="hidden" name="tg_id" value="{{ tg_id }}">
                         <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -291,7 +330,7 @@
                     <p class="text-[10.5px] text-violet-200 truncate">Con {{ my_subunit_partner_stage }} · {{ my_subunit.colabs_count|default:0 }} colabs · usa <code>/disponible duo</code></p>
                 </div>
                 <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                      onsubmit="return confirm('¿Salir de la Sub-unidad {{ my_subunit.name|escapejs }}?')">
+                      data-confirm="¿Salir de la Sub-unidad {{ my_subunit.name }}?" data-confirm-danger="1">
                     {% csrf_token %}
                     <input type="hidden" name="tg_id" value="{{ tg_id }}">
                     <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -328,7 +367,7 @@
         <div class="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
             <p class="text-[10.5px] text-slate-400">¿Prefieres dejar de ser Idol por ahora?</p>
             <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                  onsubmit="return confirm('¿Cambiar tu rol de vuelta a Cliente? Podrás volver a debutar como Idol cuando quieras.')">
+                  data-confirm="¿Cambiar tu rol de vuelta a Cliente? Podrás volver a debutar como Idol cuando quieras.">
                 {% csrf_token %}
                 <input type="hidden" name="tg_id" value="{{ tg_id }}">
                 <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -692,7 +731,7 @@
                     💾 Guardar Anuncio
                 </button>
                 <button type="submit" name="reset_ad" value="1"
-                        onclick="return confirm('¿Restablecer el anuncio al formato estándar?')"
+                        data-confirm="¿Restablecer el anuncio al formato estándar?"
                         class="min-h-[42px] rounded-xl bg-slate-900 border border-white/15 text-slate-300 font-semibold text-xs">
                     ♻️ Restablecer
                 </button>
@@ -718,50 +757,73 @@
         {% endfor %}
     </datalist>
 
-    <!-- BUSCADOR INTELIGENTE + FILTROS RÁPIDOS POR GRUPO -->
-    <div class="p-3.5 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-2.5">
-        <div class="flex items-center gap-2">
+    <!-- BUSCADOR INTELIGENTE FIJO + FILTROS RÁPIDOS + CAMBIO VISTA LISTA/CUADRÍCULA -->
+    <div class="sticky top-2 z-30 p-3 rounded-2xl bg-[#071428]/95 backdrop-blur-md border border-vip-gold/25 shadow-[0_10px_28px_rgba(0,0,0,0.65)] flex flex-col gap-2">
+        <div class="flex items-center gap-1.5">
             <input type="text" id="idolSearchInput" oninput="filterIdolDirectory()"
-                   placeholder="🔍 Buscar Idol, grupo K-Pop o @usuario..."
-                   class="flex-1 min-h-[44px] rounded-xl bg-slate-950 border border-white/15 px-3.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+                   placeholder="🔍 Buscar Idol, grupo o @usuario..."
+                   class="flex-1 min-w-0 min-h-[42px] rounded-xl bg-[#040c1a] border border-white/15 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-vip-gold">
+            <!-- Toggle Lista / Cuadrícula -->
+            <div class="flex items-center p-0.5 rounded-xl bg-[#040c1a] border border-white/15 shrink-0" role="group" aria-label="Cambiar vista">
+                <button type="button" id="layoutBtnList" onclick="setIdolsCardLayout('list')"
+                        title="Vista lista"
+                        class="w-9 h-9 rounded-lg flex items-center justify-center text-slate-950 bg-vip-gold transition-colors">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                        <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+                    </svg>
+                </button>
+                <button type="button" id="layoutBtnGrid" onclick="setIdolsCardLayout('grid')"
+                        title="Vista cuadrícula"
+                        class="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white transition-colors">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+                        <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+                    </svg>
+                </button>
+            </div>
             <button type="button" id="clearFiltersBtn" onclick="resetAllFilters()"
-                    class="hidden min-h-[44px] px-3 rounded-xl bg-slate-900 border border-white/15 text-[11px] font-semibold text-amber-300 shrink-0">
-                Ver todas
+                    class="hidden min-h-[42px] px-2.5 rounded-xl bg-slate-900 border border-white/15 text-[11px] font-semibold text-amber-300 shrink-0 whitespace-nowrap">
+                Limpiar
             </button>
         </div>
 
         <!-- Banner interactivo cuando el personaje buscado está LIBRE -->
-        <div id="availabilityHint" class="hidden p-3 rounded-xl bg-emerald-950/50 border border-emerald-400/40 flex items-center justify-between gap-2">
+        <div id="availabilityHint" class="hidden p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-400/40 flex items-center justify-between gap-2">
             <p id="availabilityHintText" class="text-xs text-emerald-200 font-medium"></p>
             {% if can_register_more %}
             <button type="button" onclick="quickClaimSearchedIdol('register')"
-                    class="px-3 py-1.5 rounded-lg bg-emerald-400 text-slate-950 font-bold text-[11px] shrink-0">
+                    class="px-3 py-1.5 rounded-lg bg-emerald-400 text-slate-950 font-bold text-[11px] shrink-0 whitespace-nowrap">
                 + Registrar
             </button>
             {% elif my_idol_cards and can_change_now %}
             <button type="button" onclick="quickClaimSearchedIdol('change')"
-                    class="px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 font-bold text-[11px] shrink-0">
-                🔄 Cambiar por esta
+                    class="px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 font-bold text-[11px] shrink-0 whitespace-nowrap">
+                🔄 Cambiar
             </button>
             {% endif %}
         </div>
 
-        <!-- Chips de filtro por grupo -->
+        <!-- Chips de filtro rápido + grupos -->
         {% if grouped_list %}
-        <div class="flex gap-1.5 overflow-x-auto pb-1">
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar tab-scroll-strip">
             <button type="button" id="chipGroupAll" onclick="selectGroupFilter('all', this)"
-                    class="group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 bg-amber-400 text-slate-950">
+                    class="group-filter-chip min-h-[34px] px-3 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap bg-vip-gold text-slate-950">
                 Todas ({{ total_idols }})
             </button>
             {% if my_idol_cards %}
             <button type="button" onclick="selectGroupFilter('__mine__', this)"
-                    class="group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 bg-slate-900 border border-white/10 text-slate-300">
+                    class="group-filter-chip min-h-[34px] px-3 rounded-lg text-[11px] font-semibold shrink-0 whitespace-nowrap bg-[#0b1930] border border-white/10 text-slate-300">
                 ⭐ Mis Idols ({{ my_idol_cards|length }})
             </button>
             {% endif %}
+            <button type="button" onclick="selectGroupFilter('__duo__', this)"
+                    class="group-filter-chip min-h-[34px] px-3 rounded-lg text-[11px] font-semibold shrink-0 whitespace-nowrap bg-[#0b1930] border border-white/10 text-slate-300">
+                👯‍♀️ Con Dúo
+            </button>
             {% for grp in grouped_list %}
             <button type="button" onclick="selectGroupFilter('{{ grp.name|lower|escapejs }}', this)"
-                    class="group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 bg-slate-900 border border-white/10 text-slate-300">
+                    class="group-filter-chip min-h-[34px] px-3 rounded-lg text-[11px] font-semibold shrink-0 whitespace-nowrap bg-[#0b1930] border border-white/10 text-slate-300">
                 {{ grp.name }} ({{ grp.items|length }})
             </button>
             {% endfor %}
@@ -961,20 +1023,22 @@
             </div>
 
             <!-- Tarjetas individuales de Idols -->
-            <div class="p-3 flex flex-col gap-2.5">
+            <div class="idol-group-items p-3 grid grid-cols-1 lg:grid-cols-2 gap-2.5">
                 {% for item in grp.items %}
                 <div class="idol-row p-3 rounded-xl bg-slate-950/75 border {% if item.is_featured %}border-amber-400/75 shadow-md{% elif item.activity_status == 'inactive' %}border-rose-500/35{% elif item.activity_status == 'warning' %}border-amber-400/35{% elif item.is_mine %}border-amber-400/50{% else %}border-white/10{% endif %} flex flex-col gap-2.5"
                      data-mine="{% if item.is_mine %}1{% else %}0{% endif %}"
+                     data-duo="{% if item.subunit_label %}1{% else %}0{% endif %}"
                      data-status="{{ item.activity_status }}"
                      data-quota-ok="{% if item.quota.compliant or item.is_newcomer %}1{% else %}0{% endif %}"
                      data-search="{{ item.stage_name|lower }} {{ item.group|lower }} {{ item.owner|lower }} {{ item.subunit_label|lower }}">
 
-                    <div class="flex items-center gap-3">
+                    <div class="idol-card-header flex items-center gap-3">
                         <!-- Avatar con aro de estado en vivo -->
                         <div class="relative shrink-0">
-                            <div class="w-14 h-14 rounded-2xl bg-slate-900 overflow-hidden flex items-center justify-center text-sm font-black text-amber-300 ring-2 {% if item.activity_status == 'inactive' %}ring-rose-500/80{% elif item.activity_status == 'warning' %}ring-amber-400/80{% elif item.activity_status == 'hiatus' %}ring-sky-400/80{% else %}ring-emerald-400/75{% endif %}">
+                            <div {% if item.photo_url %}onclick="openImageLightbox('{{ item.photo_url|escapejs }}', '{{ item.stage_name|escapejs }}')" role="button"{% endif %}
+                                 class="idol-avatar-box w-14 h-14 rounded-2xl bg-slate-900 overflow-hidden flex items-center justify-center text-sm font-black text-amber-300 ring-2 {% if item.photo_url %}cursor-pointer{% endif %} {% if item.activity_status == 'inactive' %}ring-rose-500/80{% elif item.activity_status == 'warning' %}ring-amber-400/80{% elif item.activity_status == 'hiatus' %}ring-sky-400/80{% else %}ring-emerald-400/75{% endif %}">
                                 {% if item.photo_url %}
-                                    <img src="{{ item.photo_url }}" alt="{{ item.stage_name }}" class="w-full h-full object-cover object-top">
+                                    <img src="{{ item.photo_url }}" alt="{{ item.stage_name }}" referrerpolicy="no-referrer" class="w-full h-full object-cover object-top">
                                 {% else %}
                                     {{ item.stage_name|slice:":2"|upper }}
                                 {% endif %}
@@ -983,9 +1047,9 @@
                         </div>
 
                         <!-- Info principal -->
-                        <div class="min-w-0 flex-1">
-                            <div class="flex items-center justify-between gap-2">
-                                <p class="text-[15px] font-bold text-white truncate leading-tight">{% if item.is_featured %}<span class="text-amber-300 mr-1">⭐</span>{% endif %}
+                        <div class="min-w-0 flex-1 w-full">
+                            <div class="idol-title-row flex items-center justify-between gap-2">
+                                <p class="text-[15px] font-bold text-white truncate max-w-full leading-tight">{% if item.is_featured %}<span class="text-amber-300 mr-1">⭐</span>{% endif %}
                                     {{ item.stage_name }}
                                     {% if item.is_mine %}<span class="text-[10px] font-bold text-amber-300 ml-1">★ Tuya</span>{% endif %}
                                 </p>
@@ -997,7 +1061,7 @@
                             <p class="text-[11.5px] text-slate-300 font-medium truncate mt-0.5">{{ item.owner }}</p>
 
                             {% if item.subunit_label or item.medals %}
-                            <div class="flex flex-wrap items-center gap-1 mt-1">
+                            <div class="idol-secondary-block flex flex-wrap items-center gap-1 mt-1">
                                 {% if item.subunit_label %}
                                 <span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-[9.5px] font-bold text-violet-200">👯‍♀️ {{ item.subunit_label }}</span>
                                 {% endif %}
@@ -1008,23 +1072,20 @@
                             {% endif %}
 
                             <!-- Mini métricas en vivo -->
-                            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-400 font-mono mt-1">
-                                <span>💬 {{ item.msg_week }} msgs/sem</span>
-                                <span class="{% if item.quota.posts_ok %}text-emerald-300 font-semibold{% endif %}">📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }} posts/sem · {{ item.posts_month }} mes</span>
-                                <span class="{% if item.quota.roles_ok %}text-emerald-300 font-semibold{% endif %}">🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }} roles/mes</span>
+                            <div class="idol-metrics-row flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-400 font-mono tabular-nums mt-1">
+                                <span>💬 {{ item.msg_week }}</span>
+                                <span class="{% if item.quota.posts_ok %}text-emerald-300 font-semibold{% endif %}">📸 {{ item.posts_week }}/{{ item.quota.min_posts_week }}</span>
+                                <span class="{% if item.quota.roles_ok %}text-emerald-300 font-semibold{% endif %}">🎭 {{ item.rp_month_sessions }}/{{ item.quota.min_roles_month }}</span>
                                 {% if item.rp_ratings_count > 0 %}
-                                <span class="text-amber-300 font-bold">⭐ {{ item.rp_rating_str }} ({{ item.rp_ratings_count }})</span>
+                                <span class="text-amber-300 font-bold">⭐ {{ item.rp_rating_str }}</span>
                                 {% endif %}
-                                {% if item.rp_sessions > 0 %}
-                                <span class="text-fuchsia-300">🎬 {{ item.rp_hours_str }} rol</span>
-                                {% endif %}
-                                <span>⏱️ {{ item.days_inactive_label }}</span>
+                                <span class="idol-secondary-block">⏱️ {{ item.days_inactive_label }}</span>
                             </div>
                         </div>
                     </div>
 
                     {% if item.pinned_reviews %}
-                    <div class="flex flex-col gap-1">
+                    <div class="idol-secondary-block flex flex-col gap-1">
                         {% for prv in item.pinned_reviews %}
                         <div class="px-2.5 py-1.5 rounded-xl bg-amber-400/10 border border-amber-400/35 text-[10.5px] leading-snug flex items-start justify-between gap-2">
                             <div class="min-w-0">
@@ -1113,7 +1174,7 @@
                             📋 Ficha
                         </button>
                         <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                              onsubmit="return confirm('¿Liberar el cupo de {{ item.stage_name|escapejs }}?')">
+                              data-confirm="¿Liberar el cupo de {{ item.stage_name }}?" data-confirm-danger="1">
                             {% csrf_token %}
                             <input type="hidden" name="tg_id" value="{{ tg_id }}">
                             <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -1128,7 +1189,7 @@
                     {% elif item.can_release %}
                     <div class="flex justify-end pt-1 border-t border-white/5">
                         <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                              onsubmit="return confirm('¿Liberar el cupo de {{ item.stage_name|escapejs }}?')">
+                              data-confirm="¿Liberar el cupo de {{ item.stage_name }}?" data-confirm-danger="1">
                             {% csrf_token %}
                             <input type="hidden" name="tg_id" value="{{ tg_id }}">
                             <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -1271,7 +1332,7 @@
                 <button type="button" onclick="universalNav('/celestia/staff/?tab=moderacion&inspect={{ item.telegram_user_id }}')" class="min-h-[34px] px-2 rounded-lg bg-slate-900 border border-white/15 text-[11px] font-semibold text-slate-200">
                     📋 Ficha
                 </button>
-                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" onsubmit="return confirm('¿Liberar el cupo de {{ item.stage_name|escapejs }}?')">
+                <form method="POST" action="/celestia/idols/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" data-confirm="¿Liberar el cupo de {{ item.stage_name }}?" data-confirm-danger="1">
                     {% csrf_token %}
                     <input type="hidden" name="tg_id" value="{{ tg_id }}">
                     <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -1479,14 +1540,34 @@ function selectStatusFilter(statusKey, btnEl) {
 }
 
 function selectGroupFilter(groupKey, btnEl) {
+    if (window.celestiaHaptic) window.celestiaHaptic('selection');
     activeGroupFilter = groupKey;
     document.querySelectorAll('.group-filter-chip').forEach(b => {
-        b.className = 'group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 bg-slate-900 border border-white/10 text-slate-300';
+        b.className = 'group-filter-chip min-h-[34px] px-3 rounded-lg text-[11px] font-semibold shrink-0 whitespace-nowrap bg-[#0b1930] border border-white/10 text-slate-300';
     });
     if (btnEl) {
-        btnEl.className = 'group-filter-chip px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 bg-amber-400 text-slate-950';
+        btnEl.className = 'group-filter-chip min-h-[34px] px-3 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap bg-vip-gold text-slate-950';
+        try { btnEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch(e) {}
     }
     filterIdolDirectory();
+}
+
+function setIdolsCardLayout(mode, silent) {
+    const cleanMode = (mode === 'grid') ? 'grid' : 'list';
+    const box = document.getElementById('idolGroupsContainer');
+    const bList = document.getElementById('layoutBtnList');
+    const bGrid = document.getElementById('layoutBtnGrid');
+    if (box) box.setAttribute('data-layout', cleanMode);
+    if (bList && bGrid) {
+        bList.className = cleanMode === 'list'
+            ? 'w-9 h-9 rounded-lg flex items-center justify-center text-slate-950 bg-vip-gold transition-colors'
+            : 'w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white transition-colors';
+        bGrid.className = cleanMode === 'grid'
+            ? 'w-9 h-9 rounded-lg flex items-center justify-center text-slate-950 bg-vip-gold transition-colors'
+            : 'w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white transition-colors';
+    }
+    try { localStorage.setItem('celestia_idols_layout_v1', cleanMode); } catch(e) {}
+    if (!silent && window.celestiaHaptic) window.celestiaHaptic('selection');
 }
 
 function resetAllFilters() {
@@ -1528,10 +1609,12 @@ function filterIdolDirectory() {
         rows.forEach(row => {
             const hay = row.getAttribute('data-search') || '';
             const isMine = row.getAttribute('data-mine') === '1';
+            const hasDuo = row.getAttribute('data-duo') === '1';
             const st = row.getAttribute('data-status') || 'active';
             const matchText = !q || hay.includes(q);
             const matchChip = (activeGroupFilter === 'all')
                 || (activeGroupFilter === '__mine__' && isMine)
+                || (activeGroupFilter === '__duo__' && hasDuo)
                 || (gKey === activeGroupFilter);
             const qOk = row.getAttribute('data-quota-ok') === '1';
             const matchStatus = (activeStatusFilter === 'all') || (activeStatusFilter === 'quota_missing' ? !qOk : st === activeStatusFilter);
@@ -1553,9 +1636,10 @@ function filterIdolDirectory() {
         const matchText = !q || hay.includes(q);
         const matchChip = (activeGroupFilter === 'all')
             || (activeGroupFilter === '__mine__' && isMine)
+            || (activeGroupFilter === '__duo__' && hay.includes('dúo'))
             || (gKey === activeGroupFilter);
         const qOk = row.getAttribute('data-quota-ok') === '1';
-            const matchStatus = (activeStatusFilter === 'all') || (activeStatusFilter === 'quota_missing' ? !qOk : st === activeStatusFilter);
+        const matchStatus = (activeStatusFilter === 'all') || (activeStatusFilter === 'quota_missing' ? !qOk : st === activeStatusFilter);
         row.classList.toggle('hidden', !(matchText && matchChip && matchStatus));
     });
 
@@ -1572,6 +1656,12 @@ function filterIdolDirectory() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    try {
+        const savedLayout = localStorage.getItem('celestia_idols_layout_v1');
+        if (savedLayout === 'grid' || savedLayout === 'list') {
+            setIdolsCardLayout(savedLayout, true);
+        }
+    } catch(e) {}
     try {
         const qParam = new URLSearchParams(window.location.search).get('q');
         const inp = document.getElementById('idolSearchInput');

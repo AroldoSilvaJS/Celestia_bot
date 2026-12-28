@@ -284,7 +284,7 @@
                 <input type="hidden" name="idol_id" value="{{ idl.id }}">
                 <input type="hidden" name="tg_id" value="{{ admin_tg_id }}">
                 <span class="text-[10px] font-bold text-rose-200">🎀 {{ idl.stage_name }}{% if idl.group %} ({{ idl.group }}){% endif %}</span>
-                <button type="submit" onclick="return confirm('¿Quitar a {{ idl.stage_name|escapejs }} de este usuario?')"
+                <button type="submit" data-confirm="¿Quitar a {{ idl.stage_name }} de este usuario?" data-confirm-danger="1"
                         class="text-rose-300 hover:text-white text-[11px] font-black ml-0.5" title="Quitar Idol">✕</button>
               </form>
             {% endfor %}
@@ -434,7 +434,7 @@
         <span class="text-xs font-black text-rose-300">🔄 Empezar desde 0 (Reinicio Total)</span>
         <p class="text-[10px] text-stone-300 mt-0.5">Borra todos los usuarios, idols, entrevistas y datos. Todos deberán registrarse desde 0. Conserva solo tu cuenta Admin y las reglas.</p>
       </div>
-      <button type="submit" onclick="return confirm('🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0? Todos los miembros deberán registrarse nuevamente.')"
+      <button type="submit" data-confirm="🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0? Todos los miembros deberán registrarse nuevamente." data-confirm-danger="1"
               class="px-3.5 py-2 bg-rose-700 border border-rose-400 text-white font-black text-xs rounded-xl uppercase shrink-0">
         Empezar de 0
       </button>
@@ -524,7 +524,7 @@
 
     // 🚫 QUITAR TODOS LOS ROLES DE UN USUARIO
     async function ajaxClearRoles(targetId, displayName) {
-      if (!confirm(`¿Quitar los roles de ${displayName || targetId} (Staff y Rol de juego)?`)) return;
+      if (!(await openCelestiaConfirm({ message: `¿Quitar los roles de ${displayName || targetId} (Staff y Rol de juego)?`, danger: true }))) return;
       const fd = new FormData();
       fd.append('accion', 'clear_user_roles');
       fd.append('target_id', targetId);
@@ -571,7 +571,7 @@
 
     // 🌟 BAN / DESBAN SIN RECARGAR
     async function ajaxToggleBan(targetId) {
-      if (!confirm("¿Cambiar restricción para este usuario?")) return;
+      if (!(await openCelestiaConfirm({ message: "¿Cambiar restricción para este usuario?", danger: true }))) return;
       const fd = new FormData();
       fd.append('accion', 'toggle_ban');
       fd.append('target_id', targetId);
@@ -641,7 +641,7 @@
     }
 
     async function ajaxDeleteUser(targetId, displayName) {
-      if (!confirm(`⚠️ ¿Eliminar COMPLETAMENTE a ${displayName || targetId} del sistema?\n\nSe borrarán su perfil, roles, idols registradas y expediente.`)) return;
+      if (!(await openCelestiaConfirm({ message: `⚠️ ¿Eliminar COMPLETAMENTE a ${displayName || targetId} del sistema?\n\nSe borrarán su perfil, roles, idols registradas y expediente.`, danger: true }))) return;
       const fd = new FormData();
       fd.append('accion', 'delete_user');
       fd.append('target_id', targetId);

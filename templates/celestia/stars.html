@@ -271,7 +271,7 @@
             </div>
             {% else %}
             <form method="POST" action="/celestia/estrellas/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=tienda"
-                  onsubmit="return confirm('¿Canjear «{{ item.title|escapejs }}» por {{ item.cost }} ⭐?')"
+                  data-confirm="¿Canjear «{{ item.title }}» por {{ item.cost }} ⭐?"
                   class="flex flex-col gap-2">
                 {% csrf_token %}
                 <input type="hidden" name="tg_id" value="{{ tg_id }}">

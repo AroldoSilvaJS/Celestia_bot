@@ -272,7 +272,7 @@
 
 <script>
     async function unpinItemFromProfile(itemType, itemId, itemName) {
-        if (!confirm(`¿Deseas desanclar «${itemName}» de tu Expositor de Honor?`)) return;
+        if (!(await openCelestiaConfirm({ message: `¿Deseas desanclar «${itemName}» de tu Expositor de Honor?` }))) return;
         try {
             const formData = new FormData();
             formData.append('type', itemType);

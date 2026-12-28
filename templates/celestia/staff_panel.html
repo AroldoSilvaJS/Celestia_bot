@@ -1,68 +1,110 @@
 {% extends 'base.html' %}
+{% block container_max_w %}max-w-md lg:max-w-5xl{% endblock %}
+{% block divider_max_w %}max-w-md lg:max-w-5xl{% endblock %}
+{% block broadcast_max_w %}max-w-md lg:max-w-5xl{% endblock %}
+{% block main_max_w %}max-w-md lg:max-w-5xl{% endblock %}
 
 {% block content %}
-<div class="flex flex-col gap-4 mt-1 pb-32 max-w-md mx-auto">
+<div class="flex flex-col gap-4 mt-1 pb-32 w-full mx-auto">
 
     <!-- Encabezado Staff -->
-    <div class="flex items-center justify-between px-1">
-        <div>
-            <p class="text-[11px] text-amber-300/80 font-medium">Administración · Celestia</p>
+    <div class="flex items-center justify-between px-1 gap-3">
+        <div class="min-w-0">
+            <p class="text-[11px] text-amber-300/85 font-medium">Administración · Celestia</p>
             <h1 class="font-serif text-xl font-bold text-white tracking-wide">Centro de Control</h1>
         </div>
         <button type="button" onclick="universalNav('/celestia/portal/')"
-                class="min-h-[40px] px-3 rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-slate-200">
-            Portal
+                class="min-h-[40px] px-3.5 rounded-xl bg-[#0a182e] hover:bg-[#0e203e] border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition-colors">
+            Ir al Portal
         </button>
     </div>
 
     {% if not has_group_id %}
-    <div class="p-3 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 leading-relaxed">
+    <div class="p-3.5 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 leading-relaxed">
         Recuerda configurar <strong>TELEGRAM_GROUP_ID</strong> en Render y poner el bot como administrador en Celestia para habilitar sanciones, enlaces y envíos directos al grupo.
     </div>
     {% endif %}
 
-    <!-- Accesos directos de Staff -->
-    <div class="grid grid-cols-1 gap-2">
+    <!-- Resumen accionable: Pendientes de hoy -->
+    <section aria-label="Pendientes de hoy" class="grid grid-cols-3 gap-2">
+        <button type="button" onclick="switchStaffTab('tickets')"
+                class="p-3 rounded-2xl bg-[#0a182e] hover:bg-[#0e203e] border {% if open_tickets_count > 0 or pending_interviews_count > 0 %}border-amber-400/50{% else %}border-white/10{% endif %} text-left flex flex-col justify-between gap-1 active:scale-[0.98] transition-all">
+            <span class="text-[10.5px] font-semibold text-slate-400 truncate">📩 Tickets / Ingresos</span>
+            <p class="font-mono text-lg font-bold tabular-nums {% if open_tickets_count > 0 or pending_interviews_count > 0 %}text-amber-300{% else %}text-emerald-300{% endif %}">
+                {{ open_tickets_count|add:pending_interviews_count }}
+            </p>
+            <span class="text-[10px] text-slate-400 truncate">
+                {% if open_tickets_count > 0 or pending_interviews_count > 0 %}Por atender →{% else %}Todo al día{% endif %}
+            </span>
+        </button>
+
+        <button type="button" onclick="switchStaffTab('estrellas')"
+                class="p-3 rounded-2xl bg-[#0a182e] hover:bg-[#0e203e] border {% if stars_pending_orders_count > 0 %}border-amber-400/50{% else %}border-white/10{% endif %} text-left flex flex-col justify-between gap-1 active:scale-[0.98] transition-all">
+            <span class="text-[10.5px] font-semibold text-slate-400 truncate">⭐ Canjes tienda</span>
+            <p class="font-mono text-lg font-bold tabular-nums {% if stars_pending_orders_count > 0 %}text-amber-300{% else %}text-emerald-300{% endif %}">
+                {{ stars_pending_orders_count }}
+            </p>
+            <span class="text-[10px] text-slate-400 truncate">
+                {% if stars_pending_orders_count > 0 %}Pendientes →{% else %}Sin cola{% endif %}
+            </span>
+        </button>
+
         <button type="button" onclick="universalNav('/celestia/idols/')"
-                class="w-full min-h-[44px] px-4 rounded-2xl bg-gradient-to-r from-fuchsia-500/20 to-amber-500/20 border border-fuchsia-400/45 text-xs font-extrabold text-fuchsia-100 flex items-center justify-between active:scale-[0.98] transition-all">
+                class="p-3 rounded-2xl bg-[#0a182e] hover:bg-[#0e203e] border {% if quota_missing_idols_count > 0 %}border-rose-400/45{% else %}border-white/10{% endif %} text-left flex flex-col justify-between gap-1 active:scale-[0.98] transition-all">
+            <span class="text-[10.5px] font-semibold text-slate-400 truncate">🎀 Sin meta Idol</span>
+            <p class="font-mono text-lg font-bold tabular-nums {% if quota_missing_idols_count > 0 %}text-rose-300{% else %}text-emerald-300{% endif %}">
+                {{ quota_missing_idols_count }}
+            </p>
+            <span class="text-[10px] text-slate-400 truncate">
+                {% if quota_missing_idols_count > 0 %}Ver Radar →{% else %}Todas activas{% endif %}
+            </span>
+        </button>
+    </section>
+
+    <!-- Accesos directos de Staff -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button type="button" onclick="universalNav('/celestia/idols/')"
+                class="w-full min-h-[44px] px-4 rounded-2xl bg-[#0b1930] hover:bg-[#0f2242] border border-vip-gold/30 text-xs font-bold text-slate-100 flex items-center justify-between active:scale-[0.98] transition-all">
             <span>🎀 Radar de Actividad de Idols y Avisos</span>
-            <span class="text-amber-300">Abrir →</span>
+            <span class="text-amber-300 whitespace-nowrap shrink-0 ml-2">Abrir →</span>
         </button>
         {% if is_admin %}
         <button type="button" onclick="universalNav('/admin-panel/')"
-                class="w-full min-h-[44px] px-4 rounded-2xl bg-gradient-to-r from-amber-500/20 to-sky-500/20 border border-amber-400/50 text-xs font-extrabold text-amber-200 flex items-center justify-between active:scale-[0.98] transition-all">
+                class="w-full min-h-[44px] px-4 rounded-2xl bg-[#0b1930] hover:bg-[#0f2242] border border-vip-gold/45 text-xs font-bold text-amber-200 flex items-center justify-between active:scale-[0.98] transition-all">
             <span>👑 Gestionar Roles (Añadir / Editar / Quitar)</span>
-            <span class="text-amber-300">→</span>
+            <span class="text-amber-300 whitespace-nowrap shrink-0 ml-2">→</span>
         </button>
         {% endif %}
     </div>
 
-    <!-- Navegación Staff -->
-    <div class="grid grid-cols-6 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
-        <button type="button" onclick="switchStaffTab('actividad')" id="stab-btn-actividad"
-                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'actividad' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">📊</span><span>Datos</span>
-        </button>
-        <button type="button" onclick="switchStaffTab('estrellas')" id="stab-btn-estrellas"
-                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'estrellas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">⭐</span><span class="truncate max-w-full">Estrellas{% if stars_pending_orders_count > 0 %} ({{ stars_pending_orders_count }}){% endif %}</span>
-        </button>
-        <button type="button" onclick="switchStaffTab('tickets')" id="stab-btn-tickets"
-                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">📩</span><span class="truncate max-w-full">Tickets{% if open_tickets_count > 0 %} ({{ open_tickets_count }}){% endif %}</span>
-        </button>
-        <button type="button" onclick="switchStaffTab('moderacion')" id="stab-btn-moderacion"
-                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'moderacion' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">🛡️</span><span>Moderar</span>
-        </button>
-        <button type="button" onclick="switchStaffTab('logs')" id="stab-btn-logs"
-                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'logs' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">📜</span><span>Logs</span>
-        </button>
-        <button type="button" onclick="switchStaffTab('herramientas')" id="stab-btn-herramientas"
-                class="min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight {% if active_tab == 'herramientas' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">⚙️</span><span>Grupo</span>
-        </button>
+    <!-- Navegación Staff (barra horizontal legible sin textos apretados) -->
+    <div class="p-1.5 rounded-2xl bg-[#061122] border border-white/10">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar tab-scroll-strip" role="tablist" aria-label="Secciones del Panel Staff">
+            <button type="button" role="tab" onclick="switchStaffTab('actividad')" id="stab-btn-actividad"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'actividad' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>📊</span><span>Actividad</span>
+            </button>
+            <button type="button" role="tab" onclick="switchStaffTab('estrellas')" id="stab-btn-estrellas"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'estrellas' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>⭐</span><span>Estrellas</span>{% if stars_pending_orders_count > 0 %}<span class="font-mono text-[10.5px] tabular-nums">({{ stars_pending_orders_count }})</span>{% endif %}
+            </button>
+            <button type="button" role="tab" onclick="switchStaffTab('tickets')" id="stab-btn-tickets"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'tickets' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>📩</span><span>Tickets</span>{% if open_tickets_count > 0 %}<span class="font-mono text-[10.5px] tabular-nums">({{ open_tickets_count }})</span>{% endif %}
+            </button>
+            <button type="button" role="tab" onclick="switchStaffTab('moderacion')" id="stab-btn-moderacion"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'moderacion' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>🛡️</span><span>Moderar</span>
+            </button>
+            <button type="button" role="tab" onclick="switchStaffTab('logs')" id="stab-btn-logs"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'logs' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>📜</span><span>Logs</span>
+            </button>
+            <button type="button" role="tab" onclick="switchStaffTab('herramientas')" id="stab-btn-herramientas"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'herramientas' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>⚙️</span><span>Grupo</span>
+            </button>
+        </div>
     </div>
 
     <!-- ========================================================= -->
@@ -680,7 +722,7 @@
                             </button>
                         </form>
                         <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}"
-                              onsubmit="return confirm('¿Revocar la invitación de {{ iv.username|escapejs }} y liberar su Idol reservada?')">
+                              data-confirm="¿Revocar la invitación de {{ iv.username }} y liberar su Idol reservada?" data-confirm-danger="1">
                             {% csrf_token %}
                             <input type="hidden" name="tg_id" value="{{ tg_id }}">
                             <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -1204,7 +1246,7 @@
                     {% endif %}
                     {% if is_admin %}
                     <button type="submit" name="action" value="delete_user"
-                            onclick="return confirm('⚠️ ¿Borrar COMPLETAMENTE a este usuario de Celestia (perfil, roles, idols y expediente)?')"
+                            data-confirm="⚠️ ¿Borrar COMPLETAMENTE a este usuario de Celestia (perfil, roles, idols y expediente)?" data-confirm-danger="1"
                             class="min-h-[40px] rounded-xl bg-rose-950/80 border border-rose-500/50 text-rose-200 font-bold text-xs">
                         🗑️ Borrar Usuario del Sistema
                     </button>
@@ -1479,9 +1521,26 @@
     <!-- TAB 4: GUÍA, ENLACES DE INVITACIÓN Y ANUNCIOS              -->
     <!-- ========================================================= -->
     <section id="stab-herramientas" class="flex flex-col gap-4 {% if active_tab != 'herramientas' %}hidden{% endif %}">
+        <div class="flex items-center justify-between gap-2 px-1">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Herramientas del Grupo</p>
+            <div class="flex items-center gap-1.5">
+                <button type="button" onclick="toggleAllHerramientasAccordions(true)" class="min-h-[32px] px-2.5 rounded-lg bg-[#0b1930] hover:bg-[#102446] border border-white/10 text-[11px] font-semibold text-slate-300">Abrir todo</button>
+                <button type="button" onclick="toggleAllHerramientasAccordions(false)" class="min-h-[32px] px-2.5 rounded-lg bg-[#0b1930] hover:bg-[#102446] border border-white/10 text-[11px] font-semibold text-slate-300">Cerrar todo</button>
+            </div>
+        </div>
+
 
         <!-- Configuración del Sistema de Citas de Rol y Calificaciones (1-10) -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-fuchsia-400/35 flex flex-col gap-3">
+        <details {% if active_rp_sessions or rp_q or rp_status or rp_rating %}open{% endif %} class="celestia-accordion rounded-2xl bg-[#0b1930] border border-vip-gold/30 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">🌟 Citas de Rol, Auto-Cierre & Historial</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Citas activas, topics y registro</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div class="flex items-center justify-between gap-2">
                 <div>
                     <h2 class="text-sm font-bold text-fuchsia-200">🌟 Citas de Rol, Auto-Cierre &amp; Historial</h2>
@@ -1561,7 +1620,7 @@
                         </p>
                     </div>
                     <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=herramientas"
-                          onsubmit="return confirm('¿Forzar cierre de la cita #{{ a_rp.id }} y limpiar los botones en Telegram?')">
+                          data-confirm="¿Forzar cierre de la cita #{{ a_rp.id }} y limpiar los botones en Telegram?" data-confirm-danger="1">
                         {% csrf_token %}
                         <input type="hidden" name="tg_id" value="{{ tg_id }}">
                         <input type="hidden" name="tg_username" value="{{ tg_username }}">
@@ -1642,9 +1701,20 @@
                 {% endif %}
             </div>
         </div>
+            </div>
+        </details>
 
         <!-- AVISO AUTOMÁTICO DE INACTIVIDAD DE IDOLS ANTES DE LIBERAR CUPO -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/35 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">🤖 Aviso Automático de Inactividad (Idols)</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Recordatorios con plazo de gracia y meta semanal</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div class="flex items-center justify-between gap-2">
                 <div>
                     <h2 class="text-sm font-bold text-amber-200">🤖 Aviso Automático de Inactividad (Idols)</h2>
@@ -1781,9 +1851,20 @@
                 {% endif %}
             </form>
         </div>
+            </div>
+        </details>
 
         <!-- Editor de Bienvenida y Reglas -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">📖 Bienvenida 2.0, Guía y Reglas</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Tarjeta de ingreso, banner y kit privado</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div class="flex items-start justify-between gap-2">
                 <div>
                     <h2 class="text-sm font-semibold text-white">Bienvenida 2.0, Guía y Reglas</h2>
@@ -1931,9 +2012,20 @@
                 </div>
             </div>
         </div>
+            </div>
+        </details>
 
         <!-- Casino Celestia (Avisos de Jackpot en Grupo) -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">🎰 Casino Celestia (Ocio)</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Avisos de Jackpot en el grupo</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-white">🎰 Casino Celestia (Ocio)</h2>
                 <p class="text-xs text-slate-400 mt-0.5">Controla si los premios grandes (Jackpots) se anuncian en el grupo y en qué topic.</p>
@@ -1968,9 +2060,20 @@
                 </button>
             </form>
         </div>
+            </div>
+        </details>
 
         <!-- Rastreador de Enlaces de Invitación -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">🔗 Enlaces de Invitación (Campañas)</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Rastreador de ingresos por enlace</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-white">Enlaces de Invitación (Campañas)</h2>
                 <p class="text-xs text-slate-400 mt-0.5">Crea un enlace por cada canal donde promociones Celestia para medir cuál trae gente.</p>
@@ -2016,9 +2119,20 @@
             </div>
             {% endif %}
         </div>
+            </div>
+        </details>
 
         <!-- ⚡ Plantillas Rápidas del Staff (Envío en 1 toque con Topic opcional) -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-sky-400/30 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">⚡ Plantillas Rápidas del Staff</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Envío de avisos frecuentes en 1 toque</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-white">⚡ Plantillas Rápidas del Staff</h2>
                 <p class="text-xs text-slate-400 mt-0.5">Guarda avisos frecuentes (con Topic ID opcional) para enviarlos al grupo en 1 toque.</p>
@@ -2084,9 +2198,20 @@
                 </button>
             </form>
         </div>
+            </div>
+        </details>
 
         <!-- 💘 Pareja del Día Automática y Juegos Random -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-rose-400/35 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">💘 Pareja del Día Automática</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Emparejamiento diario y horario</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div class="flex items-start justify-between gap-2">
                 <div>
                     <h2 class="text-sm font-semibold text-white">💘 Pareja del Día Automática</h2>
@@ -2152,9 +2277,20 @@
                 </button>
             </form>
         </div>
+            </div>
+        </details>
 
         <!-- 📰 Dispatch Celestia (Exclusivas y Rumores de Rol) -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/35 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">📰 Dispatch Celestia (Exclusivas)</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Rumores y noticias automáticas</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div class="flex items-start justify-between gap-2">
                 <div>
                     <h2 class="text-sm font-semibold text-white">📰 Dispatch Celestia (Exclusivas y Rumores)</h2>
@@ -2210,9 +2346,20 @@
                 </button>
             </form>
         </div>
+            </div>
+        </details>
 
         <!-- 🎂 Cumpleaños de Miembros e Idols -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-amber-400/30 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">🎂 Cumpleaños de Celestia</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Felicitaciones automáticas y próximos cumples</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-white">🎂 Cumpleaños de Celestia</h2>
                 <p class="text-xs text-slate-400 mt-0.5">El bot felicita automáticamente en el grupo el día del cumpleaños (puedes indicar un Topic ID).</p>
@@ -2270,9 +2417,20 @@
             <p class="text-xs text-slate-400 text-center py-2">Aún no hay cumpleaños guardados por los miembros.</p>
             {% endif %}
         </div>
+            </div>
+        </details>
 
         <!-- Publicador de Anuncios al Grupo -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-white/10 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-vip-gold/30 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">📢 Publicar Anuncio en Celestia</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Enviar comunicado directo al grupo</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <h2 class="text-sm font-semibold text-white">Publicar Anuncio en Celestia</h2>
             <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}" class="flex flex-col gap-2.5">
                 {% csrf_token %}
@@ -2308,9 +2466,20 @@
             </form>
             {% endif %}
         </div>
+            </div>
+        </details>
 
         <!-- Gestor de GIFs para Acciones de Rol (/besar, /morder, /abrazar, etc.) -->
-        <div class="p-4 rounded-2xl bg-[#0b1930] border border-pink-400/30 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">🎬 GIFs para Acciones de Rol</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Catálogo de /besar, /morder, /abrazar</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-pink-200">🎬 GIFs para Acciones (/besar, /morder, etc.)</h2>
                 <p class="text-[11px] text-slate-400 mt-0.5">
@@ -2361,10 +2530,21 @@
                 </button>
             </form>
         </div>
+            </div>
+        </details>
 
         {% if is_admin %}
         <!-- 🔗 Conectar Webhook y Comandos del Bot (1 clic) -->
-        <div class="p-4 rounded-2xl bg-[#091529] border border-sky-400/35 flex flex-col gap-2.5">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-white/10 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">🔗 Conexión del Bot (Webhook y Comandos)</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Sincronizar webhook y menú de Telegram</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-2.5">
             <div>
                 <h2 class="text-sm font-semibold text-sky-200">🔗 Conexión del Bot (Webhook y Comandos)</h2>
                 <p class="text-[11px] text-slate-400 mt-0.5">
@@ -2382,6 +2562,8 @@
                 </button>
             </form>
         </div>
+            </div>
+        </details>
 
         <button type="button" onclick="universalNav('/admin-panel/')"
                 class="w-full min-h-[44px] rounded-xl bg-slate-900 border border-white/15 text-xs font-semibold text-slate-300">
@@ -2391,7 +2573,16 @@
     
         {% if is_admin %}
         <!-- Reinicio Selectivo de Temporada Celestia (Seguro) -->
-        <div class="p-4 rounded-2xl bg-[#091529] border border-rose-500/35 flex flex-col gap-3">
+        <details class="celestia-accordion rounded-2xl bg-[#0b1930] border border-rose-500/35 overflow-hidden">
+            <summary class="px-4 py-3.5 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">⚠️ Reinicio Selectivo (Nueva Temporada)</p>
+                    <p class="text-[11px] text-slate-400 truncate mt-0.5">Limpieza controlada sin perder Admin ni reglas</p>
+                </div>
+                <svg class="acc-chevron w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="border-t border-white/10">
+        <div class="p-4 bg-transparent flex flex-col gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-rose-300">Reinicio Selectivo (Nueva Temporada)</h2>
                 <p class="text-[11px] text-slate-400 mt-0.5">
@@ -2406,7 +2597,7 @@
                     <input type="hidden" name="back_tab" value="herramientas">
                     <input type="hidden" name="action" value="selective_reset">
                     <input type="hidden" name="reset_scope" value="tickets_interviews">
-                    <button type="submit" onclick="return confirm('¿Limpiar entrevistas, tickets y solicitudes actuales?')"
+                    <button type="submit" data-confirm="¿Limpiar entrevistas, tickets y solicitudes actuales?" data-confirm-danger="1"
                             class="w-full min-h-[40px] rounded-xl bg-sky-950/70 border border-sky-400/35 text-sky-200 text-xs font-bold">
                         Limpiar Entrevistas, Tickets y Solicitudes
                     </button>
@@ -2418,7 +2609,7 @@
                     <input type="hidden" name="back_tab" value="herramientas">
                     <input type="hidden" name="action" value="selective_reset">
                     <input type="hidden" name="reset_scope" value="analytics">
-                    <button type="submit" onclick="return confirm('¿Reiniciar contadores de mensajes y analítica de 7 días?')"
+                    <button type="submit" data-confirm="¿Reiniciar contadores de mensajes y analítica de 7 días?" data-confirm-danger="1"
                             class="w-full min-h-[40px] rounded-xl bg-amber-950/50 border border-amber-400/35 text-amber-200 text-xs font-bold">
                         Reiniciar Analítica y Contadores de Actividad
                     </button>
@@ -2430,7 +2621,7 @@
                     <input type="hidden" name="back_tab" value="herramientas">
                     <input type="hidden" name="action" value="selective_reset">
                     <input type="hidden" name="reset_scope" value="idols_list">
-                    <button type="submit" onclick="return confirm('⚠️ ¿Vaciar toda la Lista de Idols registradas para empezar una temporada nueva?')"
+                    <button type="submit" data-confirm="⚠️ ¿Vaciar toda la Lista de Idols registradas para empezar una temporada nueva?" data-confirm-danger="1"
                             class="w-full min-h-[40px] rounded-xl bg-rose-950/70 border border-rose-500/45 text-rose-200 text-xs font-bold">
                         Vaciar Lista de Idols Registradas
                     </button>
@@ -2442,7 +2633,7 @@
                     <input type="hidden" name="back_tab" value="herramientas">
                     <input type="hidden" name="action" value="selective_reset">
                     <input type="hidden" name="reset_scope" value="full_zero">
-                    <button type="submit" onclick="return confirm('🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0?\n\nSe borrarán todos los usuarios, roles, idols, entrevistas, tickets y actividad (solo se conserva tu cuenta Admin y las reglas).\nTodos los miembros, incluidos quienes ya están en el grupo, deberán registrarse desde 0.')"
+                    <button type="submit" data-confirm="🚨 ¿BORRAR TODO Y EMPEZAR DESDE 0?&#10;&#10;Se borrarán todos los usuarios, roles, idols, entrevistas, tickets y actividad (solo se conserva tu cuenta Admin y las reglas).&#10;Todos los miembros, incluidos quienes ya están en el grupo, deberán registrarse desde 0." data-confirm-danger="1"
                             class="w-full min-h-[44px] rounded-xl bg-rose-700 hover:bg-rose-600 border border-rose-400/70 text-white text-xs font-black uppercase tracking-wider shadow-lg">
                         🔄 Borrar Todo y Empezar desde 0
                     </button>
@@ -2452,6 +2643,8 @@
                 </form>
             </div>
         </div>
+            </div>
+        </details>
         {% endif %}
     </section>
 
@@ -2503,7 +2696,7 @@
                                 <button type="submit" class="w-full min-h-[34px] rounded-lg bg-emerald-400 text-slate-950 font-bold text-[11px]">✅ Entregado</button>
                             </form>
                             <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
-                                  onsubmit="return confirm('¿Reembolsar {{ o.cost_paid }} ⭐ a {{ o.username|escapejs }}?')">
+                                  data-confirm="¿Reembolsar {{ o.cost_paid }} ⭐ a {{ o.username }}?">
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="stars_resolve_order">
                                 <input type="hidden" name="order_id" value="{{ o.id }}">
@@ -2633,7 +2826,7 @@
                 </form>
 
                 <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
-                      onsubmit="return confirm('¿Restaurar las reglas y puntos a los valores predeterminados?')">
+                      data-confirm="¿Restaurar las reglas y puntos a los valores predeterminados?" data-confirm-danger="1">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="stars_reset_defaults">
                     <input type="hidden" name="section" value="rules">
@@ -2697,7 +2890,7 @@
                             </button>
                         </form>
                         <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
-                              onsubmit="return confirm('¿Eliminar la misión «{{ m.title|escapejs }}»?')">
+                              data-confirm="¿Eliminar la misión «{{ m.title }}»?" data-confirm-danger="1">
                             {% csrf_token %}
                             <input type="hidden" name="action" value="stars_delete_mission">
                             <input type="hidden" name="mission_id" value="{{ m.id }}">
@@ -2739,7 +2932,7 @@
                 </form>
 
                 <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
-                      onsubmit="return confirm('¿Restaurar las 6 misiones predeterminadas?')">
+                      data-confirm="¿Restaurar las 6 misiones predeterminadas?" data-confirm-danger="1">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="stars_reset_defaults">
                     <input type="hidden" name="section" value="missions">
@@ -2813,7 +3006,7 @@
                         </form>
                         {% if it.kind == 'staff' %}
                         <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
-                              onsubmit="return confirm('¿Eliminar «{{ it.title|escapejs }}»?')">
+                              data-confirm="¿Eliminar «{{ it.title }}»?" data-confirm-danger="1">
                             {% csrf_token %}
                             <input type="hidden" name="action" value="stars_delete_shop_item">
                             <input type="hidden" name="item_id" value="{{ it.id }}">
@@ -2872,7 +3065,7 @@
                 </form>
 
                 <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas"
-                      onsubmit="return confirm('¿Restaurar tienda y rangos predeterminados?')">
+                      data-confirm="¿Restaurar tienda y rangos predeterminados?" data-confirm-danger="1">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="stars_reset_defaults">
                     <input type="hidden" name="section" value="shop">
@@ -2889,15 +3082,20 @@
 
 <script>
 function switchStaffTab(tab) {
+    if (window.celestiaHaptic) window.celestiaHaptic('selection');
     ['actividad', 'estrellas', 'tickets', 'moderacion', 'logs', 'herramientas'].forEach(t => {
         const panel = document.getElementById('stab-' + t);
         const btn = document.getElementById('stab-btn-' + t);
         if (!panel || !btn) return;
         const active = (t === tab);
         panel.classList.toggle('hidden', !active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
         btn.className = active
-            ? 'min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight bg-amber-400 text-slate-950'
-            : 'min-h-[46px] px-0.5 py-1.5 rounded-xl text-[9.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight text-slate-400 hover:text-white';
+            ? 'min-h-[44px] px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors bg-vip-gold text-slate-950'
+            : 'min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors text-slate-300 hover:text-white hover:bg-white/[0.04]';
+        if (active && typeof btn.scrollIntoView === 'function') {
+            try { btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch(e) {}
+        }
     });
     try {
         const u = new URL(window.location.href);
@@ -2905,6 +3103,20 @@ function switchStaffTab(tab) {
         window.history.replaceState(null, '', u.pathname + u.search + u.hash);
     } catch(e) {}
 }
+
+function toggleAllHerramientasAccordions(expand) {
+    if (window.celestiaHaptic) window.celestiaHaptic('light');
+    document.querySelectorAll('#stab-herramientas details.celestia-accordion').forEach(d => {
+        d.open = Boolean(expand);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const activeBtn = document.getElementById('stab-btn-{{ active_tab|default:"actividad"|escapejs }}');
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+        try { activeBtn.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' }); } catch(e) {}
+    }
+});
 
 const CMP_STORAGE_KEY = 'celestia_staff_cmp_checked_v1';
 let staffRoleFilter = 'all';

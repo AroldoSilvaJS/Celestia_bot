@@ -1,24 +1,29 @@
 {% extends 'base.html' %}
+{% block container_max_w %}max-w-md lg:max-w-3xl{% endblock %}
+{% block divider_max_w %}max-w-md lg:max-w-3xl{% endblock %}
+{% block broadcast_max_w %}max-w-md lg:max-w-3xl{% endblock %}
+{% block main_max_w %}max-w-md lg:max-w-3xl{% endblock %}
 
 {% block content %}
-<div class="flex flex-col gap-4 mt-1 pb-32 max-w-md mx-auto">
+<div class="flex flex-col gap-4 mt-1 pb-32 w-full mx-auto">
 
     <!-- Encabezado -->
     <div class="flex items-center justify-between px-1 gap-2">
         <div class="min-w-0">
-            <div class="flex items-center gap-2">
-                <p class="text-[11px] text-amber-300/80 font-medium">Comunidad Celestia</p>
+            <div class="flex items-center gap-2 text-[11px] font-medium">
+                <span class="text-amber-300/85">Comunidad Celestia</span>
+                <span class="text-slate-600">·</span>
                 {% if is_idol_role %}
-                <span class="px-2 py-0.5 rounded-md bg-fuchsia-500/20 border border-fuchsia-400/35 text-[10px] font-bold text-fuchsia-200">🎀 Idol</span>
+                <span class="text-slate-200 font-semibold">🎀 Idol</span>
                 {% else %}
-                <span class="px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/30 text-[10px] font-bold text-amber-200">🥂 Cliente</span>
+                <span class="text-slate-200 font-semibold">🥂 Cliente</span>
                 {% endif %}
             </div>
             <h1 class="font-serif text-xl font-bold text-white tracking-wide">Portal del Miembro</h1>
         </div>
         {% if is_mod %}
         <button type="button" onclick="universalNav('/celestia/staff/')"
-                class="min-h-[40px] px-3.5 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow active:scale-95 transition-transform shrink-0">
+                class="min-h-[40px] px-3.5 rounded-xl bg-vip-gold hover:bg-amber-300 text-slate-950 font-bold text-xs shadow active:scale-95 transition-transform shrink-0 whitespace-nowrap">
             Panel Staff
         </button>
         {% endif %}
@@ -26,60 +31,62 @@
 
     {% if is_client_role %}
     <!-- Banner Autodebut: Pasar de Cliente a Idol en 1 paso -->
-    <div class="p-4 rounded-2xl bg-gradient-to-br from-[#1d1033] via-[#131936] to-[#0b152a] border border-fuchsia-400/35 shadow-lg flex flex-col gap-2.5">
+    <div class="p-4 rounded-2xl bg-[#0a182e] border border-vip-gold/35 shadow-lg flex flex-col gap-3">
         <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-                <p class="text-[10px] font-extrabold uppercase tracking-wider text-fuchsia-300">🥂 Cliente ➜ 🎀 Idol</p>
+                <p class="text-[10.5px] font-bold uppercase tracking-wider text-amber-300">🥂 Cliente ➜ 🎀 Idol</p>
                 <h2 class="text-sm font-bold text-white mt-0.5">¿Quieres convertirte en Idol?</h2>
                 <p class="text-[11.5px] text-slate-300 leading-relaxed mt-0.5">
-                    Puedes debutar tú mismo/a al instante: elige tu personaje disponible (hasta 2 cupos) y tu cuenta pasará automáticamente a <strong class="text-fuchsia-200">Idol</strong> sin esperar al Staff.
+                    Puedes debutar tú mismo/a al instante: elige tu personaje disponible (hasta 2 cupos) y tu cuenta pasará automáticamente a <strong class="text-amber-200">Idol</strong> sin esperar al Staff.
                 </p>
             </div>
-            <div class="w-10 h-10 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/40 flex items-center justify-center text-lg shrink-0">
+            <div class="w-10 h-10 rounded-xl bg-vip-gold/15 border border-vip-gold/35 flex items-center justify-center text-lg shrink-0">
                 🎤
             </div>
         </div>
         <button type="button" onclick="universalNav('/celestia/idols/?debut=1')"
-                class="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-amber-400 to-fuchsia-400 text-slate-950 font-extrabold text-xs shadow-md active:scale-[0.98] transition-transform">
-            ✨ Elegir mi Idol y Convertirme en Idol →
+                class="w-full min-h-[44px] rounded-xl bg-vip-gold hover:bg-amber-300 text-slate-950 font-extrabold text-xs shadow-md active:scale-[0.98] transition-all">
+            Elegir mi Idol y Convertirme en Idol →
         </button>
     </div>
     {% endif %}
 
-    <!-- Selector de pestañas (cuadrícula limpia 2x4) -->
-    <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-950/90 border border-white/10">
-        <button type="button" onclick="switchPortalTab('guia')" id="ptab-btn-guia"
-                class="min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors {% if active_tab == 'guia' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">📖</span><span>Guía</span>
-        </button>
-        <button type="button" onclick="switchPortalTab('perfil')" id="ptab-btn-perfil"
-                class="min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors {% if active_tab == 'perfil' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">🏆</span><span>Perfil</span>
-        </button>
-        <button type="button" onclick="switchPortalTab('miembros')" id="ptab-btn-miembros"
-                class="min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors {% if active_tab == 'miembros' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">👥</span><span class="truncate max-w-full">Quiénes ({{ members_directory|length }})</span>
-        </button>
-        <button type="button" onclick="switchPortalTab('ask')" id="ptab-btn-ask"
-                class="min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors {% if active_tab == 'ask' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">🔥</span><span class="truncate max-w-full">Ask{% if ask_box.pending_count %} ({{ ask_box.pending_count }}){% endif %}</span>
-        </button>
-        <button type="button" onclick="switchPortalTab('confesiones')" id="ptab-btn-confesiones"
-                class="min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors {% if active_tab == 'confesiones' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">💌</span><span>Confesar</span>
-        </button>
-        <button type="button" onclick="switchPortalTab('hiatus')" id="ptab-btn-hiatus"
-                class="min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors {% if active_tab == 'hiatus' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">🌙</span><span>Hiatus</span>
-        </button>
-        <button type="button" onclick="switchPortalTab('cumples')" id="ptab-btn-cumples"
-                class="min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors {% if active_tab == 'cumples' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">🎂</span><span>Cumples</span>
-        </button>
-        <button type="button" onclick="switchPortalTab('tickets')" id="ptab-btn-tickets"
-                class="min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors {% if active_tab == 'tickets' %}bg-amber-400 text-slate-950{% else %}text-slate-400 hover:text-white{% endif %}">
-            <span class="text-xs leading-none">📩</span><span class="truncate max-w-full">Tickets ({{ my_tickets|length }})</span>
-        </button>
+    <!-- Selector de pestañas horizontal deslizable (legible y cómodo para el pulgar) -->
+    <div class="p-1.5 rounded-2xl bg-[#061122] border border-white/10">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar tab-scroll-strip" role="tablist" aria-label="Secciones del Portal">
+            <button type="button" role="tab" onclick="switchPortalTab('guia')" id="ptab-btn-guia"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'guia' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>📖</span><span>Guía</span>
+            </button>
+            <button type="button" role="tab" onclick="switchPortalTab('perfil')" id="ptab-btn-perfil"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'perfil' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>🏆</span><span>Perfil</span>
+            </button>
+            <button type="button" role="tab" onclick="switchPortalTab('miembros')" id="ptab-btn-miembros"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'miembros' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>👥</span><span>Quiénes</span><span class="font-mono text-[10.5px] opacity-80 tabular-nums">{{ members_directory|length }}</span>
+            </button>
+            <button type="button" role="tab" onclick="switchPortalTab('ask')" id="ptab-btn-ask"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'ask' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>🔥</span><span>Ask</span>{% if ask_box.pending_count %}<span class="font-mono text-[10.5px] tabular-nums">({{ ask_box.pending_count }})</span>{% endif %}
+            </button>
+            <button type="button" role="tab" onclick="switchPortalTab('confesiones')" id="ptab-btn-confesiones"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'confesiones' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>💌</span><span>Confesar</span>
+            </button>
+            <button type="button" role="tab" onclick="switchPortalTab('hiatus')" id="ptab-btn-hiatus"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'hiatus' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>🌙</span><span>Hiatus</span>
+            </button>
+            <button type="button" role="tab" onclick="switchPortalTab('cumples')" id="ptab-btn-cumples"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'cumples' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>🎂</span><span>Cumples</span>
+            </button>
+            <button type="button" role="tab" onclick="switchPortalTab('tickets')" id="ptab-btn-tickets"
+                    class="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors {% if active_tab == 'tickets' %}bg-vip-gold text-slate-950 font-bold{% else %}text-slate-300 hover:text-white hover:bg-white/[0.04]{% endif %}">
+                <span>📩</span><span>Tickets</span><span class="font-mono text-[10.5px] opacity-80 tabular-nums">{{ my_tickets|length }}</span>
+            </button>
+        </div>
     </div>
 
     <!-- PESTAÑA 1: GUÍA Y REGLAS -->
@@ -231,8 +238,8 @@
                 <input type="hidden" name="tg_id" value="{{ tg_id }}">
                 <input type="hidden" name="tg_username" value="{{ tg_username }}">
                 <input type="hidden" name="action" value="clear_post_stats">
-                <button type="submit" onclick="return confirm('¿Reiniciar a 0 tu contador de #Ig, #Of, #Hot y #Antojo?')"
-                        class="w-full min-h-[34px] rounded-xl bg-slate-900 border border-white/10 text-[11px] text-rose-300">
+                <button type="submit" data-confirm="¿Reiniciar a 0 tu contador de #Ig, #Of, #Hot y #Antojo?" data-confirm-danger="1"
+                        class="w-full min-h-[38px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-[11px] text-rose-300 transition-colors">
                     Reiniciar mi contador de # posts a 0
                 </button>
             </form>
@@ -1055,15 +1062,20 @@ function openAskForMember(targetUid) {
 }
 
 function switchPortalTab(tab) {
+    if (window.celestiaHaptic) window.celestiaHaptic('selection');
     ['guia', 'perfil', 'miembros', 'ask', 'confesiones', 'hiatus', 'cumples', 'tickets'].forEach(t => {
         const panel = document.getElementById('ptab-' + t);
         const btn = document.getElementById('ptab-btn-' + t);
         if (!panel || !btn) return;
         const active = (t === tab);
         panel.classList.toggle('hidden', !active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
         btn.className = active
-            ? 'min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors bg-amber-400 text-slate-950'
-            : 'min-h-[44px] px-1 py-1.5 rounded-xl text-[10.5px] font-semibold flex flex-col items-center justify-center gap-0.5 leading-tight transition-colors text-slate-400 hover:text-white';
+            ? 'min-h-[44px] px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors bg-vip-gold text-slate-950'
+            : 'min-h-[44px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors text-slate-300 hover:text-white hover:bg-white/[0.04]';
+        if (active && typeof btn.scrollIntoView === 'function') {
+            try { btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch(e) {}
+        }
     });
     try {
         const u = new URL(window.location.href);
@@ -1071,6 +1083,13 @@ function switchPortalTab(tab) {
         window.history.replaceState(null, '', u.pathname + u.search + u.hash);
     } catch(e) {}
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+    const activeBtn = document.getElementById('ptab-btn-{{ active_tab|default:"guia"|escapejs }}');
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+        try { activeBtn.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' }); } catch(e) {}
+    }
+});
 
 function switchChatTopTab(period) {
     document.querySelectorAll('.chat-top-panel').forEach(p => p.classList.add('hidden'));
