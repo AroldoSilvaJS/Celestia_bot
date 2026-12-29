@@ -1668,7 +1668,7 @@
                 {% if rp_history %}
                 <div class="flex flex-col gap-1.5 max-h-[280px] overflow-y-auto pr-0.5">
                     {% for row in rp_history %}
-                    <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 flex flex-col gap-1 text-[11px]">
+                    <div class="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 flex flex-col gap-1.5 text-[11px]">
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-bold text-white truncate">
                                 <span class="font-mono text-slate-400">#{{ row.id }}</span>
@@ -1676,22 +1676,47 @@
                             </span>
                             <span class="text-[10px] font-mono text-slate-400 shrink-0">{{ row.date_label }}</span>
                         </div>
-                        <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-                            <span class="px-1.5 py-0.5 rounded bg-white/5 text-slate-200 font-semibold">{{ row.status_label }}</span>
-                            {% if row.duration_str != '—' %}
-                            <span class="font-mono text-slate-300">⏱️ {{ row.duration_str }}</span>
-                            {% endif %}
-                            {% if row.rating %}
-                            <span class="font-bold {% if row.rating <= 5 %}text-rose-300{% else %}text-amber-300{% endif %}">⭐ {{ row.rating }}/10</span>
-                            {% endif %}
-                            {% if row.close_reason == 'staff_forced' %}
-                            <span class="text-rose-300">🛡️ Forzado ({{ row.closed_by }})</span>
-                            {% elif row.close_reason == 'auto_closed' or row.close_reason == 'auto_expired' %}
-                            <span class="text-amber-300">⏰ Auto</span>
+                        <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="px-1.5 py-0.5 rounded bg-white/5 text-slate-200 font-semibold">{{ row.status_label }}</span>
+                                {% if row.duration_str != '—' %}
+                                <span class="font-mono text-slate-300">⏱️ {{ row.duration_str }}</span>
+                                {% endif %}
+                                {% if row.rating %}
+                                <span class="font-bold {% if row.rating <= 5 %}text-rose-300{% else %}text-amber-300{% endif %}">⭐ {{ row.rating }}/10</span>
+                                {% endif %}
+                                {% if row.close_reason == 'staff_annulled' %}
+                                <span class="text-rose-300">🚫 Anulado ({{ row.closed_by }}){% if row.annulled_prev_rating %} · ex {{ row.annulled_prev_rating }}/10{% endif %}</span>
+                                {% elif row.close_reason == 'not_held' %}
+                                <span class="text-amber-300">🚫 No ocurrió</span>
+                                {% elif row.close_reason == 'staff_forced' %}
+                                <span class="text-rose-300">🛡️ Forzado ({{ row.closed_by }})</span>
+                                {% elif row.close_reason == 'auto_closed' or row.close_reason == 'auto_expired' %}
+                                <span class="text-amber-300">⏰ Auto</span>
+                                {% endif %}
+                            </div>
+                            {% if row.can_annul %}
+                            <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=herramientas"
+                                  data-confirm="¿Anular el rol #{{ row.id }} ({{ row.idol_name }} × {{ row.client_handle }}) y remover su calificación y conteo del historial?"
+                                  data-confirm-danger="1"
+                                  class="shrink-0">
+                                {% csrf_token %}
+                                <input type="hidden" name="tg_id" value="{{ tg_id }}">
+                                <input type="hidden" name="tg_username" value="{{ tg_username }}">
+                                <input type="hidden" name="back_tab" value="herramientas">
+                                <input type="hidden" name="action" value="annul_rp_session">
+                                <input type="hidden" name="session_id" value="{{ row.id }}">
+                                <button type="submit" class="px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-400/40 text-[10px] font-bold text-rose-200 hover:bg-rose-500/25">
+                                    {% if row.rating %}🚫 Anular nota{% else %}🚫 Anular rol{% endif %}
+                                </button>
+                            </form>
                             {% endif %}
                         </div>
                         {% if row.review_text %}
                         <p class="text-[10.5px] text-fuchsia-200/90 italic">💬 «{{ row.review_text }}»</p>
+                        {% endif %}
+                        {% if row.staff_close_note %}
+                        <p class="text-[10px] text-slate-400 italic">📝 {{ row.staff_close_note }}</p>
                         {% endif %}
                     </div>
                     {% endfor %}

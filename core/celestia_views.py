@@ -2016,6 +2016,29 @@ def staff_panel(request):
                     messages.success(request, f"🛡️ Cita #{sess_fc['id']} cerrada forzosamente y actualizada en Telegram.")
             return redirect(base_redirect)
 
+        elif action == 'annul_rp_session':
+            raw_sid = (request.POST.get('session_id') or '').strip()
+            reason_an = (request.POST.get('reason') or '').strip()[:120]
+            if raw_sid.isdigit():
+                sess_an, prev_r_an, new_st_an, err_an = store.annul_rp_session(
+                    int(raw_sid),
+                    tg_id,
+                    staff_label=tg_username,
+                    reason=reason_an,
+                )
+                if err_an:
+                    messages.error(request, err_an)
+                else:
+                    extra_r = f" (nota {prev_r_an}/10 eliminada)" if prev_r_an is not None else ""
+                    extra_avg = ""
+                    if isinstance(new_st_an, dict) and new_st_an.get('ratings_count', 0) > 0:
+                        extra_avg = f" · Nuevo promedio: {new_st_an['avg_rating_str']}"
+                    messages.success(
+                        request,
+                        f"🛡️ Rol #{sess_an['id']} anulado{extra_r}{extra_avg}. Tarjeta y estadísticas actualizadas.",
+                    )
+            return redirect(base_redirect)
+
         elif action == 'run_rp_cleanup_now':
             res_cl = store.run_rp_auto_cleanup()
             messages.success(

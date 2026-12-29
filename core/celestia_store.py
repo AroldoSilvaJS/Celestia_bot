@@ -7066,9 +7066,18 @@ def render_rp_card_payload(session, idol_stats_override=None):
             f"🎀 <b>Idol:</b> {idol_name} ({idol_handle})\n"
             f"🥂 <b>Cliente:</b> <b>{client_handle}</b>"
             f"{note_block}\n\n"
-            f"▶️ <i>El reloj aún no ha iniciado. Cuando ambos estén listos, cualquiera puede tocar <b>Iniciar Rol</b>.</i>"
+            f"💬 <i>Escríbanse primero por privado. Pulsen <b>▶️ Iniciar Rol</b> solo cuando ambos ya estén hablando y listos.</i>"
         )
         kb = [[{'text': '▶️ Iniciar Rol', 'callback_data': f'rp_start:{sid}'}]]
+        dm_row = []
+        raw_ih = (session.get('idol_handle') or '').strip()
+        raw_ch = (session.get('client_handle') or '').strip()
+        if raw_ih.startswith('@') and len(raw_ih) > 3 and re.match(r'^@[A-Za-z0-9_]{3,40}$', raw_ih):
+            dm_row.append({'text': f"💬 Chat con Idol", 'url': f"https://t.me/{raw_ih.lstrip('@')}"})
+        if raw_ch.startswith('@') and len(raw_ch) > 3 and re.match(r'^@[A-Za-z0-9_]{3,40}$', raw_ch):
+            dm_row.append({'text': f"💬 Chat con Cliente", 'url': f"https://t.me/{raw_ch.lstrip('@')}"})
+        if dm_row:
+            kb.append(dm_row)
         alt_choices = session.get('idol_alt_choices') or []
         if isinstance(alt_choices, list) and len(alt_choices) > 1:
             cur_stage = (session.get('idol_stage_name') or '').strip().lower()
@@ -7106,10 +7115,15 @@ def render_rp_card_payload(session, idol_stats_override=None):
             f"{note_block}\n\n"
             f"⏹️ <i>Al terminar, cualquiera de los dos toca <b>Finalizar Rol</b> (o escribe <code>/finrol</code>).</i>"
         )
-        kb = [[
-            {'text': '⏱️ Ver tiempo', 'callback_data': f'rp_ping:{sid}'},
-            {'text': '⏹️ Finalizar Rol', 'callback_data': f'rp_end:{sid}'},
-        ]]
+        kb = [
+            [
+                {'text': '⏱️ Ver tiempo', 'callback_data': f'rp_ping:{sid}'},
+                {'text': '⏹️ Finalizar Rol', 'callback_data': f'rp_end:{sid}'},
+            ],
+            [
+                {'text': '🚫 No ocurrió (Anular)', 'callback_data': f'rp_void:{sid}'},
+            ],
+        ]
         return txt, kb
 
     if st == 'completed':
@@ -7135,6 +7149,7 @@ def render_rp_card_payload(session, idol_stats_override=None):
             kb = [
                 [{'text': str(n), 'callback_data': f'rp_rate:{sid}:{n}'} for n in range(1, 6)],
                 [{'text': str(n), 'callback_data': f'rp_rate:{sid}:{n}'} for n in range(6, 11)],
+                [{'text': '🚫 El rol no ocurrió (Anular sin calificar)', 'callback_data': f'rp_void:{sid}'}],
             ]
             return txt, kb
         txt = (
@@ -7172,13 +7187,29 @@ def render_rp_card_payload(session, idol_stats_override=None):
             kb = [[{'text': '✍️ Añadir reseña corta (opcional)', 'callback_data': f'rp_review_btn:{sid}'}]]
         return txt, kb
 
-    # cancelled / expired / staff_forced
+    # cancelled / expired / staff_forced / not_held / staff_annulled
     close_reason = session.get('close_reason') or ''
     if close_reason == 'auto_expired':
         if session.get('origin') == 'seek' and not session.get('idol_tg_id'):
             txt = f"⏰ <b>Búsqueda de rol #{sid} expirada por inactividad</b>\n🥂 {client_handle} ya no figura en búsqueda."
         else:
             txt = f"⏰ <b>Disponibilidad #{sid} expirada por inactividad</b>\n🎀 {idol_name} ({idol_handle}) fue cerrada automáticamente."
+    elif close_reason == 'not_held':
+        pair_txt = f"🎀 {idol_name} × {client_handle}" if client_handle else f"🎀 {idol_name}"
+        txt = (
+            f"🚫 <b>Cita #{sid} anulada — El rol no ocurrió</b>\n"
+            f"{pair_txt}\n"
+            f"<i>Sin conteo de tiempo ni calificación.</i>"
+        )
+    elif close_reason == 'staff_annulled':
+        by_s = py_html.escape(session.get('closed_by') or 'Staff')
+        note_s = f"\n📝 <i>{py_html.escape(session['staff_close_note'])}</i>" if session.get('staff_close_note') else ""
+        pair_txt = f"🎀 {idol_name} × {client_handle}" if client_handle else f"🎀 {idol_name}"
+        txt = (
+            f"🛡️ <b>Rol #{sid} anulado por {by_s}</b>\n"
+            f"{pair_txt}{note_s}\n"
+            f"<i>Calificación y conteo removidos del historial.</i>"
+        )
     elif close_reason == 'staff_forced':
         by_s = py_html.escape(session.get('closed_by') or 'Staff')
         txt = f"🛡️ <b>Cita #{sid} cerrada por {by_s}</b>\n🎀 {idol_name} {f'× {client_handle}' if client_handle else ''}".strip()
@@ -7895,6 +7926,154 @@ def _credit_rp_session_stats(s, duration_mins):
         pass
 
 
+def _rollback_rp_session_stats(s, prev_rating=None, was_credited=False):
+    """Revierte de forma segura las estadísticas y/o calificación de una sesión anulada o marcada como no realizada."""
+    if not isinstance(s, dict):
+        return
+    if not was_credited and prev_rating is None:
+        return
+
+    stats = _load_rp_stats_raw()
+    idol_uid = int(s.get('idol_tg_id') or 0)
+    duo_uid = int(s.get('duo_partner_uid') or 0)
+    client_uid = int(s.get('client_tg_id') or 0)
+    stage_k = (s.get('idol_stage_name') or '').strip().lower()
+    sid_i = int(s.get('id') or 0)
+
+    dur_secs = int(s.get('duration_seconds') or 0)
+    dur_mins = int(s.get('duration_minutes') or 0)
+    if not dur_mins and dur_secs >= 30:
+        dur_mins = max(1, int(round(dur_secs / 60.0)))
+
+    dt = _parse_iso(s.get('ended_at')) or _parse_iso(s.get('started_at')) or _parse_iso(s.get('created_at'))
+    s_wk = _week_key_for_dt(dt) if dt is not None else _current_week_key()
+    s_mk = _month_key_for_dt(dt) if dt is not None else _current_act_month_key()
+
+    def _unbump_idol(target_uid, stage_key='', revert_rating=None):
+        raw_ir = stats.get(str(target_uid))
+        if not isinstance(raw_ir, dict):
+            return
+        ir = dict(_default_rp_user_stat())
+        ir.update(raw_ir)
+        if was_credited:
+            ir['idol_sessions'] = max(0, int(ir.get('idol_sessions', 0)) - 1)
+            ir['idol_minutes'] = max(0, int(ir.get('idol_minutes', 0)) - dur_mins)
+            if ir.get('week_key') == s_wk:
+                ir['idol_week_sessions'] = max(0, int(ir.get('idol_week_sessions', 0)) - 1)
+                ir['idol_week_minutes'] = max(0, int(ir.get('idol_week_minutes', 0)) - dur_mins)
+            if ir.get('month_key') == s_mk:
+                ir['idol_month_sessions'] = max(0, int(ir.get('idol_month_sessions', 0)) - 1)
+                ir['idol_month_minutes'] = max(0, int(ir.get('idol_month_minutes', 0)) - dur_mins)
+        if revert_rating is not None:
+            try:
+                rv = int(revert_rating)
+            except (TypeError, ValueError):
+                rv = 0
+            if rv > 0:
+                new_cnt = max(0, int(ir.get('ratings_count', 0)) - 1)
+                ir['ratings_count'] = new_cnt
+                ir['ratings_sum'] = 0 if new_cnt == 0 else max(0, int(ir.get('ratings_sum', 0)) - rv)
+                last_r = list(ir.get('last_ratings') or [])
+                if rv in last_r:
+                    last_r.remove(rv)
+                ir['last_ratings'] = last_r[:20]
+            ir['recent_reviews'] = [
+                r for r in (ir.get('recent_reviews') or [])
+                if not (isinstance(r, dict) and int(r.get('session_id', 0)) == sid_i)
+            ][:12]
+        if stage_key:
+            by_i = dict(ir.get('by_idol') or {})
+            if isinstance(by_i.get(stage_key), dict):
+                sub = dict(by_i[stage_key])
+                if was_credited:
+                    sub['sessions'] = max(0, int(sub.get('sessions', 0)) - 1)
+                    sub['minutes'] = max(0, int(sub.get('minutes', 0)) - dur_mins)
+                    if sub.get('week_key') == s_wk:
+                        sub['week_minutes'] = max(0, int(sub.get('week_minutes', 0)) - dur_mins)
+                    if sub.get('month_key') == s_mk:
+                        sub['month_sessions'] = max(0, int(sub.get('month_sessions', 0)) - 1)
+                        sub['month_minutes'] = max(0, int(sub.get('month_minutes', 0)) - dur_mins)
+                if revert_rating is not None:
+                    try:
+                        rv = int(revert_rating)
+                    except (TypeError, ValueError):
+                        rv = 0
+                    if rv > 0:
+                        scnt = max(0, int(sub.get('ratings_count', 0)) - 1)
+                        sub['ratings_count'] = scnt
+                        sub['ratings_sum'] = 0 if scnt == 0 else max(0, int(sub.get('ratings_sum', 0)) - rv)
+                    sub['recent_reviews'] = [
+                        r for r in (sub.get('recent_reviews') or [])
+                        if not (isinstance(r, dict) and int(r.get('session_id', 0)) == sid_i)
+                    ][:8]
+                by_i[stage_key] = sub
+                ir['by_idol'] = by_i
+        stats[str(target_uid)] = ir
+
+    if idol_uid:
+        _unbump_idol(idol_uid, stage_key=stage_k, revert_rating=prev_rating)
+
+    if duo_uid and duo_uid != idol_uid and duo_uid != client_uid and was_credited:
+        _unbump_idol(duo_uid, stage_key='', revert_rating=None)
+
+    if client_uid and client_uid != idol_uid and client_uid != duo_uid and was_credited:
+        raw_cr = stats.get(str(client_uid))
+        if isinstance(raw_cr, dict):
+            cr = dict(_default_rp_user_stat())
+            cr.update(raw_cr)
+            cr['client_sessions'] = max(0, int(cr.get('client_sessions', 0)) - 1)
+            cr['client_minutes'] = max(0, int(cr.get('client_minutes', 0)) - dur_mins)
+            if cr.get('week_key') == s_wk:
+                cr['client_week_minutes'] = max(0, int(cr.get('client_week_minutes', 0)) - dur_mins)
+            if cr.get('month_key') == s_mk:
+                cr['client_month_sessions'] = max(0, int(cr.get('client_month_sessions', 0) or 0) - 1)
+                cr['client_month_minutes'] = max(0, int(cr.get('client_month_minutes', 0) or 0) - dur_mins)
+            stats[str(client_uid)] = cr
+
+    _save_rp_stats_raw(stats)
+
+
+@_rp_atomic
+def void_rp_session_not_held(session_id, actor_tg_id, is_staff=False):
+    """Permite a los participantes (o Staff) anular una cita activa o recién cerrada cuando el rol nunca se realizó."""
+    uid = int(actor_tg_id)
+    sessions = _load_rp_sessions()
+    s = sessions.get(str(session_id))
+    if not isinstance(s, dict):
+        return None, "Esta cita de rol ya no existe."
+    st = s.get('status')
+    if st == 'rated':
+        return None, "Este rol ya fue calificado. Pide al Staff que use /anularrol si hubo un error."
+    if st not in ('in_progress', 'completed'):
+        return None, "Solo puedes marcar «No ocurrió» en un rol activo o pendiente de calificar."
+
+    idol_uid = int(s.get('idol_tg_id') or 0)
+    duo_uid = int(s.get('duo_partner_uid') or 0)
+    client_uid = int(s.get('client_tg_id') or 0)
+    if uid not in (idol_uid, duo_uid, client_uid) and not is_staff:
+        return None, "Solo la Idol o el Cliente de esta cita (o el Staff) pueden anularla."
+
+    if not check_rp_double_tap_confirm('void', session_id, uid, window_sec=15):
+        return None, "⚠️ ¿El rol NO se realizó? Esto anulará la cita sin sumar tiempo ni abrir calificación. Toca «🚫 No ocurrió» otra vez en 15s para confirmar."
+
+    was_credited = bool(s.get('stats_credited'))
+    prev_rating = s.get('rating')
+    s['status'] = 'cancelled'
+    s['close_reason'] = 'not_held'
+    s['can_rate'] = False
+    s['rating'] = None
+    s['review_text'] = ''
+    s['stats_credited'] = False
+    s['ended_at'] = _now_iso()
+    s['voided_by_tg_id'] = uid
+    _save_rp_sessions(sessions)
+
+    if was_credited or prev_rating is not None:
+        _rollback_rp_session_stats(s, prev_rating=prev_rating, was_credited=was_credited)
+    invalidate_directory_cache()
+    return dict(s), ''
+
+
 @_rp_atomic
 def finish_rp_session(session_id, actor_tg_id, is_staff=False):
     uid = int(actor_tg_id)
@@ -8229,6 +8408,75 @@ def force_close_rp_session(session_id, staff_tg_id, staff_label='Staff', reason=
     return s_snap, ''
 
 
+def annul_rp_session(session_id, staff_tg_id, staff_label='Staff', reason=''):
+    """Permite al Staff anular una sesión de rol (incluso ya calificada), removiendo su nota/reseña y conteo."""
+    with _locked_setting_tx('celestia_rp_sessions_v1'):
+        sessions = _load_rp_sessions()
+        s = sessions.get(str(session_id))
+        if not isinstance(s, dict):
+            return None, None, None, "Esa cita de rol no existe."
+        st = s.get('status')
+        if st == 'cancelled' and s.get('close_reason') == 'staff_annulled':
+            return None, None, None, "Esta cita ya fue anulada por el Staff."
+        if st == 'cancelled' and s.get('rating') is None and not s.get('stats_credited'):
+            return None, None, None, "Esta cita ya estaba cerrada sin calificación ni conteo."
+
+        prev_rating = s.get('rating')
+        was_credited = bool(s.get('stats_credited'))
+        prev_status = st
+
+        s['status'] = 'cancelled'
+        s['close_reason'] = 'staff_annulled'
+        s['closed_by'] = str(staff_label or 'Staff')[:60]
+        s['annulled_at'] = _now_iso()
+        s['annulled_by'] = str(staff_label or 'Staff')[:60]
+        if prev_rating is not None:
+            s['annulled_prev_rating'] = prev_rating
+        s['annulled_prev_status'] = prev_status
+        if reason:
+            s['staff_close_note'] = str(reason).strip()[:140]
+        s['can_rate'] = False
+        s['rating'] = None
+        s['review_text'] = ''
+        s['stats_credited'] = False
+        if not s.get('ended_at'):
+            s['ended_at'] = _now_iso()
+        _save_rp_sessions(sessions)
+
+        if was_credited or prev_rating is not None:
+            _rollback_rp_session_stats(s, prev_rating=prev_rating, was_credited=was_credited)
+        invalidate_directory_cache()
+        s_snap = dict(s)
+
+    try:
+        update_rp_card_message(s_snap)
+    except Exception:
+        pass
+
+    idol_stats = None
+    try:
+        if s_snap.get('idol_tg_id'):
+            idol_stats = get_rp_user_stats(s_snap['idol_tg_id'])
+    except Exception:
+        idol_stats = None
+
+    try:
+        AdminAuditLog.objects.create(
+            admin_tg_id=int(staff_tg_id),
+            action='RP_ANNUL_SESSION',
+            target_tg_id=int(s_snap.get('idol_tg_id') or s_snap.get('client_tg_id') or 0),
+            details=(
+                f"Rol #{s_snap['id']} anulado ({s_snap.get('idol_name') or 'Búsqueda'} × {s_snap.get('client_handle') or '-'})"
+                + (f" · Nota eliminada: {prev_rating}/10" if prev_rating is not None else "")
+                + (f" · Motivo: {reason}" if reason else "")
+            ),
+        )
+    except Exception:
+        pass
+
+    return s_snap, prev_rating, idol_stats, ''
+
+
 def search_rp_sessions(query='', status_filter='', rating_filter='', limit=40):
     """Historial filtrable de citas y roles para Panel Staff (por Idol, Cliente, estado y calificación/reseña)."""
     sessions = _load_rp_sessions()
@@ -8261,7 +8509,7 @@ def search_rp_sessions(query='', status_filter='', rating_filter='', limit=40):
             continue
         elif st_f == 'cancelled' and st != 'cancelled':
             continue
-        elif st_f == 'forced' and s.get('close_reason') not in ('staff_forced', 'auto_closed', 'auto_expired'):
+        elif st_f == 'forced' and s.get('close_reason') not in ('staff_forced', 'staff_annulled', 'not_held', 'auto_closed', 'auto_expired'):
             continue
         elif st_f and st_f not in ('all', 'active', 'completed', 'cancelled', 'forced') and st != st_f:
             continue
@@ -8303,6 +8551,7 @@ def search_rp_sessions(query='', status_filter='', rating_filter='', limit=40):
             'status_label': lbl,
             'status_tone': tone,
             'is_active': st in ('seeking', 'available', 'requested', 'accepted', 'in_progress'),
+            'can_annul': st in ('in_progress', 'completed', 'rated'),
             'origin': s.get('origin') or 'idol',
             'idol_name': s.get('idol_name') or '—',
             'idol_handle': s.get('idol_handle') or '',
@@ -8315,6 +8564,8 @@ def search_rp_sessions(query='', status_filter='', rating_filter='', limit=40):
             'review_text': s.get('review_text') or '',
             'close_reason': s.get('close_reason') or '',
             'closed_by': s.get('closed_by') or '',
+            'staff_close_note': s.get('staff_close_note') or '',
+            'annulled_prev_rating': s.get('annulled_prev_rating'),
             'date_label': dt_str,
         })
 
