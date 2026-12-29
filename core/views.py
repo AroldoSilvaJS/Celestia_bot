@@ -2589,6 +2589,324 @@ def _process_telegram_update(data):
                     edit_message_text(cb_chat_id, cb_msg_id, txt_st, inline_keyboard=kb_st)
                 return
 
+            if cb_data.startswith('sg:'):
+                sg_parts = cb_data.split(':')
+                sg_game = sg_parts[1] if len(sg_parts) > 1 else ''
+                sg_act = sg_parts[2] if len(sg_parts) > 2 else ''
+                sg_id = sg_parts[3] if len(sg_parts) > 3 else ''
+                sg_arg = sg_parts[4] if len(sg_parts) > 4 else ''
+                cb_thread_id = cb_msg.get('message_thread_id') if isinstance(cb_msg, dict) else None
+                cb_un_sg = cb_from.get('username') or ''
+                cb_fn_sg = cb_from.get('first_name') or 'Miembro'
+                cb_actor_sg = f"@{cb_un_sg}" if cb_un_sg else cb_fn_sg
+                cb_is_grp_sg = str(cb_chat_id or '').startswith('-')
+
+                # 1. Pareja del Día — ❤️ Bendecir
+                if sg_game == 'dc' and sg_act == 'bless':
+                    couple_u, _added_dc, msg_dc = store.bless_daily_couple(cb_uid, target_date=sg_id or None)
+                    answer_callback_query(cb_id, msg_dc[:180])
+                    if couple_u and cb_chat_id and cb_msg_id:
+                        txt_dc, kb_dc = store.build_daily_couple_payload(couple_u, is_auto=False)
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_dc, inline_keyboard=kb_dc)
+                    return
+
+                # 2. /ship interactivo + /topships + Sacar Dispatch
+                if sg_game == 'ship':
+                    if sg_act == 'v':
+                        g_s, _add_s, msg_s = store.vote_ship_game(sg_id, cb_uid)
+                        answer_callback_query(cb_id, msg_s[:180], show_alert=(g_s is None))
+                        if g_s and cb_chat_id and cb_msg_id:
+                            txt_s, kb_s = store.render_ship_game_payload(g_s)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_s, inline_keyboard=kb_s)
+                        return
+                    if sg_act == 'dp':
+                        ok_cd, wait_s = store.check_social_game_cooldown('ship_dp', cb_uid, cooldown_sec=6)
+                        if not ok_cd:
+                            answer_callback_query(cb_id, f"⏳ Espera {wait_s}s antes de sacar otra exclusiva.", show_alert=False)
+                            return
+                        g_s = store.get_social_game(sg_id)
+                        if not g_s:
+                            answer_callback_query(cb_id, "Este ship ya expiró. Lanza /ship de nuevo.", show_alert=True)
+                            return
+                        dp_g = store.create_dispatch_game(name_a=g_s.get('name_a'), name_b=g_s.get('name_b'))
+                        txt_dp, kb_dp = store.render_dispatch_game_payload(dp_g)
+                        answer_callback_query(cb_id, "📰 ¡Exclusiva de Dispatch publicada!")
+                        if cb_chat_id:
+                            send_telegram_msg(
+                                chat_id=cb_chat_id,
+                                text=txt_dp,
+                                inline_keyboard=kb_dp,
+                                message_thread_id=cb_thread_id,
+                            )
+                        return
+                    if sg_act == 'top':
+                        txt_ts, _ = store.build_top_ships_payload(limit=10)
+                        answer_callback_query(cb_id, "🏆 Top Ships de la semana")
+                        if cb_chat_id:
+                            _send_ephemeral_if_group(
+                                cb_chat_id,
+                                txt_ts,
+                                in_group_flag=cb_is_grp_sg,
+                                delay_sec=60,
+                                owner_uid=cb_uid,
+                                thread_id=cb_thread_id,
+                            )
+                        return
+
+                # 3. /dispatch interactivo (reacciones + confirmar/desmentir + otra exclusiva)
+                if sg_game == 'dp':
+                    if sg_act == 'r':
+                        g_d, msg_d = store.react_dispatch_game(sg_id, cb_uid, sg_arg)
+                        answer_callback_query(cb_id, msg_d[:180], show_alert=(g_d is None))
+                        if g_d and cb_chat_id and cb_msg_id:
+                            txt_d, kb_d = store.render_dispatch_game_payload(g_d)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_d, inline_keyboard=kb_d)
+                        return
+                    if sg_act == 'st':
+                        g_d, err_d = store.set_dispatch_game_status(
+                            sg_id, cb_uid, cb_actor_sg, sg_arg, is_staff=_is_staff_id(cb_uid)
+                        )
+                        if err_d:
+                            answer_callback_query(cb_id, err_d[:180], show_alert=True)
+                            return
+                        answer_callback_query(cb_id, "💘 ¡Romance confirmado!" if sg_arg == 'confirmed' else "🙅 ¡Rumor desmentido!")
+                        if g_d and cb_chat_id and cb_msg_id:
+                            txt_d, kb_d = store.render_dispatch_game_payload(g_d)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_d, inline_keyboard=kb_d)
+                        return
+                    if sg_act == 'new':
+                        ok_cd, wait_s = store.check_social_game_cooldown('dp_new', cb_uid, cooldown_sec=6)
+                        if not ok_cd:
+                            answer_callback_query(cb_id, f"⏳ Espera {wait_s}s para la siguiente exclusiva.", show_alert=False)
+                            return
+                        dp_g = store.create_dispatch_game()
+                        txt_dp, kb_dp = store.render_dispatch_game_payload(dp_g)
+                        answer_callback_query(cb_id, "📰 ¡Nueva exclusiva en camino!")
+                        if cb_chat_id:
+                            send_telegram_msg(
+                                chat_id=cb_chat_id,
+                                text=txt_dp,
+                                inline_keyboard=kb_dp,
+                                message_thread_id=cb_thread_id,
+                            )
+                        return
+
+                # 4. /kmb interactivo (2 toques + nuevo turno)
+                if sg_game == 'kmb':
+                    if sg_act == 'p':
+                        g_k, err_k = store.pick_kmb_game(sg_id, cb_uid, sg_arg)
+                        if err_k:
+                            answer_callback_query(cb_id, err_k[:180], show_alert=True)
+                            return
+                        answer_callback_query(cb_id, "✅ Elección registrada")
+                        if g_k and cb_chat_id and cb_msg_id:
+                            txt_k, kb_k = store.render_kmb_game_payload(g_k)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_k, inline_keyboard=kb_k)
+                        return
+                    if sg_act == 'new':
+                        ok_cd, wait_s = store.check_social_game_cooldown('kmb_new', cb_uid, cooldown_sec=6)
+                        if not ok_cd:
+                            answer_callback_query(cb_id, f"⏳ Espera {wait_s}s para un nuevo turno.", show_alert=False)
+                            return
+                        g_k = store.create_kmb_game(cb_uid, cb_actor_sg)
+                        txt_k, kb_k = store.render_kmb_game_payload(g_k)
+                        answer_callback_query(cb_id, "💋 ¡Tu turno de Beso · Boda · Bloqueo!")
+                        if cb_chat_id:
+                            send_telegram_msg(
+                                chat_id=cb_chat_id,
+                                text=txt_k,
+                                inline_keyboard=kb_k,
+                                message_thread_id=cb_thread_id,
+                            )
+                        return
+
+                # 5. /boda interactiva (aceptar / huir / felicitar)
+                if sg_game == 'wed':
+                    if sg_act in ('acc', 'rej'):
+                        g_w, err_w = store.respond_wedding_game(sg_id, cb_uid, accept=(sg_act == 'acc'))
+                        if err_w:
+                            answer_callback_query(cb_id, err_w[:180], show_alert=True)
+                            return
+                        answer_callback_query(cb_id, "💍 ¡Vivan los recién casados!" if sg_act == 'acc' else "🏃💨 ¡Escándalo en el altar!")
+                        if g_w and cb_chat_id and cb_msg_id:
+                            txt_w, kb_w = store.render_wedding_game_payload(g_w)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_w, inline_keyboard=kb_w)
+                        return
+                    if sg_act == 'ch':
+                        g_w, msg_w = store.cheer_wedding_game(sg_id, cb_uid)
+                        answer_callback_query(cb_id, msg_w[:180], show_alert=(g_w is None))
+                        if g_w and cb_chat_id and cb_msg_id:
+                            txt_w, kb_w = store.render_wedding_game_payload(g_w)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_w, inline_keyboard=kb_w)
+                        return
+
+                # 6. /duelo interactivo (votar en vivo / cerrar / revancha)
+                if sg_game == 'duel':
+                    if sg_act == 'v':
+                        g_dl, msg_dl = store.vote_duel_game(sg_id, cb_uid, sg_arg)
+                        answer_callback_query(cb_id, msg_dl[:180], show_alert=(g_dl is None))
+                        if g_dl and cb_chat_id and cb_msg_id:
+                            txt_dl, kb_dl = store.render_duel_game_payload(g_dl)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_dl, inline_keyboard=kb_dl)
+                        return
+                    if sg_act == 'end':
+                        g_dl, err_dl = store.finish_duel_game(sg_id, cb_uid, is_staff=_is_staff_id(cb_uid))
+                        if err_dl:
+                            answer_callback_query(cb_id, err_dl[:180], show_alert=True)
+                            return
+                        answer_callback_query(cb_id, f"👑 ¡Ganó {g_dl.get('winner', '')}!"[:180])
+                        if g_dl and cb_chat_id and cb_msg_id:
+                            txt_dl, kb_dl = store.render_duel_game_payload(g_dl)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_dl, inline_keyboard=kb_dl)
+                        return
+                    if sg_act == 're':
+                        ok_cd, wait_s = store.check_social_game_cooldown('duel_re', cb_uid, cooldown_sec=6)
+                        if not ok_cd:
+                            answer_callback_query(cb_id, f"⏳ Espera {wait_s}s para pedir revancha.", show_alert=False)
+                            return
+                        old_dl = store.get_social_game(sg_id)
+                        if not old_dl:
+                            answer_callback_query(cb_id, "Este duelo ya expiró. Usa /duelo de nuevo.", show_alert=True)
+                            return
+                        new_dl = store.create_duel_game(
+                            name_a=old_dl.get('name_a'),
+                            name_b=old_dl.get('name_b'),
+                            uid_a=old_dl.get('uid_a', 0),
+                            uid_b=old_dl.get('uid_b', 0),
+                            creator_uid=cb_uid,
+                        )
+                        txt_dl, kb_dl = store.render_duel_game_payload(new_dl)
+                        answer_callback_query(cb_id, "🔥 ¡Revancha en marcha!")
+                        if cb_chat_id:
+                            send_telegram_msg(
+                                chat_id=cb_chat_id,
+                                text=txt_dl,
+                                inline_keyboard=kb_dl,
+                                message_thread_id=cb_thread_id,
+                            )
+                        return
+
+                # 7. /reto y /verdad (niveles + cumplido + otro)
+                if sg_game == 'rv':
+                    if sg_act == 'l':
+                        ok_cd, wait_s = store.check_social_game_cooldown('rv', cb_uid, cooldown_sec=4)
+                        if not ok_cd:
+                            answer_callback_query(cb_id, f"⏳ Espera {wait_s}s antes de cambiar.", show_alert=False)
+                            return
+                        g_rv, err_rv = store.roll_rv_game(sg_id, new_level=sg_arg)
+                        if err_rv:
+                            answer_callback_query(cb_id, err_rv[:180], show_alert=True)
+                            return
+                        answer_callback_query(cb_id, f"Nivel: {sg_arg.capitalize()}")
+                        if g_rv and cb_chat_id and cb_msg_id:
+                            txt_rv, kb_rv = store.render_rv_game_payload(g_rv)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_rv, inline_keyboard=kb_rv)
+                        return
+                    if sg_act == 'nx':
+                        ok_cd, wait_s = store.check_social_game_cooldown('rv', cb_uid, cooldown_sec=4)
+                        if not ok_cd:
+                            answer_callback_query(cb_id, f"⏳ Espera {wait_s}s para sacar otro.", show_alert=False)
+                            return
+                        g_rv, err_rv = store.roll_rv_game(sg_id)
+                        if err_rv:
+                            answer_callback_query(cb_id, err_rv[:180], show_alert=True)
+                            return
+                        answer_callback_query(cb_id, "🔁 ¡Nuevo turno listo!")
+                        if g_rv and cb_chat_id and cb_msg_id:
+                            txt_rv, kb_rv = store.render_rv_game_payload(g_rv)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_rv, inline_keyboard=kb_rv)
+                        return
+                    if sg_act == 'ok':
+                        g_rv, err_rv = store.mark_rv_game_done(sg_id, cb_actor_sg)
+                        if err_rv:
+                            answer_callback_query(cb_id, err_rv[:180], show_alert=True)
+                            return
+                        answer_callback_query(cb_id, "✅ ¡Marcado como cumplido!")
+                        if g_rv and cb_chat_id and cb_msg_id:
+                            txt_rv, kb_rv = store.render_rv_game_payload(g_rv)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_rv, inline_keyboard=kb_rv)
+                        return
+
+                # 8. /botella en cadena
+                if sg_game == 'bot':
+                    if sg_act == 'ok':
+                        g_b, err_b = store.mark_bottle_done(sg_id, cb_actor_sg)
+                        if err_b:
+                            answer_callback_query(cb_id, err_b[:180], show_alert=True)
+                            return
+                        answer_callback_query(cb_id, "✅ ¡Penitencia cumplida!")
+                        if g_b and cb_chat_id and cb_msg_id:
+                            txt_b, kb_b = store.render_bottle_game_payload(g_b)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_b, inline_keyboard=kb_b)
+                        return
+                    if sg_act == 'sp':
+                        ok_cd, wait_s = store.check_social_game_cooldown('bot_sp', cb_uid, cooldown_sec=6)
+                        if not ok_cd:
+                            answer_callback_query(cb_id, f"⏳ Espera {wait_s}s para volver a girar.", show_alert=False)
+                            return
+                        g_b = store.create_bottle_game(cb_actor_sg, from_uid=cb_uid)
+                        txt_b, kb_b = store.render_bottle_game_payload(g_b)
+                        answer_callback_query(cb_id, "🍾 ¡La botella gira de nuevo!")
+                        if cb_chat_id:
+                            send_telegram_msg(
+                                chat_id=cb_chat_id,
+                                text=txt_b,
+                                inline_keyboard=kb_b,
+                                message_thread_id=cb_thread_id,
+                            )
+                        return
+
+                # 9. /match interactivo
+                if sg_game == 'mat':
+                    if sg_act == 'lk':
+                        g_m, msg_m = store.like_match_game(sg_id, cb_uid)
+                        answer_callback_query(cb_id, msg_m[:180], show_alert=(g_m is None))
+                        if g_m and cb_chat_id and cb_msg_id:
+                            txt_m, kb_m = store.render_match_game_payload(g_m)
+                            edit_message_text(cb_chat_id, cb_msg_id, txt_m, inline_keyboard=kb_m)
+                        return
+                    if sg_act == 'new':
+                        ok_cd, wait_s = store.check_social_game_cooldown('mat_new', cb_uid, cooldown_sec=6)
+                        if not ok_cd:
+                            answer_callback_query(cb_id, f"⏳ Espera {wait_s}s para otro Match.", show_alert=False)
+                            return
+                        cb_idols_m = list(IdolProfile.objects.filter(telegram_user_id=cb_uid).values_list('stage_name', flat=True))
+                        req_disp_m = f"{cb_idols_m[0]} ({cb_actor_sg})" if cb_idols_m else cb_actor_sg
+                        g_m = store.create_match_game(
+                            requester_label=req_disp_m,
+                            requester_tg_id=cb_uid,
+                            random_pair=False,
+                        )
+                        txt_m, kb_m = store.render_match_game_payload(g_m)
+                        answer_callback_query(cb_id, "🥂 ¡Nuevo Match sorpresa!")
+                        if cb_chat_id:
+                            send_telegram_msg(
+                                chat_id=cb_chat_id,
+                                text=txt_m,
+                                inline_keyboard=kb_m,
+                                message_thread_id=cb_thread_id,
+                            )
+                        return
+
+                # 10. /oraculo interactivo
+                if sg_game == 'ora' and sg_act == 'ag':
+                    ok_cd, wait_s = store.check_social_game_cooldown('ora_ag', cb_uid, cooldown_sec=5)
+                    if not ok_cd:
+                        answer_callback_query(cb_id, f"⏳ Espera {wait_s}s antes de consultar otra señal.", show_alert=False)
+                        return
+                    g_o, err_o = store.reroll_oracle_game(sg_id, new_asker_label=cb_actor_sg)
+                    if err_o:
+                        answer_callback_query(cb_id, err_o[:180], show_alert=True)
+                        return
+                    answer_callback_query(cb_id, "🔮 El Oráculo revela otra señal...")
+                    if g_o and cb_chat_id and cb_msg_id:
+                        txt_o, kb_o = store.render_oracle_game_payload(g_o)
+                        edit_message_text(cb_chat_id, cb_msg_id, txt_o, inline_keyboard=kb_o)
+                    return
+
+                answer_callback_query(cb_id, "Acción no disponible.")
+                return
+
             if cb_data.startswith(('star_ord_ok:', 'star_ord_ref:')):
                 if not _is_staff_id(cb_uid):
                     answer_callback_query(cb_id, "Solo el Staff puede gestionar canjes.", show_alert=True)
@@ -5015,6 +5333,11 @@ def _process_telegram_update(data):
                 )
                 lines.append(f"🌟 <b>Idol(s):</b> {py_html.escape(idols_str)}")
 
+            mar_p = store.get_user_marriage(target_uid)
+            if mar_p:
+                mar_date = f" <i>(desde {py_html.escape(mar_p['date_pretty'])})</i>" if mar_p.get('date_pretty') else ""
+                lines.append(f"💍 <b>Casad@ con:</b> {py_html.escape(mar_p['partner_name'])}{mar_date}")
+
             act_p = store.get_member_activity(target_uid)
             lines.append(
                 f"💬 <b>Mensajes:</b> <b>{act_p.get('msg_week', 0)}</b> sem · "
@@ -5563,46 +5886,39 @@ def _process_telegram_update(data):
             )
             return
 
-        if text.startswith(('/reto', '!reto')):
+        if text.startswith(('/reto', '!reto', '/verdad', '!verdad')):
+            rv_kind = 'verdad' if text.startswith(('/verdad', '!verdad')) else 'reto'
             target_label = handle_real
+            target_uid_rv = user_id
+            rv_level = 'picante'
             reply_msg = msg.get('reply_to_message')
-            parts = raw_text.split(None, 1)
-            if len(parts) > 1 and parts[1].strip():
-                target_label = parts[1].strip()[:60]
-            elif reply_msg and reply_msg.get('from'):
+            parts_rv = raw_text.split()
+            arg_tokens = []
+            for tok in parts_rv[1:]:
+                low_t = tok.strip().lower()
+                if low_t in ('suave', 'picante', 'extremo'):
+                    rv_level = low_t
+                else:
+                    arg_tokens.append(tok)
+            if arg_tokens:
+                target_label = " ".join(arg_tokens).strip()[:60]
+                target_uid_rv = 0
+            elif reply_msg and reply_msg.get('from') and not reply_msg['from'].get('is_bot'):
                 rf = reply_msg['from']
                 target_label = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or target_label)
-            prompt_txt = store.get_random_roleplay_prompt('reto')
-            send_telegram_msg(
-                chat_id=chat_id,
-                text=(
-                    f"🎲 <b>RETO DE ROL — CELESTIA</b>\n"
-                    f"────────────\n\n"
-                    f"👤 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n\n"
-                    f"<blockquote>🔥 {py_html.escape(prompt_txt)}</blockquote>"
-                ),
-                message_thread_id=message_thread_id,
+                target_uid_rv = int(rf.get('id') or 0)
+            g_rv = store.create_rv_game(
+                rv_kind,
+                target_label=target_label,
+                target_uid=target_uid_rv,
+                level=rv_level,
+                creator_uid=user_id,
             )
-            return
-
-        if text.startswith(('/verdad', '!verdad')):
-            target_label = handle_real
-            reply_msg = msg.get('reply_to_message')
-            parts = raw_text.split(None, 1)
-            if len(parts) > 1 and parts[1].strip():
-                target_label = parts[1].strip()[:60]
-            elif reply_msg and reply_msg.get('from'):
-                rf = reply_msg['from']
-                target_label = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or target_label)
-            prompt_txt = store.get_random_roleplay_prompt('verdad')
+            txt_rv, kb_rv = store.render_rv_game_payload(g_rv)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=(
-                    f"🔮 <b>VERDAD DE ROL — CELESTIA</b>\n"
-                    f"────────────\n\n"
-                    f"👤 <b>Para:</b> <b>{py_html.escape(target_label)}</b>\n\n"
-                    f"<blockquote>💬 {py_html.escape(prompt_txt)}</blockquote>"
-                ),
+                text=txt_rv,
+                inline_keyboard=kb_rv,
                 message_thread_id=message_thread_id,
             )
             return
@@ -5675,14 +5991,16 @@ def _process_telegram_update(data):
                 chat_id,
                 (
                     "🎮 <b>JUEGOS Y DINÁMICAS — CELESTIA</b> ✨\n"
-                    "<i>Funcionan en cualquier topic del grupo:</i>\n"
+                    "<i>Interactivos con botones en cualquier topic del grupo:</i>\n"
                     "━━━━━━━━━━━━━━━━━━━━\n"
                     f"💘 <code>/parejadeldia</code> — Pareja Oficial del Día ({py_html.escape(hr_lbl)})\n"
-                    "📰 <code>/dispatch</code> — Exclusiva o rumor estilo Dispatch\n"
-                    "🥂 <code>/match</code> · 💋 <code>/kmb</code> — Cita sorpresa y Beso/Boda/Bloqueo\n"
-                    "🍾 <code>/botella</code> · 💍 <code>/boda</code> — Botella y boda relámpago\n"
-                    "⚔️ <code>/duelo</code> · 💞 <code>/ship</code> · 🔮 <code>/oraculo</code>\n"
-                    "🎲 <code>/reto</code> · <code>/verdad</code> · 🎰 <code>/casino</code> · 💌 <code>/confesar</code>\n"
+                    "📰 <code>/dispatch</code> — Exclusiva Dispatch (reacciona, confirma o desmiente)\n"
+                    "💞 <code>/ship</code> · 🏆 <code>/topships</code> — Compatibilidad, nombre y ranking semanal\n"
+                    "💍 <code>/boda</code> · <code>/parejas</code> · <code>/divorcio</code> — Propuesta real y registro\n"
+                    "⚔️ <code>/duelo</code> — Duelo con votación en vivo y revancha\n"
+                    "💋 <code>/kmb</code> · 🥂 <code>/match</code> · 🍾 <code>/botella</code>\n"
+                    "🎲 <code>/reto</code> · <code>/verdad</code> <i>(suave/picante/extremo)</i> · 🔮 <code>/oraculo</code>\n"
+                    "🎰 <code>/casino</code> · 💌 <code>/confesar</code>\n"
                     "💋 <b>Acciones RP:</b> <code>/besar</code> · <code>/morder</code> · <code>/abrazar</code> · <code>/acorralar</code> · <code>/seducir</code>"
                 ),
                 in_group_flag=is_group,
@@ -5702,10 +6020,11 @@ def _process_telegram_update(data):
                 if is_staff_user:
                     force_new = True
             couple = store.get_or_draw_daily_couple(force_new=force_new)
-            msg_html = store.format_daily_couple_message(couple, is_auto=force_new)
+            msg_html, kb_dc = store.build_daily_couple_payload(couple, is_auto=force_new)
             send_telegram_msg(
                 chat_id=chat_id,
                 text=msg_html,
+                inline_keyboard=kb_dc,
                 message_thread_id=message_thread_id,
             )
             return
@@ -5715,23 +6034,49 @@ def _process_telegram_update(data):
             reply_dp = msg.get('reply_to_message')
             dp_a = None
             dp_b = None
+            uid_a_dp = 0
+            uid_b_dp = 0
+
+            def _resolve_handle_uid(tok_str):
+                t_c = (tok_str or '').strip()
+                if t_c.startswith('@') and len(t_c) > 1:
+                    cl = t_c.lstrip('@').lower()
+                    fp = (
+                        UserProfile.objects.filter(username__iexact=f"@{cl}").first()
+                        or UserProfile.objects.filter(username__iexact=cl).first()
+                    )
+                    if fp:
+                        return int(fp.telegram_user_id), (fp.username or t_c)
+                return 0, t_c[:50]
+
             if len(parts_dp) >= 3:
-                dp_a = parts_dp[1].strip()[:50]
-                dp_b = " ".join(parts_dp[2:]).strip()[:50]
+                uid_a_dp, dp_a = _resolve_handle_uid(parts_dp[1])
+                uid_b_dp, dp_b = _resolve_handle_uid(" ".join(parts_dp[2:]))
             elif len(parts_dp) == 2 and parts_dp[1].strip().lower() not in ('random', 'azar'):
                 my_idols_dp = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
                 dp_a = f"{my_idols_dp[0]} ({handle_real})" if my_idols_dp else handle_real
-                dp_b = parts_dp[1].strip()[:50]
+                uid_a_dp = user_id
+                uid_b_dp, dp_b = _resolve_handle_uid(parts_dp[1])
             elif reply_dp and reply_dp.get('from') and not reply_dp['from'].get('is_bot'):
                 rf = reply_dp['from']
                 my_idols_dp = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
                 dp_a = f"{my_idols_dp[0]} ({handle_real})" if my_idols_dp else handle_real
+                uid_a_dp = user_id
+                uid_b_dp = int(rf.get('id') or 0)
                 dp_b = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Miembro')
 
-            dp_item = store.generate_dispatch_exclusive(name_a=dp_a, name_b=dp_b, save_history=True)
+            dp_g = store.create_dispatch_game(
+                name_a=dp_a,
+                name_b=dp_b,
+                uid_a=uid_a_dp,
+                uid_b=uid_b_dp,
+                save_history=True,
+            )
+            txt_dp, kb_dp = store.render_dispatch_game_payload(dp_g)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=store.format_dispatch_message(dp_item),
+                text=txt_dp,
+                inline_keyboard=kb_dp,
                 message_thread_id=message_thread_id,
             )
             return
@@ -5741,56 +6086,38 @@ def _process_telegram_update(data):
             is_random_pair = len(parts_m) > 1 and parts_m[1].strip().lower() in ('random', 'azar', 'todos')
             my_idols_m = list(IdolProfile.objects.filter(telegram_user_id=user_id).values_list('stage_name', flat=True))
             req_display = f"{my_idols_m[0]} ({handle_real})" if my_idols_m else handle_real
-            res_m = store.generate_instant_match(
+            g_m = store.create_match_game(
                 requester_label=req_display,
                 requester_tg_id=user_id,
                 random_pair=is_random_pair,
             )
+            txt_m, kb_m = store.render_match_game_payload(g_m)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=(
-                    f"🥂 <b>MATCH SORPRESA — CELESTIA</b>\n"
-                    f"────────────\n\n"
-                    f"✨ <b>{py_html.escape(res_m['name_a'])}</b>\n"
-                    f"      💘  ×  💘\n"
-                    f"✨ <b>{py_html.escape(res_m['name_b'])}</b>\n\n"
-                    f"🔥 <b>Química:</b> <b>{res_m['pct']}%</b>\n\n"
-                    f"🎬 <b>Cita asignada</b>\n"
-                    f"<blockquote><i>«{py_html.escape(res_m['scenario'])}»</i></blockquote>"
-                ),
+                text=txt_m,
+                inline_keyboard=kb_m,
                 message_thread_id=message_thread_id,
             )
             return
 
         if text.startswith(('/kmb', '/besoboda', '/bmb', '!kmb')):
-            trio = store.generate_kmb_trio(exclude_tg_id=user_id)
+            g_k = store.create_kmb_game(user_id, handle_real)
+            txt_k, kb_k = store.render_kmb_game_payload(g_k)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=(
-                    f"💋 <b>BESO · BODA · BLOQUEO</b>\n"
-                    f"────────────\n\n"
-                    f"👤 <b>Turno de:</b> <b>{py_html.escape(handle_real)}</b>\n\n"
-                    f"<blockquote>1️⃣ <b>{py_html.escape(trio[0])}</b>\n"
-                    f"2️⃣ <b>{py_html.escape(trio[1])}</b>\n"
-                    f"3️⃣ <b>{py_html.escape(trio[2])}</b></blockquote>\n\n"
-                    f"🔥 <i>Responde en el chat a quién le das 💋 <b>Beso</b>, 💍 <b>Boda</b> y 🚫 <b>Bloqueo</b>.</i>"
-                ),
+                text=txt_k,
+                inline_keyboard=kb_k,
                 message_thread_id=message_thread_id,
             )
             return
 
         if text.startswith(('/botella', '/ruleta', '!botella')):
-            res_b = store.generate_spin_bottle(requester_label=handle_real, requester_tg_id=user_id)
+            g_b = store.create_bottle_game(handle_real, from_uid=user_id)
+            txt_b, kb_b = store.render_bottle_game_payload(g_b)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=(
-                    f"🍾 <b>LA BOTELLA DE CELESTIA</b>\n"
-                    f"────────────\n\n"
-                    f"🔄 <b>{py_html.escape(res_b['from'])}</b> giró la botella...\n"
-                    f"👉 Apunta hacia: <b>{py_html.escape(res_b['target'])}</b>\n\n"
-                    f"🔥 <b>Penitencia</b>\n"
-                    f"<blockquote><i>Debes {py_html.escape(res_b['action'])}</i></blockquote>"
-                ),
+                text=txt_b,
+                inline_keyboard=kb_b,
                 message_thread_id=message_thread_id,
             )
             return
@@ -5800,29 +6127,119 @@ def _process_telegram_update(data):
             reply_w = msg.get('reply_to_message')
             w_a = None
             w_b = None
+            target_uid_w = 0
+            target_lbl_w = ''
             if len(parts_w) >= 3:
                 w_a = parts_w[1].strip()[:50]
                 w_b = " ".join(parts_w[2:]).strip()[:50]
             elif len(parts_w) == 2:
                 w_a = handle_real
-                w_b = parts_w[1].strip()[:50]
-            elif reply_w and reply_w.get('from'):
+                raw_target_w = parts_w[1].strip()[:50]
+                w_b = raw_target_w
+                if raw_target_w.startswith('@') and len(raw_target_w) > 1:
+                    cl_w = raw_target_w.lstrip('@').lower()
+                    fp_w = (
+                        UserProfile.objects.filter(username__iexact=f"@{cl_w}").first()
+                        or UserProfile.objects.filter(username__iexact=cl_w).first()
+                    )
+                    if fp_w and int(fp_w.telegram_user_id) != user_id:
+                        target_uid_w = int(fp_w.telegram_user_id)
+                        target_lbl_w = fp_w.username or raw_target_w
+                        w_b = target_lbl_w
+            elif reply_w and reply_w.get('from') and not reply_w['from'].get('is_bot'):
                 rf = reply_w['from']
                 w_a = handle_real
                 w_b = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Miembro')
-            res_w = store.generate_random_wedding(name_a=w_a, name_b=w_b, requester_tg_id=user_id)
+                rf_uid = int(rf.get('id') or 0)
+                if rf_uid > 0 and rf_uid != user_id:
+                    target_uid_w = rf_uid
+                    target_lbl_w = w_b
+
+            if target_uid_w > 0:
+                my_mar = store.get_user_marriage(user_id)
+                if my_mar:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=f"💍 Ya tienes un matrimonio activo con <b>{py_html.escape(my_mar['partner_name'])}</b>.\nUsa <code>/divorcio</code> primero si quieres volver a casarte.",
+                        message_thread_id=message_thread_id,
+                    )
+                    return
+                t_mar = store.get_user_marriage(target_uid_w)
+                if t_mar:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=f"💍 <b>{py_html.escape(target_lbl_w)}</b> ya está casad@ con <b>{py_html.escape(t_mar['partner_name'])}</b> en Celestia.",
+                        message_thread_id=message_thread_id,
+                    )
+                    return
+
+            g_w = store.create_wedding_game(
+                proposer_uid=user_id,
+                proposer_label=handle_real,
+                target_uid=target_uid_w,
+                target_label=target_lbl_w,
+                name_a=w_a,
+                name_b=w_b,
+            )
+            txt_w, kb_w = store.render_wedding_game_payload(g_w)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=(
-                    f"💍 <b>ACTA DE BODA OFICIAL — CELESTIA</b> ✨\n"
-                    f"────────────\n\n"
-                    f"👰🤵 <b>Recién casados</b>\n"
-                    f"<blockquote>❤️ <b>{py_html.escape(res_w['name_a'])}</b>\n"
-                    f"❤️ <b>{py_html.escape(res_w['name_b'])}</b></blockquote>\n\n"
-                    f"🥂 <b>Testigo:</b> {py_html.escape(res_w['witness'])}\n"
-                    f"✈️ <b>Luna de miel:</b> {py_html.escape(res_w['honeymoon'])}\n"
-                    f"🔮 <b>Pronóstico:</b> <i>{py_html.escape(res_w['forecast'])}</i>"
+                text=txt_w,
+                inline_keyboard=kb_w,
+                message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/parejas', '/matrimonios', '/casados', '!parejas')):
+            mar_list = store.list_all_marriages(limit=25)
+            lines_m = [
+                "💍 <b>PAREJAS CASADAS OFICIALES — CELESTIA</b> ✨",
+                "────────────",
+            ]
+            if mar_list:
+                for idx_m, m_it in enumerate(mar_list, 1):
+                    dt_p = f" · <i>{py_html.escape(m_it.get('date_pretty', ''))}</i>" if m_it.get('date_pretty') else ""
+                    lines_m.append(
+                        f"{idx_m}. ❤️ <b>{py_html.escape(m_it.get('name_a', ''))}</b> × <b>{py_html.escape(m_it.get('name_b', ''))}</b>{dt_p}"
+                    )
+                lines_m.append("\n<i>Proponle boda a alguien con <code>/boda @usuario</code> o respondiendo a su mensaje.</i>")
+            else:
+                lines_m.append("<i>Todavía no hay matrimonios oficiales registrados. ¡Sé la primera pareja respondiendo a alguien con <code>/boda</code>!</i>")
+            _send_ephemeral_if_group(
+                chat_id,
+                "\n".join(lines_m),
+                in_group_flag=is_group,
+                delay_sec=75,
+                owner_uid=user_id,
+                thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/divorcio', '/divorciar', '!divorcio')):
+            div_m, err_div = store.divorce_user_marriage(user_id, actor_label=handle_real)
+            if err_div:
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text=f"💔 {py_html.escape(err_div)}",
+                    message_thread_id=message_thread_id,
+                )
+                return
+            dp_div = store.create_dispatch_game(
+                name_a=div_m.get('name_a'),
+                name_b=div_m.get('name_b'),
+                uid_a=div_m.get('uid_a', 0),
+                uid_b=div_m.get('uid_b', 0),
+                custom_text=(
+                    f"¡DIVORCIO RELÁMPAGO EN CELESTIA! {div_m.get('name_a')} y {div_m.get('name_b')} "
+                    f"acaban de firmar oficialmente su separación ante todo el grupo 💔"
                 ),
+                save_history=True,
+            )
+            txt_dp_d, kb_dp_d = store.render_dispatch_game_payload(dp_div)
+            send_telegram_msg(
+                chat_id=chat_id,
+                text=txt_dp_d,
+                inline_keyboard=kb_dp_d,
                 message_thread_id=message_thread_id,
             )
             return
@@ -5832,27 +6249,47 @@ def _process_telegram_update(data):
             reply_d = msg.get('reply_to_message')
             d_a = None
             d_b = None
+            uid_a_d = 0
+            uid_b_d = 0
+
+            def _resolve_duel_uid(tok_str):
+                t_c = (tok_str or '').strip()
+                if t_c.startswith('@') and len(t_c) > 1:
+                    cl = t_c.lstrip('@').lower()
+                    fp = (
+                        UserProfile.objects.filter(username__iexact=f"@{cl}").first()
+                        or UserProfile.objects.filter(username__iexact=cl).first()
+                    )
+                    if fp:
+                        return int(fp.telegram_user_id), (fp.username or t_c)
+                return 0, t_c[:50]
+
             if len(parts_d) >= 3:
-                d_a = parts_d[1].strip()[:50]
-                d_b = " ".join(parts_d[2:]).strip()[:50]
+                uid_a_d, d_a = _resolve_duel_uid(parts_d[1])
+                uid_b_d, d_b = _resolve_duel_uid(" ".join(parts_d[2:]))
             elif len(parts_d) == 2:
                 d_a = handle_real
-                d_b = parts_d[1].strip()[:50]
-            elif reply_d and reply_d.get('from'):
+                uid_a_d = user_id
+                uid_b_d, d_b = _resolve_duel_uid(parts_d[1])
+            elif reply_d and reply_d.get('from') and not reply_d['from'].get('is_bot'):
                 rf = reply_d['from']
                 d_a = handle_real
+                uid_a_d = user_id
+                uid_b_d = int(rf.get('id') or 0)
                 d_b = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Rival')
-            res_d = store.generate_random_duel(name_a=d_a, name_b=d_b)
+
+            g_dl = store.create_duel_game(
+                name_a=d_a,
+                name_b=d_b,
+                uid_a=uid_a_d,
+                uid_b=uid_b_d,
+                creator_uid=user_id,
+            )
+            txt_dl, kb_dl = store.render_duel_game_payload(g_dl)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=(
-                    f"⚔️ <b>{py_html.escape(res_d['title'].upper())}</b>\n"
-                    f"<i>{py_html.escape(res_d['desc'])}</i>\n"
-                    f"────────────\n\n"
-                    f"<blockquote>🔥 <b>{py_html.escape(res_d['name_a'])}</b> — <b>{res_d['score_a']} pts</b>\n"
-                    f"⚡ <b>{py_html.escape(res_d['name_b'])}</b> — <b>{res_d['score_b']} pts</b></blockquote>\n\n"
-                    f"👑 <b>Victoria para:</b> <b>{py_html.escape(res_d['winner'])}</b>"
-                ),
+                text=txt_dl,
+                inline_keyboard=kb_dl,
                 message_thread_id=message_thread_id,
             )
             return
@@ -5860,18 +6297,25 @@ def _process_telegram_update(data):
         if text.startswith(('/oraculo', '/oráculo', '/destino', '/bola8', '!oraculo')):
             parts_o = raw_text.split(None, 1)
             q_txt = parts_o[1].strip() if len(parts_o) > 1 else ''
-            res_o = store.consult_celestia_oracle(q_txt)
+            g_o = store.create_oracle_game(handle_real, question_text=q_txt, asker_uid=user_id)
+            txt_o, kb_o = store.render_oracle_game_payload(g_o)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=(
-                    f"🔮 <b>ORÁCULO DE CELESTIA</b>\n"
-                    f"────────────\n\n"
-                    f"👤 <b>Consulta de:</b> <b>{py_html.escape(handle_real)}</b>\n"
-                    f"<blockquote>❓ <i>«{py_html.escape(res_o['question'])}»</i></blockquote>\n\n"
-                    f"✨ <b>Respuesta:</b> <b>{py_html.escape(res_o['verdict'])}</b> <i>({res_o['probability']}%)</i>\n"
-                    f"💬 <i>{py_html.escape(res_o['detail'])}</i>"
-                ),
+                text=txt_o,
+                inline_keyboard=kb_o,
                 message_thread_id=message_thread_id,
+            )
+            return
+
+        if text.startswith(('/topships', '/topship', '!topships')):
+            txt_ts, _ = store.build_top_ships_payload(limit=10)
+            _send_ephemeral_if_group(
+                chat_id,
+                txt_ts,
+                in_group_flag=is_group,
+                delay_sec=75,
+                owner_uid=user_id,
+                thread_id=message_thread_id,
             )
             return
 
@@ -5885,34 +6329,33 @@ def _process_telegram_update(data):
                 name_b = " ".join(parts[2:]).strip()[:50]
             elif len(parts) == 2:
                 name_b = parts[1].strip()[:50]
-            elif reply_msg and reply_msg.get('from'):
+            elif reply_msg and reply_msg.get('from') and not reply_msg['from'].get('is_bot'):
                 rf = reply_msg['from']
                 name_b = f"@{rf.get('username')}" if rf.get('username') else (rf.get('first_name') or 'Mystery Idol')
 
             if not name_b:
-                all_idols = list(IdolProfile.objects.values_list('stage_name', flat=True)[:30])
-                if all_idols:
-                    import random as _rnd
-                    name_b = _rnd.choice(all_idols)
+                picked_s = store._pick_random_members(1, exclude_tg_id=user_id, prefer_active=True)
+                if picked_s and picked_s[0].get('display'):
+                    name_b = picked_s[0]['display']
                 else:
-                    send_telegram_msg(
-                        chat_id=chat_id,
-                        text="💘 Uso: <code>/ship @persona1 @persona2</code> (o responde al mensaje de alguien con <code>/ship</code>).",
-                        message_thread_id=message_thread_id,
-                    )
-                    return
+                    all_idols = list(IdolProfile.objects.values_list('stage_name', flat=True)[:30])
+                    if all_idols:
+                        import random as _rnd
+                        name_b = _rnd.choice(all_idols)
+                    else:
+                        send_telegram_msg(
+                            chat_id=chat_id,
+                            text="💘 Uso: <code>/ship @persona1 @persona2</code> (o responde al mensaje de alguien con <code>/ship</code>).",
+                            message_thread_id=message_thread_id,
+                        )
+                        return
 
-            ship_res = store.calculate_ship_compatibility(name_a, name_b)
+            g_s = store.create_ship_game(name_a, name_b, creator_uid=user_id)
+            txt_s, kb_s = store.render_ship_game_payload(g_s)
             send_telegram_msg(
                 chat_id=chat_id,
-                text=(
-                    f"💘 <b>RADAR DE SHIPPEO — CELESTIA</b>\n"
-                    f"────────────\n\n"
-                    f"✨ <b>{py_html.escape(ship_res['name_a'])}</b>  ×  <b>{py_html.escape(ship_res['name_b'])}</b>\n\n"
-                    f"📊 <b>Compatibilidad:</b> <b>{ship_res['pct']}%</b>\n"
-                    f"{ship_res['bar']}\n\n"
-                    f"<blockquote><i>{py_html.escape(ship_res['verdict'])}</i></blockquote>"
-                ),
+                text=txt_s,
+                inline_keyboard=kb_s,
                 message_thread_id=message_thread_id,
             )
             return

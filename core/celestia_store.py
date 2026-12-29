@@ -4249,41 +4249,104 @@ def list_confessions(limit=25):
     return items[:limit]
 
 
-ROLEPLAY_RETOS = [
-    "Subir una publicación #Ig mostrando qué está haciendo tu personaje en este exacto momento.",
-    "Dedicarle una canción con @DeezerMusicBot a la primera persona que responda a este mensaje.",
-    "Publicar un #Antojo confesando el gusto culposo o cita ideal de tu personaje.",
-    "Enviar una nota o mensaje en rol coqueteando sutilmente con la última persona que habló en el chat.",
-    "Subir un post #Of o #Hot con una indirecta para alguien del grupo sin decir su nombre.",
-    "Escribir en 3 líneas cómo reaccionaría tu Idol si se quedara encerrada/o en un ascensor con la persona de arriba.",
-    "Mandar una confesión anónima con /confesar dedicada a alguien del grupo.",
-    "Compartir con @VoiceShazamBot o @DeezerMusicBot la canción que define el mood de tu personaje hoy.",
-    "Hacer una historia o post #Ig etiquetando a otro personaje del grupo e invitándolo a salir.",
-    "Confesar en rol cuál fue tu primera impresión del personaje que tienes justo arriba en el chat.",
+ROLEPLAY_RETOS_BY_LEVEL = {
+    'suave': [
+        "Subir una publicación #Ig mostrando qué está haciendo tu personaje en este exacto momento.",
+        "Dedicarle una canción con @DeezerMusicBot a la primera persona que responda a este mensaje.",
+        "Publicar un #Antojo confesando el gusto culposo o cita ideal de tu personaje.",
+        "Compartir con @VoiceShazamBot o @DeezerMusicBot la canción que define el mood de tu personaje hoy.",
+        "Confesar en rol cuál fue tu primera impresión del personaje que tienes justo arriba en el chat.",
+        "Mandar un halago sincero en rol a alguien que no sea tu pareja o dúo habitual.",
+    ],
+    'picante': [
+        "Enviar una nota o mensaje en rol coqueteando sutilmente con la última persona que habló en el chat.",
+        "Subir un post #Of o #Hot con una indirecta para alguien del grupo sin decir su nombre.",
+        "Escribir en 3 líneas cómo reaccionaría tu Idol si se quedara encerrada/o en un ascensor con la persona de arriba.",
+        "Mandar una confesión anónima con /confesar dedicada a alguien del grupo.",
+        "Hacer una historia o post #Ig etiquetando a otro personaje del grupo e invitándolo a salir esta noche.",
+        "Susurrar en rol una frase que haga sonrojar a la primera persona que reaccione a este mensaje.",
+    ],
+    'extremo': [
+        "Usar /seducir o /acorralar con la última persona que escribió en el chat y sostener la escena por 2 mensajes.",
+        "Publicar un #Hot o #Antojo confesando la fantasía de rol más atrevida que todavía no te animas a pedir.",
+        "Proponerle una cita secreta a medianoche a alguien del chat mencionándolo directamente (sin rodeos).",
+        "Escribir un mensaje de voz o párrafo en rol describiendo un encuentro prohibido tras bambalinas en Celestia.",
+        "Hacer /ship con tu crush secreto del grupo en público y si sale +70%, invitarlo a abrir rol.",
+        "Confesar en el chat a qué dos personas del grupo te llevarías a una suite VIP sin mirar atrás.",
+    ],
+}
+
+ROLEPLAY_VERDADES_BY_LEVEL = {
+    'suave': [
+        "¿Con qué Idol o miembro de Celestia tendría tu personaje una cita secreta a medianoche?",
+        "Si tu personaje tuviera que elegir a alguien del chat como su cómplice para escaparse de su agencia, ¿a quién elegiría?",
+        "¿Qué canción del grupo describiría la tensión entre tu personaje y la última persona con la que roleó?",
+        "Si tu personaje pudiera leerle la mente a una sola persona de Celestia por 5 minutos, ¿a quién elegiría?",
+        "¿Cuál ha sido el momento o interacción favorita de tu personaje desde que entró a Celestia?",
+        "¿A qué personaje del grupo le pedirías ayuda a las 3 AM sin dudarlo?",
+    ],
+    'picante': [
+        "¿Cuál es el secreto más grande que tu personaje aún no le ha contado a nadie en el grupo?",
+        "¿Qué publicación #Hot o #Of del grupo le llamó más la atención a tu personaje esta semana?",
+        "¿Tu personaje se enamoraría primero por atracción o por peligro? ¿Y de quién del grupo sospecharía?",
+        "Del 1 al 10, ¿qué tan celoso/a es tu personaje cuando alguien más le comenta los posts a su interés?",
+        "¿Qué haría tu personaje si recibiera una confesión anónima en el buzón de Celestia esta noche?",
+        "¿Con quién del grupo tienes pendiente un rol que sabes que terminaría subiendo la temperatura?",
+    ],
+    'extremo': [
+        "Si tuvieras que pasar 24 horas encerrado/a en el Cuarto Rojo con alguien del chat, ¿a quién elegirías y por qué?",
+        "¿Cuál ha sido el rol más intenso o inolvidable que has tenido en Celestia hasta hoy?",
+        "Nombra a la persona del grupo con la que tu personaje rompería todas las reglas de su agencia sin pensarlo.",
+        "¿Alguna vez mandaste un #Antojo o #Hot esperando que alguien específico del grupo lo leyera? Di su inicial.",
+        "Si Dispatch filtrara una foto comprometedora tuya mañana, ¿con quién del grupo preferirías que te atraparan?",
+        "¿Qué es lo primero que haría tu personaje si su crush del grupo tocara a la puerta de su suite a medianoche?",
+    ],
+}
+
+ROLEPLAY_RETOS = [p for arr in ROLEPLAY_RETOS_BY_LEVEL.values() for p in arr]
+ROLEPLAY_VERDADES = [p for arr in ROLEPLAY_VERDADES_BY_LEVEL.values() for p in arr]
+
+SHIP_SCENARIOS = [
+    "Se cruzan en el backstage después de un show y ninguno quiere ser el primero en irse.",
+    "Una lluvia inesperada en Seúl los obliga a compartir paraguas y un café a medianoche.",
+    "Quedan atrapados en el elevador VIP del hotel justo antes de una gala de Celestia.",
+    "Intercambian miradas durante toda la fiesta hasta que se escapan juntos a la terraza.",
+    "Dispatch los fotografía saliendo del mismo estudio a las 2:00 AM y tienen que fingir que solo ensayaban.",
+    "Una apuesta en el chat termina en una cita secreta que ninguno quiere admitir que disfrutó.",
 ]
 
-ROLEPLAY_VERDADES = [
-    "¿Con qué Idol o miembro de Celestia tendría tu personaje una cita secreta a medianoche?",
-    "¿Cuál es el secreto más grande que tu personaje aún no le ha contado a nadie en el grupo?",
-    "Si tu personaje tuviera que elegir a alguien del chat como su cómplice para escaparse de su agencia, ¿a quién elegiría?",
-    "¿Qué publicación #Hot o #Of del grupo le llamó más la atención a tu personaje esta semana?",
-    "¿Tu personaje se enamoraría primero por atracción o por peligro? ¿Y de quién del grupo sospecharía?",
-    "Del 1 al 10, ¿qué tan celoso/a es tu personaje cuando alguien más le comenta los posts a su interés?",
-    "¿Qué canción del grupo describiría la tensión entre tu personaje y la última persona con la que roleó?",
-    "Si tu personaje pudiera leerle la mente a una sola persona de Celestia por 5 minutos, ¿a quién elegiría?",
-    "¿Cuál ha sido el momento o interacción favorita de tu personaje desde que entró a Celestia?",
-    "¿Qué haría tu personaje si recibiera una confesión anónima en el buzón de Celestia esta noche?",
-]
 
-
-def get_random_roleplay_prompt(kind='reto'):
+def get_random_roleplay_prompt(kind='reto', level='all'):
     import random as _rnd
+    lvl = str(level or 'all').strip().lower()
+    src_map = ROLEPLAY_VERDADES_BY_LEVEL if kind == 'verdad' else ROLEPLAY_RETOS_BY_LEVEL
+    if lvl in src_map:
+        return _rnd.choice(src_map[lvl])
     pool = ROLEPLAY_VERDADES if kind == 'verdad' else ROLEPLAY_RETOS
     return _rnd.choice(pool)
 
 
+def build_ship_name(name_a, name_b):
+    """Genera un nombre combinado divertido tipo ship K-Pop a partir de dos nombres o handles."""
+    def _clean_core(raw):
+        s = re.sub(r'\([^)]*\)', '', str(raw or '')).split('·')[0].strip().lstrip('@')
+        s = re.sub(r'[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ]+', '', s)
+        return s or 'Celestia'
+
+    ca = _clean_core(name_a)
+    cb = _clean_core(name_b)
+    cut_a = max(2, min(len(ca), (len(ca) + 1) // 2))
+    cut_b = max(1, len(cb) // 2)
+    part_a = ca[:cut_a]
+    part_b = cb[cut_b:] if len(cb) > 2 else cb
+    combo = (part_a + part_b).strip()
+    if len(combo) < 3:
+        combo = (ca[:3] + cb[-3:]).strip()
+    return combo[0].upper() + combo[1:].lower() if combo else 'CelestiaShip'
+
+
 def calculate_ship_compatibility(name_a, name_b):
-    """Calcula compatibilidad determinista por semana para que dos nombres den el mismo % durante el día/semana."""
+    """Calcula compatibilidad determinista por semana, nombre de ship y escenario sugerido."""
     import hashlib as _hl
     a = (name_a or 'Persona A').strip()
     b = (name_b or 'Persona B').strip()
@@ -4304,12 +4367,15 @@ def calculate_ship_compatibility(name_a, name_b):
     else:
         verdict = "🌙 Amor-odio peligroso: polos opuestos que chocan, pero no pueden dejar de mirarse."
 
+    scen_idx = int(digest[6:10], 16) % len(SHIP_SCENARIOS)
     return {
         'name_a': a,
         'name_b': b,
+        'ship_name': build_ship_name(a, b),
         'pct': pct,
         'bar': bar,
         'verdict': verdict,
+        'scenario': SHIP_SCENARIOS[scen_idx],
     }
 
 
@@ -4439,6 +4505,12 @@ ORACLE_RESPONSES = [
     ("🕵️ Misterio sin resolver", 45, "Hay demasiadas distracciones alrededor. Espera a que caiga la noche y vuelve a intentarlo."),
     ("⚡ Tensión prohibida", 64, "No debería pasar según las reglas... pero precisamente por eso ambos lo están pensando."),
     ("❄️ Por ahora no", 22, "El orgullo o la timidez están bloqueando el camino hoy. Mejor provocar un poco antes de lanzarte."),
+    ("📸 Alerta de Dispatch", 88, "No solo va a pasar: los paparazzi de Celestia ya están preparando el titular de primera plana."),
+    ("🎬 Escena de película", 91, "Se viene un rol inolvidable esta semana. Solo falta que alguien toque «Solicitar Rol» primero."),
+    ("🥀 Drama en puerta", 68, "Habrá celos, indirectas en #Ig y una reconciliación todavía más intensa después."),
+    ("🥂 Brindis asegurado", 82, "El universo VIP está de tu lado hoy: aprovecha el impulso y manda ese mensaje privado."),
+    ("🔮 Giro inesperado", 59, "La persona que menos esperas va a sorprenderte en el chat antes de que termine el día."),
+    ("💎 Puro magnetismo", 94, "Ni las agencias podrían frenar esta química. Si lo intentas hoy, sales ganando."),
 ]
 
 
@@ -4491,6 +4563,8 @@ def get_group_participants_pool():
             continue
 
     candidate_ids = set(roles_map.keys()) | set(idols_by_tg.keys())
+    now_dt = timezone.now()
+    active_cutoff = now_dt - timedelta(days=7)
     pool = []
     for uid in candidate_ids:
         r_obj = roles_map.get(uid)
@@ -4518,12 +4592,18 @@ def get_group_participants_pool():
         else:
             display = handle
             short_display = handle
+        last_dt = _parse_iso(act.get('last_msg_at')) or _parse_iso(act.get('last_seen'))
+        is_recent = bool(
+            (last_dt and last_dt >= active_cutoff)
+            or int(act.get('msg_week') or 0) > 0
+        )
         pool.append({
             'tg_id': uid,
             'handle': handle,
             'idol_label': idol_label,
             'display': display,
             'short': short_display,
+            'is_active_recent': is_recent,
         })
 
     # Si un usuario tiene varias Idols o hay pocos usuarios únicos, expandir con Idols registradas individuales si hace falta para juegos de 2-3 personas
@@ -4538,6 +4618,7 @@ def get_group_participants_pool():
                     'idol_label': lbl,
                     'display': f"{lbl} · {idl.get_display_owner()}",
                     'short': lbl,
+                    'is_active_recent': False,
                 })
                 existing_displays.add(lbl)
 
@@ -4552,13 +4633,11 @@ def get_or_draw_daily_couple(force_new=False):
     if not force_new and isinstance(current, dict) and current.get('date') == today_str and current.get('person_a') and current.get('person_b'):
         return current
 
-    pool = get_group_participants_pool()
-    if len(pool) >= 2:
-        chosen = _rnd.sample(pool, 2)
-        p_a = chosen[0]
-        p_b = chosen[1]
-    elif len(pool) == 1:
-        p_a = pool[0]
+    picked = _pick_random_members(2, prefer_active=True)
+    if len(picked) >= 2:
+        p_a, p_b = picked[0], picked[1]
+    elif len(picked) == 1:
+        p_a = picked[0]
         p_b = {
             'tg_id': 0,
             'handle': '@AdmiradorSecreto',
@@ -4568,7 +4647,7 @@ def get_or_draw_daily_couple(force_new=False):
         }
     else:
         p_a = {'tg_id': 0, 'handle': '@IdolA', 'idol_label': '', 'display': 'Idol Misteriosa A', 'short': 'Idol Misteriosa A'}
-        p_b = {'tg_id': 0, 'handle': '@IdolB', 'idol_label': '', 'display': 'Idol Misterioso B', 'short': 'Idol Misterioso B'}
+        p_b = {'tg_id': 0, 'handle': '@IdolB', 'idol_label': '', 'display': 'Idol Misteriosa B', 'short': 'Idol Misteriosa B'}
 
     pct = _rnd.randint(72, 100)
     filled = max(1, min(10, int(round(pct / 10))))
@@ -4585,6 +4664,7 @@ def get_or_draw_daily_couple(force_new=False):
         'bar': bar,
         'scenario': scenario,
         'mission': mission,
+        'blessings': [],
         'drawn_at': _now_iso(),
     }
     _set_json('celestia_daily_couple_current_v1', couple)
@@ -4597,6 +4677,8 @@ def format_daily_couple_message(couple, is_auto=False):
     pb = couple.get('person_b') or {}
     name_a = _html.escape(pa.get('display') or pa.get('short') or 'Miembro A')
     name_b = _html.escape(pb.get('display') or pb.get('short') or 'Miembro B')
+    bless_n = len(couple.get('blessings') or [])
+    bless_line = f"\n❤️ <i>{bless_n} {'persona bendijo' if bless_n == 1 else 'personas bendijeron'} esta pareja hoy.</i>" if bless_n > 0 else ""
     header = "💘 <b>¡PAREJA OFICIAL DEL DÍA EN CELESTIA!</b> ✨" if is_auto else "💘 <b>PAREJA DEL DÍA — CELESTIA</b> ✨"
     return (
         f"{header}\n"
@@ -4609,8 +4691,39 @@ def format_daily_couple_message(couple, is_auto=False):
         f"{couple.get('bar', '💘💘💘💘💘💘💘💘💘🖤')}\n\n"
         f"🎬 <b>Escenario de Rol</b>\n"
         f"<blockquote><i>«{_html.escape(couple.get('scenario', ''))}»</i></blockquote>\n\n"
-        f"🎯 <b>{_html.escape(couple.get('mission', ''))}</b>"
+        f"🎯 <b>{_html.escape(couple.get('mission', ''))}</b>{bless_line}"
     )
+
+
+def build_daily_couple_payload(couple, is_auto=False):
+    """Devuelve (texto_html, inline_keyboard) para la Pareja del Día con botón ❤️ Bendecir."""
+    txt = format_daily_couple_message(couple, is_auto=is_auto)
+    bless_n = len(couple.get('blessings') or [])
+    d_key = str(couple.get('date') or timezone.localtime().strftime('%Y-%m-%d'))
+    lbl = f"❤️ Bendecir pareja ({bless_n})" if bless_n > 0 else "❤️ Bendecir pareja"
+    kb = [[{'text': lbl, 'callback_data': f"sg:dc:bless:{d_key}"}]]
+    return txt, kb
+
+
+def bless_daily_couple(voter_uid, target_date=None):
+    """Registra/alterna la bendición de un miembro a la Pareja del Día actual."""
+    uid_i = int(voter_uid or 0)
+    with _locked_setting_tx('celestia_daily_couple_current_v1'):
+        couple = _get_json('celestia_daily_couple_current_v1', None)
+        if not isinstance(couple, dict):
+            return None, False, "No hay Pareja del Día activa."
+        if target_date and couple.get('date') != str(target_date):
+            return couple, False, "Esta Pareja del Día ya es de una fecha anterior."
+        bless = [int(x) for x in (couple.get('blessings') or []) if str(x).isdigit()]
+        if uid_i in bless:
+            bless.remove(uid_i)
+            added = False
+        else:
+            bless.append(uid_i)
+            added = True
+        couple['blessings'] = bless[-120:]
+        _set_json('celestia_daily_couple_current_v1', couple)
+        return couple, added, ("❤️ ¡Bendijiste a la Pareja del Día!" if added else "Retiraste tu voto.")
 
 
 def send_daily_couple_announcement(group_id, force_new=False, topic_id=None):
@@ -4622,10 +4735,11 @@ def send_daily_couple_announcement(group_id, force_new=False, topic_id=None):
     use_topic = topic_id if topic_id is not None else cfg.get('topic_id', '')
     tid = int(use_topic) if (use_topic and str(use_topic).isdigit()) else None
 
-    msg_html = format_daily_couple_message(couple, is_auto=True)
+    msg_html, kb_dc = build_daily_couple_payload(couple, is_auto=True)
     ok = send_telegram_msg(
         chat_id=group_id,
         text=msg_html,
+        inline_keyboard=kb_dc,
         message_thread_id=tid,
         sync=True,
     )
@@ -4665,13 +4779,29 @@ def auto_check_and_announce_daily_couple(group_id):
     send_daily_couple_announcement(group_id, force_new=False, topic_id=cfg.get('topic_id'))
 
 
-def _pick_random_members(count=2, exclude_tg_id=None):
+def _pick_random_members(count=2, exclude_tg_id=None, prefer_active=True):
+    """Elige miembros al azar priorizando siempre a quienes tuvieron actividad real en los últimos 7 días."""
     import random as _rnd
     pool = get_group_participants_pool()
     if exclude_tg_id is not None:
         filtered = [p for p in pool if str(p.get('tg_id')) != str(exclude_tg_id)]
         if len(filtered) >= count:
             pool = filtered
+    if prefer_active and pool:
+        active_pool = [p for p in pool if p.get('is_active_recent')]
+        if len(active_pool) >= count:
+            return _rnd.sample(active_pool, count)
+        if active_pool:
+            chosen = list(active_pool)
+            _rnd.shuffle(chosen)
+            chosen_ids = {str(p.get('tg_id')) + ':' + str(p.get('short')) for p in chosen}
+            rest = [p for p in pool if (str(p.get('tg_id')) + ':' + str(p.get('short'))) not in chosen_ids]
+            need = count - len(chosen)
+            if len(rest) >= need:
+                chosen.extend(_rnd.sample(rest, need))
+                return chosen[:count]
+            chosen.extend(rest)
+            pool = chosen
     if len(pool) >= count:
         return _rnd.sample(pool, count)
     fallbacks = [
@@ -4688,40 +4818,49 @@ def _pick_random_members(count=2, exclude_tg_id=None):
 
 
 def generate_instant_match(requester_label=None, requester_tg_id=None, random_pair=False):
-    """Empareja al usuario con alguien al azar del grupo (o a 2 personas al azar) con una cita sorpresa."""
+    """Empareja al usuario con alguien activo al azar del grupo (o a 2 personas al azar) con una cita sorpresa."""
     import random as _rnd
+    uid_a = int(requester_tg_id or 0)
+    uid_b = 0
     if random_pair or not requester_label:
-        pair = _pick_random_members(2)
+        pair = _pick_random_members(2, prefer_active=True)
         name_a = pair[0]['display']
+        uid_a = int(pair[0].get('tg_id') or 0)
         name_b = pair[1]['display']
+        uid_b = int(pair[1].get('tg_id') or 0)
     else:
-        partner = _pick_random_members(1, exclude_tg_id=requester_tg_id)[0]
+        partner = _pick_random_members(1, exclude_tg_id=requester_tg_id, prefer_active=True)[0]
         name_a = requester_label
         name_b = partner['display']
+        uid_b = int(partner.get('tg_id') or 0)
     scenario = _rnd.choice(DAILY_COUPLE_SCENARIOS)
     pct = _rnd.randint(60, 100)
     return {
         'name_a': name_a,
         'name_b': name_b,
+        'uid_a': uid_a,
+        'uid_b': uid_b,
         'pct': pct,
         'scenario': scenario,
     }
 
 
 def generate_kmb_trio(exclude_tg_id=None):
-    """Elige 3 miembros/Idols al azar del grupo para el juego Beso, Boda o Bloqueo (/kmb)."""
-    trio = _pick_random_members(3, exclude_tg_id=exclude_tg_id)
+    """Elige 3 miembros/Idols activos al azar del grupo para el juego Beso, Boda o Bloqueo (/kmb)."""
+    trio = _pick_random_members(3, exclude_tg_id=exclude_tg_id, prefer_active=True)
     return [p['display'] for p in trio]
 
 
 def generate_spin_bottle(requester_label, requester_tg_id=None):
-    """Gira la botella y elige a un miembro al azar del grupo con una acción o reto rápido."""
+    """Gira la botella y elige a un miembro activo al azar del grupo con una acción o reto rápido."""
     import random as _rnd
-    target = _pick_random_members(1, exclude_tg_id=requester_tg_id)[0]
+    target = _pick_random_members(1, exclude_tg_id=requester_tg_id, prefer_active=True)[0]
     action = _rnd.choice(SPIN_BOTTLE_ACTIONS)
     return {
         'from': requester_label,
+        'from_uid': int(requester_tg_id or 0),
         'target': target['display'],
+        'target_uid': int(target.get('tg_id') or 0),
         'action': action,
     }
 
@@ -4983,20 +5122,1029 @@ def send_dispatch_to_group(group_id, name_a=None, name_b=None, custom_text='', t
     if not group_id:
         return None, False
     cfg = get_dispatch_config()
-    item = generate_dispatch_exclusive(name_a=name_a, name_b=name_b, custom_text=custom_text, save_history=True)
+    game_dp = create_dispatch_game(name_a=name_a, name_b=name_b, custom_text=custom_text, save_history=True)
     use_topic = topic_id if topic_id is not None else cfg.get('topic_id', '')
     tid = int(use_topic) if (use_topic and str(use_topic).isdigit()) else None
-    msg_html = format_dispatch_message(item)
+    msg_html, kb_dp = render_dispatch_game_payload(game_dp)
     ok = send_telegram_msg(
         chat_id=group_id,
         text=msg_html,
+        inline_keyboard=kb_dp,
         message_thread_id=tid,
         sync=True,
     )
     today_str = timezone.localtime().strftime('%Y-%m-%d')
     cfg['last_auto_date'] = today_str
     _set_json('celestia_dispatch_cfg_v1', cfg)
-    return item, bool(ok)
+    return game_dp.get('item') or game_dp, bool(ok)
+
+
+# ==============================================================================
+# MOTOR DE JUEGOS SOCIALES INTERACTIVOS EN TELEGRAM (BOTONES + PERSISTENCIA)
+# ==============================================================================
+
+SOCIAL_GAMES_KEY = 'celestia_social_games_v1'
+SOCIAL_GAMES_SEQ_KEY = 'celestia_social_games_seq_v1'
+TOP_SHIPS_KEY = 'celestia_top_ships_v1'
+MARRIAGES_KEY = 'celestia_marriages_v1'
+DUEL_STATS_KEY = 'celestia_duel_stats_v1'
+
+
+def check_social_game_cooldown(game_tag, uid, cooldown_sec=6):
+    """Anti-spam suave para botones de re-tirada en juegos del grupo. Devuelve (allowed_bool, wait_sec)."""
+    from django.core.cache import cache as _sgc
+    now_ts = timezone.now().timestamp()
+    key = f"celestia_sg_cd_{game_tag}_{int(uid or 0)}"
+    prev = _sgc.get(key)
+    if prev:
+        rem = int(cooldown_sec - (now_ts - float(prev)))
+        if rem > 0:
+            return False, rem
+    _sgc.set(key, now_ts, timeout=max(5, int(cooldown_sec) + 2))
+    return True, 0
+
+
+def _create_social_game(kind, data):
+    with _locked_setting_tx(SOCIAL_GAMES_KEY):
+        store_map = _get_json(SOCIAL_GAMES_KEY, {})
+        if not isinstance(store_map, dict):
+            store_map = {}
+        seq = int(_get_json(SOCIAL_GAMES_SEQ_KEY, 0) or 0) + 1
+        _set_json(SOCIAL_GAMES_SEQ_KEY, seq)
+        rec = dict(data or {})
+        rec['id'] = seq
+        rec['kind'] = kind
+        rec['ts'] = int(timezone.now().timestamp())
+        store_map[str(seq)] = rec
+        if len(store_map) > 90:
+            ordered = sorted(store_map.items(), key=lambda kv: int((kv[1] or {}).get('ts', 0)), reverse=True)[:90]
+            store_map = dict(ordered)
+        _set_json(SOCIAL_GAMES_KEY, store_map)
+        return rec
+
+
+def get_social_game(gid):
+    store_map = _get_json(SOCIAL_GAMES_KEY, {})
+    if not isinstance(store_map, dict):
+        return None
+    rec = store_map.get(str(gid))
+    return dict(rec) if isinstance(rec, dict) else None
+
+
+def _mutate_social_game(gid, mutator):
+    with _locked_setting_tx(SOCIAL_GAMES_KEY):
+        store_map = _get_json(SOCIAL_GAMES_KEY, {})
+        if not isinstance(store_map, dict):
+            return None, "Esta partida ya expiró."
+        rec = store_map.get(str(gid))
+        if not isinstance(rec, dict):
+            return None, "Esta partida ya expiró o es muy antigua."
+        res, err = mutator(rec)
+        if err:
+            return None, err
+        rec['ts'] = int(timezone.now().timestamp())
+        store_map[str(gid)] = rec
+        _set_json(SOCIAL_GAMES_KEY, store_map)
+        return dict(rec), ''
+
+
+# --- 1. /ship interactivo + /topships ---
+
+def _record_weekly_ship_entry(ship_res, votes_count=0):
+    wk = _current_week_key()
+    pair_k = "::".join(sorted([ship_res['name_a'].strip().lower(), ship_res['name_b'].strip().lower()]))
+    with _locked_setting_tx(TOP_SHIPS_KEY):
+        data = _get_json(TOP_SHIPS_KEY, {})
+        if not isinstance(data, dict) or data.get('week_key') != wk:
+            data = {'week_key': wk, 'pairs': {}}
+        pairs = data.get('pairs') if isinstance(data.get('pairs'), dict) else {}
+        existing = pairs.get(pair_k) if isinstance(pairs.get(pair_k), dict) else {}
+        cur_votes = max(int(existing.get('votes', 0)), int(votes_count or 0))
+        pairs[pair_k] = {
+            'name_a': ship_res['name_a'],
+            'name_b': ship_res['name_b'],
+            'ship_name': ship_res.get('ship_name') or build_ship_name(ship_res['name_a'], ship_res['name_b']),
+            'pct': int(ship_res['pct']),
+            'votes': cur_votes,
+        }
+        if len(pairs) > 60:
+            top_p = sorted(pairs.items(), key=lambda kv: (-int(kv[1].get('pct', 0)), -int(kv[1].get('votes', 0))))[:60]
+            pairs = dict(top_p)
+        data['pairs'] = pairs
+        _set_json(TOP_SHIPS_KEY, data)
+
+
+def create_ship_game(name_a, name_b, creator_uid=0):
+    res = calculate_ship_compatibility(name_a, name_b)
+    _record_weekly_ship_entry(res, votes_count=0)
+    return _create_social_game('ship', {
+        'name_a': res['name_a'],
+        'name_b': res['name_b'],
+        'ship_name': res['ship_name'],
+        'pct': res['pct'],
+        'bar': res['bar'],
+        'verdict': res['verdict'],
+        'scenario': res['scenario'],
+        'votes': [],
+        'creator_uid': int(creator_uid or 0),
+    })
+
+
+def vote_ship_game(gid, voter_uid):
+    uid_i = int(voter_uid or 0)
+    added_flag = [False]
+
+    def _mut(rec):
+        if rec.get('kind') != 'ship':
+            return None, "Partida inválida."
+        votes = [int(x) for x in (rec.get('votes') or []) if str(x).isdigit()]
+        if uid_i in votes:
+            votes.remove(uid_i)
+            added_flag[0] = False
+        else:
+            votes.append(uid_i)
+            added_flag[0] = True
+        rec['votes'] = votes[-120:]
+        return rec, ''
+
+    rec, err = _mutate_social_game(gid, _mut)
+    if err:
+        return None, False, err
+    _record_weekly_ship_entry(rec, votes_count=len(rec.get('votes') or []))
+    return rec, added_flag[0], ("❤️ ¡Voto sumado al Ship!" if added_flag[0] else "Retiraste tu apoyo del Ship.")
+
+
+def render_ship_game_payload(g):
+    import html as _html
+    gid = g['id']
+    votes_n = len(g.get('votes') or [])
+    fans_line = f"\n❤️ <i>{votes_n} {'fan apoya' if votes_n == 1 else 'fans apoyan'} este ship.</i>" if votes_n > 0 else ""
+    txt = (
+        f"💘 <b>RADAR DE SHIPPEO — CELESTIA</b>\n"
+        f"────────────\n\n"
+        f"✨ <b>{_html.escape(g['name_a'])}</b>  ×  <b>{_html.escape(g['name_b'])}</b>\n"
+        f"🏷️ <b>Ship:</b> <b>«{_html.escape(g.get('ship_name') or 'CelestiaShip')}»</b>\n\n"
+        f"📊 <b>Compatibilidad:</b> <b>{g['pct']}%</b>\n"
+        f"{g['bar']}\n\n"
+        f"<blockquote><i>{_html.escape(g['verdict'])}</i></blockquote>\n"
+        f"🎬 <i>Escena sugerida: {_html.escape(g.get('scenario') or '')}</i>{fans_line}"
+    )
+    vote_lbl = f"❤️ Apoyar Ship ({votes_n})" if votes_n > 0 else "❤️ Apoyar Ship"
+    kb = [
+        [
+            {'text': vote_lbl, 'callback_data': f"sg:ship:v:{gid}"},
+            {'text': '📰 Sacar Dispatch', 'callback_data': f"sg:ship:dp:{gid}"},
+        ],
+        [
+            {'text': '🏆 Top Ships de la semana', 'callback_data': "sg:ship:top:0"},
+        ],
+    ]
+    return txt, kb
+
+
+def build_top_ships_payload(limit=10):
+    import html as _html
+    wk = _current_week_key()
+    data = _get_json(TOP_SHIPS_KEY, {})
+    pairs = (data.get('pairs') or {}) if (isinstance(data, dict) and data.get('week_key') == wk) else {}
+    rows = [v for v in pairs.values() if isinstance(v, dict)]
+    rows.sort(key=lambda r: (-int(r.get('pct', 0)), -int(r.get('votes', 0)), str(r.get('ship_name', '')).lower()))
+    medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟']
+    lines = [
+        "🏆 <b>TOP SHIPS DE LA SEMANA — CELESTIA</b> 💘",
+        "────────────",
+    ]
+    if rows:
+        for idx, r in enumerate(rows[:limit]):
+            m_ic = medals[idx] if idx < len(medals) else f"{idx+1}."
+            v_str = f" · ❤️ {r['votes']}" if int(r.get('votes', 0)) > 0 else ""
+            lines.append(
+                f"{m_ic} <b>«{_html.escape(r.get('ship_name', ''))}»</b> — <b>{r.get('pct', 0)}%</b>{v_str}\n"
+                f"    <i>{_html.escape(r.get('name_a', ''))} × {_html.escape(r.get('name_b', ''))}</i>"
+            )
+    else:
+        lines.append("<i>Todavía no se han descubierto ships esta semana. ¡Prueba <code>/ship @alguien</code>!</i>")
+    return "\n".join(lines), []
+
+
+# --- 2. /dispatch interactivo (reacciones + confirmar/desmentir) ---
+
+def create_dispatch_game(name_a=None, name_b=None, uid_a=0, uid_b=0, custom_text='', save_history=True):
+    ua = int(uid_a or 0)
+    ub = int(uid_b or 0)
+    na = (name_a or '').strip()
+    nb = (name_b or '').strip()
+    if not na or not nb:
+        picked = _pick_random_members(2, prefer_active=True)
+        if not na:
+            na = picked[0]['display']
+            ua = int(picked[0].get('tg_id') or 0)
+        if not nb:
+            p2 = picked[1] if len(picked) > 1 else picked[0]
+            nb = p2['display']
+            ub = int(p2.get('tg_id') or 0)
+    item = generate_dispatch_exclusive(name_a=na, name_b=nb, custom_text=custom_text, save_history=save_history)
+    return _create_social_game('dispatch', {
+        'item': item,
+        'uid_a': ua,
+        'uid_b': ub,
+        'status': 'rumor',       # rumor | confirmed | denied
+        'status_by': '',
+        'reacts': {'knew': [], 'drama': [], 'fake': []},
+    })
+
+
+def react_dispatch_game(gid, voter_uid, react_key):
+    uid_i = int(voter_uid or 0)
+    rk = str(react_key or '').strip().lower()
+    if rk not in ('knew', 'drama', 'fake'):
+        return None, "Reacción inválida."
+
+    toast_out = [""]
+
+    def _mut(rec):
+        if rec.get('kind') != 'dispatch':
+            return None, "Exclusiva inválida."
+        reacts = rec.get('reacts') if isinstance(rec.get('reacts'), dict) else {}
+        for k in ('knew', 'drama', 'fake'):
+            reacts[k] = [int(x) for x in (reacts.get(k) or []) if str(x).isdigit()]
+        already = uid_i in reacts[rk]
+        for k in ('knew', 'drama', 'fake'):
+            if uid_i in reacts[k]:
+                reacts[k].remove(uid_i)
+        if not already:
+            reacts[rk].append(uid_i)
+            reacts[rk] = reacts[rk][-120:]
+            lbl_map = {'knew': '😱 ¡Lo sabía!', 'drama': '🍿 Drama puro', 'fake': '💔 Falso'}
+            toast_out[0] = f"Reaccionaste: {lbl_map[rk]}"
+        else:
+            toast_out[0] = "Reacción retirada."
+        rec['reacts'] = reacts
+        return rec, ''
+
+    rec, err = _mutate_social_game(gid, _mut)
+    if err:
+        return None, err
+    return rec, toast_out[0]
+
+
+def set_dispatch_game_status(gid, actor_uid, actor_label, new_status, is_staff=False):
+    uid_i = int(actor_uid or 0)
+    st_new = 'confirmed' if new_status == 'confirmed' else 'denied'
+
+    def _mut(rec):
+        if rec.get('kind') != 'dispatch':
+            return None, "Exclusiva inválida."
+        if rec.get('status') in ('confirmed', 'denied'):
+            return None, "Los protagonistas ya respondieron a esta exclusiva."
+        ua = int(rec.get('uid_a') or 0)
+        ub = int(rec.get('uid_b') or 0)
+        # Si conocemos los IDs de los implicados, solo ellos (o Staff) pueden confirmar/desmentir
+        if (ua > 0 or ub > 0) and uid_i not in (ua, ub) and not is_staff:
+            return None, "Solo los protagonistas de la exclusiva pueden confirmar o desmentir este rumor."
+        rec['status'] = st_new
+        rec['status_by'] = str(actor_label or 'Protagonista')[:60]
+        return rec, ''
+
+    rec, err = _mutate_social_game(gid, _mut)
+    if err:
+        return None, err
+    return rec, ''
+
+
+def render_dispatch_game_payload(g):
+    import html as _html
+    gid = g['id']
+    item = g.get('item') or {}
+    base_txt = format_dispatch_message(item)
+    st = g.get('status', 'rumor')
+    by_s = _html.escape(g.get('status_by') or '')
+    if st == 'confirmed':
+        base_txt += f"\n\n💘 <b>¡ÚLTIMA HORA: CONFIRMADO EN VIVO!</b> <i>({by_s} admitió el romance ante todo Celestia 🔥)</i>"
+    elif st == 'denied':
+        base_txt += f"\n\n🙅 <b>DESMENTIDO OFICIAL:</b> <i>{by_s} negó todo... pero nadie en el grupo les cree 👀</i>"
+
+    reacts = g.get('reacts') or {}
+    n_knew = len(reacts.get('knew') or [])
+    n_drama = len(reacts.get('drama') or [])
+    n_fake = len(reacts.get('fake') or [])
+
+    kb = [[
+        {'text': f"😱 Lo sabía ({n_knew})" if n_knew else "😱 Lo sabía", 'callback_data': f"sg:dp:r:{gid}:knew"},
+        {'text': f"🍿 Drama ({n_drama})" if n_drama else "🍿 Drama", 'callback_data': f"sg:dp:r:{gid}:drama"},
+        {'text': f"💔 Falso ({n_fake})" if n_fake else "💔 Falso", 'callback_data': f"sg:dp:r:{gid}:fake"},
+    ]]
+    if st == 'rumor':
+        kb.append([
+            {'text': '💘 Confirmar romance', 'callback_data': f"sg:dp:st:{gid}:confirmed"},
+            {'text': '🙅 Desmentir rumor', 'callback_data': f"sg:dp:st:{gid}:denied"},
+        ])
+    kb.append([{'text': '📰 Otra exclusiva', 'callback_data': f"sg:dp:new:{gid}"}])
+    return base_txt, kb
+
+
+# --- 3. /kmb interactivo (2 toques -> Beso, Boda y Bloqueo automático) ---
+
+def create_kmb_game(owner_uid, owner_label):
+    trio = generate_kmb_trio(exclude_tg_id=owner_uid)
+    return _create_social_game('kmb', {
+        'owner_uid': int(owner_uid or 0),
+        'owner_label': str(owner_label or 'Miembro')[:60],
+        'trio': trio[:3],
+        'kiss_idx': None,
+        'marry_idx': None,
+        'block_idx': None,
+    })
+
+
+def pick_kmb_game(gid, actor_uid, idx):
+    uid_i = int(actor_uid or 0)
+    try:
+        idx_i = int(idx)
+    except (TypeError, ValueError):
+        return None, "Opción inválida."
+
+    def _mut(rec):
+        if rec.get('kind') != 'kmb':
+            return None, "Partida inválida."
+        if int(rec.get('owner_uid') or 0) and uid_i != int(rec['owner_uid']):
+            return None, "Solo quien lanzó este /kmb puede elegir. Toca «Nuevo turno» cuando termine o escribe /kmb."
+        if idx_i not in (0, 1, 2):
+            return None, "Opción inválida."
+        if rec.get('kiss_idx') is None:
+            rec['kiss_idx'] = idx_i
+        elif rec.get('marry_idx') is None:
+            if idx_i == rec['kiss_idx']:
+                return None, "Ya elegiste a esa persona para Beso. Elige otra para Boda."
+            rec['marry_idx'] = idx_i
+            rem = [i for i in (0, 1, 2) if i not in (rec['kiss_idx'], rec['marry_idx'])]
+            rec['block_idx'] = rem[0] if rem else None
+        else:
+            return None, "Este turno de Beso · Boda · Bloqueo ya está completo."
+        return rec, ''
+
+    return _mutate_social_game(gid, _mut)
+
+
+def render_kmb_game_payload(g):
+    import html as _html
+    gid = g['id']
+    trio = g.get('trio') or ['Opción 1', 'Opción 2', 'Opción 3']
+    owner_s = _html.escape(g.get('owner_label') or 'Miembro')
+    ki = g.get('kiss_idx')
+    mi = g.get('marry_idx')
+    bi = g.get('block_idx')
+
+    if ki is not None and mi is not None and bi is not None:
+        txt = (
+            f"💋 <b>BESO · BODA · BLOQUEO — VEREDICTO</b>\n"
+            f"────────────\n\n"
+            f"👤 <b>Decisión de:</b> <b>{owner_s}</b>\n\n"
+            f"<blockquote>💋 <b>Beso:</b> {_html.escape(trio[ki])}\n"
+            f"💍 <b>Boda:</b> {_html.escape(trio[mi])}\n"
+            f"🚫 <b>Bloqueo:</b> {_html.escape(trio[bi])}</blockquote>\n\n"
+            f"🔥 <i>¿Alguien se ofendió con ese bloqueo? 👀</i>"
+        )
+        kb = [[{'text': '🔄 Nuevo turno (mi turno)', 'callback_data': f"sg:kmb:new:{gid}"}]]
+        return txt, kb
+
+    step_txt = "Paso 1/2: elige a quién le das <b>💋 BESO</b>:" if ki is None else f"💋 Beso elegido: <b>{_html.escape(trio[ki])}</b>\nPaso 2/2: elige con quién te <b>💍 CASAS</b> <i>(el último queda bloqueado)</i>:"
+    txt = (
+        f"💋 <b>BESO · BODA · BLOQUEO</b>\n"
+        f"────────────\n\n"
+        f"👤 <b>Turno de:</b> <b>{owner_s}</b>\n\n"
+        f"<blockquote>1️⃣ <b>{_html.escape(trio[0])}</b>\n"
+        f"2️⃣ <b>{_html.escape(trio[1])}</b>\n"
+        f"3️⃣ <b>{_html.escape(trio[2])}</b></blockquote>\n\n"
+        f"👇 {step_txt}"
+    )
+    prefix = "💋 Beso: " if ki is None else "💍 Boda: "
+    kb = []
+    for i, name in enumerate(trio):
+        if i == ki:
+            continue
+        short_n = name.split('·')[0].strip()[:26]
+        kb.append([{'text': f"{prefix}{short_n}", 'callback_data': f"sg:kmb:p:{gid}:{i}"}])
+    return txt, kb
+
+
+# --- 4. /boda con aceptación real + /parejas + /divorcio + /perfil ---
+
+def _load_marriages():
+    raw = _get_json(MARRIAGES_KEY, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def get_user_marriage(tg_id):
+    """Devuelve el matrimonio simbólico activo del usuario (o None)."""
+    uid_i = int(tg_id or 0)
+    if uid_i <= 0:
+        return None
+    for m in _load_marriages().values():
+        if not isinstance(m, dict):
+            continue
+        if int(m.get('uid_a') or 0) == uid_i:
+            return {
+                'partner_uid': int(m.get('uid_b') or 0),
+                'partner_name': m.get('name_b') or 'Pareja',
+                'date_pretty': m.get('date_pretty') or '',
+                'honeymoon': m.get('honeymoon') or '',
+                'raw': m,
+            }
+        if int(m.get('uid_b') or 0) == uid_i:
+            return {
+                'partner_uid': int(m.get('uid_a') or 0),
+                'partner_name': m.get('name_a') or 'Pareja',
+                'date_pretty': m.get('date_pretty') or '',
+                'honeymoon': m.get('honeymoon') or '',
+                'raw': m,
+            }
+    return None
+
+
+def list_all_marriages(limit=25):
+    rows = [m for m in _load_marriages().values() if isinstance(m, dict)]
+    rows.sort(key=lambda x: str(x.get('married_at') or ''), reverse=True)
+    return rows[:limit]
+
+
+def divorce_user_marriage(tg_id, actor_label=''):
+    """Disuelve el matrimonio simbólico activo del usuario y devuelve (marriage_dict, '')."""
+    uid_i = int(tg_id or 0)
+    with _locked_setting_tx(MARRIAGES_KEY):
+        m_map = _load_marriages()
+        found_k = None
+        found_m = None
+        for k, m in m_map.items():
+            if isinstance(m, dict) and uid_i in (int(m.get('uid_a') or 0), int(m.get('uid_b') or 0)):
+                found_k = k
+                found_m = dict(m)
+                break
+        if not found_k:
+            return None, "No tienes ningún matrimonio registrado en Celestia ahora mismo."
+        del m_map[found_k]
+        _set_json(MARRIAGES_KEY, m_map)
+        return found_m, ''
+
+
+def create_wedding_game(proposer_uid, proposer_label, target_uid=0, target_label='', name_a=None, name_b=None):
+    w_res = generate_random_wedding(name_a=name_a or proposer_label if target_uid else name_a, name_b=name_b or target_label if target_uid else name_b, requester_tg_id=proposer_uid)
+    is_proposal = bool(int(proposer_uid or 0) > 0 and int(target_uid or 0) > 0 and int(proposer_uid) != int(target_uid))
+    return _create_social_game('wedding', {
+        'proposer_uid': int(proposer_uid or 0),
+        'target_uid': int(target_uid or 0),
+        'name_a': w_res['name_a'],
+        'name_b': w_res['name_b'],
+        'witness': w_res['witness'],
+        'honeymoon': w_res['honeymoon'],
+        'forecast': w_res['forecast'],
+        'status': 'pending' if is_proposal else 'instant',
+        'cheers': [],
+    })
+
+
+def respond_wedding_game(gid, actor_uid, accept=True):
+    uid_i = int(actor_uid or 0)
+    snap = get_social_game(gid)
+    if not snap or snap.get('kind') != 'wedding':
+        return None, "Esta propuesta de boda ya expiró."
+    if snap.get('status') != 'pending':
+        return None, "Esta boda ya fue respondida."
+    t_uid = int(snap.get('target_uid') or 0)
+    p_uid = int(snap.get('proposer_uid') or 0)
+    if t_uid and uid_i != t_uid:
+        return None, "Solo la persona a quien le propusieron matrimonio puede responder."
+
+    if accept:
+        if get_user_marriage(p_uid):
+            return None, f"{snap['name_a']} ya está casad@ en Celestia. Debe usar /divorcio primero."
+        if get_user_marriage(t_uid):
+            return None, "Ya tienes un matrimonio activo en Celestia. Usa /divorcio primero si quieres casarte de nuevo."
+
+    def _mut(rec):
+        if rec.get('status') != 'pending':
+            return None, "Esta boda ya fue respondida."
+        rec['status'] = 'accepted' if accept else 'fled'
+        return rec, ''
+
+    rec, err = _mutate_social_game(gid, _mut)
+    if err:
+        return None, err
+
+    if accept and p_uid > 0 and t_uid > 0:
+        pair_k = f"{min(p_uid, t_uid)}_{max(p_uid, t_uid)}"
+        with _locked_setting_tx(MARRIAGES_KEY):
+            m_map = _load_marriages()
+            # Evitar bigamia en caso de race condition
+            for m in m_map.values():
+                if isinstance(m, dict) and (p_uid in (m.get('uid_a'), m.get('uid_b')) or t_uid in (m.get('uid_a'), m.get('uid_b'))):
+                    return rec, ''
+            m_map[pair_k] = {
+                'uid_a': p_uid,
+                'name_a': rec['name_a'],
+                'uid_b': t_uid,
+                'name_b': rec['name_b'],
+                'witness': rec['witness'],
+                'honeymoon': rec['honeymoon'],
+                'forecast': rec['forecast'],
+                'married_at': _now_iso(),
+                'date_pretty': timezone.localtime().strftime('%d/%m/%Y'),
+            }
+            _set_json(MARRIAGES_KEY, m_map)
+    return rec, ''
+
+
+def cheer_wedding_game(gid, voter_uid):
+    uid_i = int(voter_uid or 0)
+    added = [False]
+
+    def _mut(rec):
+        if rec.get('kind') != 'wedding':
+            return None, "Boda inválida."
+        cheers = [int(x) for x in (rec.get('cheers') or []) if str(x).isdigit()]
+        if uid_i in cheers:
+            cheers.remove(uid_i)
+            added[0] = False
+        else:
+            cheers.append(uid_i)
+            added[0] = True
+        rec['cheers'] = cheers[-120:]
+        return rec, ''
+
+    rec, err = _mutate_social_game(gid, _mut)
+    if err:
+        return None, err
+    return rec, ("🎉 ¡Felicitaste a los recién casados!" if added[0] else "Retiraste tu felicitación.")
+
+
+def render_wedding_game_payload(g):
+    import html as _html
+    gid = g['id']
+    st = g.get('status', 'instant')
+    na = _html.escape(g.get('name_a') or 'Novia/o A')
+    nb = _html.escape(g.get('name_b') or 'Novia/o B')
+    t_uid = int(g.get('target_uid') or 0)
+    nb_mention = f'<a href="tg://user?id={t_uid}">{nb}</a>' if (t_uid > 0 and st == 'pending') else nb
+
+    if st == 'pending':
+        txt = (
+            f"💍 <b>PROPUESTA DE MATRIMONIO — CELESTIA</b> ✨\n"
+            f"────────────\n\n"
+            f"🌹 <b>{na}</b> se arrodilla frente a <b>{nb_mention}</b> con un anillo de diamantes...\n\n"
+            f"<blockquote><i>«¿Aceptas casarte conmigo oficialmente en Celestia?»</i></blockquote>\n\n"
+            f"🥂 <b>Testigo:</b> {_html.escape(g.get('witness') or '')}\n"
+            f"✈️ <b>Luna de miel:</b> {_html.escape(g.get('honeymoon') or '')}"
+        )
+        kb = [[
+            {'text': '💍 ¡Sí, acepto!', 'callback_data': f"sg:wed:acc:{gid}"},
+            {'text': '🏃 Huir del altar', 'callback_data': f"sg:wed:rej:{gid}"},
+        ]]
+        return txt, kb
+
+    if st == 'fled':
+        txt = (
+            f"🏃💨 <b>¡ESCÁNDALO EN EL ALTAR DE CELESTIA!</b>\n"
+            f"────────────\n\n"
+            f"💔 <b>{nb}</b> salió corriendo y dejó plantad@ a <b>{na}</b> frente a todos los invitados...\n"
+            f"<i>Los paparazzi de Dispatch ya vienen en camino 📸</i>"
+        )
+        return txt, []
+
+    cheers_n = len(g.get('cheers') or [])
+    cheer_line = f"\n🎉 <i>{cheers_n} {'invitado brindó' if cheers_n == 1 else 'invitados brindaron'} por esta boda.</i>" if cheers_n > 0 else ""
+    reg_note = "\n✨ <i>Matrimonio oficial registrado en /perfil y /parejas (usa /divorcio para separarte).</i>" if st == 'accepted' else ""
+    txt = (
+        f"💍 <b>ACTA DE BODA OFICIAL — CELESTIA</b> ✨\n"
+        f"────────────\n\n"
+        f"👰🤵 <b>Recién casados</b>\n"
+        f"<blockquote>❤️ <b>{na}</b>\n"
+        f"❤️ <b>{nb}</b></blockquote>\n\n"
+        f"🥂 <b>Testigo:</b> {_html.escape(g.get('witness') or '')}\n"
+        f"✈️ <b>Luna de miel:</b> {_html.escape(g.get('honeymoon') or '')}\n"
+        f"🔮 <b>Pronóstico:</b> <i>{_html.escape(g.get('forecast') or '')}</i>"
+        f"{reg_note}{cheer_line}"
+    )
+    btn_lbl = f"🥂 Felicitar ({cheers_n})" if cheers_n > 0 else "🥂 Felicitar pareja"
+    kb = [[{'text': btn_lbl, 'callback_data': f"sg:wed:ch:{gid}"}]]
+    return txt, kb
+
+
+# --- 5. /duelo con votación en vivo del grupo + marcador histórico ---
+
+def create_duel_game(name_a=None, name_b=None, uid_a=0, uid_b=0, creator_uid=0):
+    import random as _rnd
+    ua = int(uid_a or 0)
+    ub = int(uid_b or 0)
+    na = (name_a or '').strip()
+    nb = (name_b or '').strip()
+    if not na or not nb:
+        picked = _pick_random_members(2, prefer_active=True)
+        if not na:
+            na = picked[0]['display']
+            ua = int(picked[0].get('tg_id') or 0)
+        if not nb:
+            p2 = picked[1] if len(picked) > 1 else picked[0]
+            nb = p2['display']
+            ub = int(p2.get('tg_id') or 0)
+    title, desc = _rnd.choice(DUEL_CATEGORIES)
+    return _create_social_game('duel', {
+        'name_a': na,
+        'name_b': nb,
+        'uid_a': ua,
+        'uid_b': ub,
+        'creator_uid': int(creator_uid or 0),
+        'title': title,
+        'desc': desc,
+        'votes_a': [],
+        'votes_b': [],
+        'status': 'open',
+        'winner': '',
+        'winner_wins': 0,
+        'opened_ts': int(timezone.now().timestamp()),
+    })
+
+
+def vote_duel_game(gid, voter_uid, side):
+    uid_i = int(voter_uid or 0)
+    sd = 'a' if side == 'a' else 'b'
+    toast_out = [""]
+
+    def _mut(rec):
+        if rec.get('kind') != 'duel':
+            return None, "Duelo inválido."
+        if rec.get('status') != 'open':
+            return None, "Este duelo ya finalizó."
+        va = [int(x) for x in (rec.get('votes_a') or []) if str(x).isdigit()]
+        vb = [int(x) for x in (rec.get('votes_b') or []) if str(x).isdigit()]
+        if sd == 'a':
+            if uid_i in vb:
+                vb.remove(uid_i)
+            if uid_i in va:
+                va.remove(uid_i)
+                toast_out[0] = "Retiraste tu voto."
+            else:
+                va.append(uid_i)
+                toast_out[0] = f"🔥 Votaste por {rec['name_a'][:28]}!"
+        else:
+            if uid_i in va:
+                va.remove(uid_i)
+            if uid_i in vb:
+                vb.remove(uid_i)
+                toast_out[0] = "Retiraste tu voto."
+            else:
+                vb.append(uid_i)
+                toast_out[0] = f"⚡ Votaste por {rec['name_b'][:28]}!"
+        rec['votes_a'] = va[-120:]
+        rec['votes_b'] = vb[-120:]
+        return rec, ''
+
+    rec, err = _mutate_social_game(gid, _mut)
+    if err:
+        return None, err
+    return rec, toast_out[0]
+
+
+def finish_duel_game(gid, actor_uid, is_staff=False):
+    import random as _rnd
+    uid_i = int(actor_uid or 0)
+    now_ts = int(timezone.now().timestamp())
+
+    def _mut(rec):
+        if rec.get('kind') != 'duel':
+            return None, "Duelo inválido."
+        if rec.get('status') != 'open':
+            return None, "Este duelo ya finalizó."
+        elapsed = now_ts - int(rec.get('opened_ts') or 0)
+        allowed_uids = {int(rec.get('uid_a') or 0), int(rec.get('uid_b') or 0), int(rec.get('creator_uid') or 0)} - {0}
+        if not is_staff and uid_i not in allowed_uids and elapsed < 45:
+            return None, f"Espera {45 - elapsed}s o que cierre uno de los duelistas."
+        va = len(rec.get('votes_a') or [])
+        vb = len(rec.get('votes_b') or [])
+        if va > vb:
+            win_side = 'a'
+        elif vb > va:
+            win_side = 'b'
+        else:
+            win_side = _rnd.choice(['a', 'b'])
+        rec['status'] = 'closed'
+        rec['win_side'] = win_side
+        rec['winner'] = rec['name_a'] if win_side == 'a' else rec['name_b']
+        rec['tie_break'] = (va == vb)
+        return rec, ''
+
+    rec, err = _mutate_social_game(gid, _mut)
+    if err:
+        return None, err
+
+    # Registrar victoria/derrota en historial persistente de duelos
+    win_side = rec.get('win_side', 'a')
+    w_key = str(rec['uid_a']) if (win_side == 'a' and rec.get('uid_a')) else (str(rec['uid_b']) if (win_side == 'b' and rec.get('uid_b')) else rec['winner'].lower())
+    l_name = rec['name_b'] if win_side == 'a' else rec['name_a']
+    l_key = str(rec['uid_b']) if (win_side == 'a' and rec.get('uid_b')) else (str(rec['uid_a']) if (win_side == 'b' and rec.get('uid_a')) else l_name.lower())
+    winner_wins = 1
+    with _locked_setting_tx(DUEL_STATS_KEY):
+        ds = _get_json(DUEL_STATS_KEY, {})
+        if not isinstance(ds, dict):
+            ds = {}
+        wr = dict(ds.get(w_key) or {'label': rec['winner'], 'wins': 0, 'losses': 0})
+        wr['label'] = rec['winner'][:60]
+        wr['wins'] = int(wr.get('wins', 0)) + 1
+        winner_wins = wr['wins']
+        ds[w_key] = wr
+        lr = dict(ds.get(l_key) or {'label': l_name, 'wins': 0, 'losses': 0})
+        lr['label'] = l_name[:60]
+        lr['losses'] = int(lr.get('losses', 0)) + 1
+        ds[l_key] = lr
+        _set_json(DUEL_STATS_KEY, ds)
+
+    rec['winner_wins'] = winner_wins
+    return rec, ''
+
+
+def render_duel_game_payload(g):
+    import html as _html
+    gid = g['id']
+    na = _html.escape(g.get('name_a') or 'Rival A')
+    nb = _html.escape(g.get('name_b') or 'Rival B')
+    sa = (g.get('name_a') or 'A').split('·')[0].strip()[:20]
+    sb = (g.get('name_b') or 'B').split('·')[0].strip()[:20]
+    va = len(g.get('votes_a') or [])
+    vb = len(g.get('votes_b') or [])
+
+    if g.get('status') == 'closed':
+        tie_note = " <i>(desempate del jurado Celestia)</i>" if g.get('tie_break') else ""
+        wins_n = int(g.get('winner_wins') or 0)
+        wins_tail = f" · 🏆 {wins_n} {'victoria' if wins_n == 1 else 'victorias'}" if wins_n > 0 else ""
+        txt = (
+            f"⚔️ <b>{_html.escape(g.get('title', 'DUELO').upper())} — FINALIZADO</b>\n"
+            f"<i>{_html.escape(g.get('desc') or '')}</i>\n"
+            f"────────────\n\n"
+            f"<blockquote>🔥 <b>{na}</b> — <b>{va} votos</b>\n"
+            f"⚡ <b>{nb}</b> — <b>{vb} votos</b></blockquote>\n\n"
+            f"👑 <b>Victoria para:</b> <b>{_html.escape(g.get('winner') or '')}</b>{tie_note}{wins_tail}"
+        )
+        kb = [[{'text': '🔥 Revancha', 'callback_data': f"sg:duel:re:{gid}"}]]
+        return txt, kb
+
+    txt = (
+        f"⚔️ <b>{_html.escape(g.get('title', 'DUELO').upper())}</b>\n"
+        f"<i>{_html.escape(g.get('desc') or '')}</i>\n"
+        f"────────────\n\n"
+        f"<blockquote>🔥 <b>{na}</b> — <b>{va} votos</b>\n"
+        f"⚡ <b>{nb}</b> — <b>{vb} votos</b></blockquote>\n\n"
+        f"🗳️ <i>¡Vota en vivo por tu favorito! Cuando estén listos, pulsa <b>Cerrar y ver ganador</b>.</i>"
+    )
+    kb = [
+        [
+            {'text': f"🔥 {sa} ({va})", 'callback_data': f"sg:duel:v:{gid}:a"},
+            {'text': f"⚡ {sb} ({vb})", 'callback_data': f"sg:duel:v:{gid}:b"},
+        ],
+        [
+            {'text': '🏁 Cerrar y ver ganador', 'callback_data': f"sg:duel:end:{gid}"},
+        ],
+    ]
+    return txt, kb
+
+
+# --- 6. /reto y /verdad interactivos con niveles (Suave / Picante / Extremo) ---
+
+def create_rv_game(kind, target_label, target_uid=0, level='picante', creator_uid=0):
+    k = 'verdad' if kind == 'verdad' else 'reto'
+    lvl = level if level in ('suave', 'picante', 'extremo') else 'picante'
+    prompt = get_random_roleplay_prompt(k, level=lvl)
+    return _create_social_game('rv', {
+        'rv_kind': k,
+        'target_label': str(target_label or 'Miembro')[:60],
+        'target_uid': int(target_uid or 0),
+        'creator_uid': int(creator_uid or 0),
+        'level': lvl,
+        'prompt': prompt,
+        'done_by': '',
+    })
+
+
+def roll_rv_game(gid, new_level=None, new_target_label=None):
+    def _mut(rec):
+        if rec.get('kind') != 'rv':
+            return None, "Tarjeta inválida."
+        lvl = new_level if new_level in ('suave', 'picante', 'extremo') else rec.get('level', 'picante')
+        rec['level'] = lvl
+        rec['done_by'] = ''
+        if new_target_label:
+            rec['target_label'] = str(new_target_label)[:60]
+        old_p = rec.get('prompt', '')
+        new_p = get_random_roleplay_prompt(rec['rv_kind'], level=lvl)
+        for _ in range(3):
+            if new_p != old_p:
+                break
+            new_p = get_random_roleplay_prompt(rec['rv_kind'], level=lvl)
+        rec['prompt'] = new_p
+        return rec, ''
+    return _mutate_social_game(gid, _mut)
+
+
+def mark_rv_game_done(gid, actor_label):
+    def _mut(rec):
+        if rec.get('kind') != 'rv':
+            return None, "Tarjeta inválida."
+        rec['done_by'] = str(actor_label or 'Miembro')[:60]
+        return rec, ''
+    return _mutate_social_game(gid, _mut)
+
+
+def render_rv_game_payload(g):
+    import html as _html
+    gid = g['id']
+    is_v = (g.get('rv_kind') == 'verdad')
+    lvl = g.get('level', 'picante')
+    lvl_meta = {
+        'suave': '😇 Suave',
+        'picante': '😏 Picante',
+        'extremo': '🔥 Extremo',
+    }
+    hdr = "🔮 <b>VERDAD DE ROL — CELESTIA</b>" if is_v else "🎲 <b>RETO DE ROL — CELESTIA</b>"
+    ic = "💬" if is_v else "🔥"
+    done_by = g.get('done_by') or ''
+    done_line = f"\n\n✅ <b>¡Cumplido por {_html.escape(done_by)}!</b> 🎉" if done_by else ""
+    txt = (
+        f"{hdr} <i>({lvl_meta.get(lvl, '😏 Picante')})</i>\n"
+        f"────────────\n\n"
+        f"👤 <b>Para:</b> <b>{_html.escape(g.get('target_label') or 'Miembro')}</b>\n\n"
+        f"<blockquote>{ic} {_html.escape(g.get('prompt') or '')}</blockquote>"
+        f"{done_line}"
+    )
+
+    def _lv_btn(code, lbl):
+        txt_b = f"• {lbl} •" if lvl == code else lbl
+        return {'text': txt_b, 'callback_data': f"sg:rv:l:{gid}:{code}"}
+
+    kb = [
+        [
+            _lv_btn('suave', '😇 Suave'),
+            _lv_btn('picante', '😏 Picante'),
+            _lv_btn('extremo', '🔥 Extremo'),
+        ],
+        [
+            {'text': '✅ ¡Cumplido!', 'callback_data': f"sg:rv:ok:{gid}"},
+            {'text': '🔁 Otra verdad' if is_v else '🔁 Otro reto', 'callback_data': f"sg:rv:nx:{gid}"},
+        ],
+    ]
+    return txt, kb
+
+
+# --- 6b. /botella en cadena ---
+
+def create_bottle_game(from_label, from_uid=0):
+    res = generate_spin_bottle(from_label, requester_tg_id=from_uid)
+    return _create_social_game('bottle', {
+        'from': res['from'],
+        'from_uid': res['from_uid'],
+        'target': res['target'],
+        'target_uid': res['target_uid'],
+        'action': res['action'],
+        'done_by': '',
+    })
+
+
+def mark_bottle_done(gid, actor_label):
+    def _mut(rec):
+        if rec.get('kind') != 'bottle':
+            return None, "Partida inválida."
+        rec['done_by'] = str(actor_label or 'Miembro')[:60]
+        return rec, ''
+    return _mutate_social_game(gid, _mut)
+
+
+def render_bottle_game_payload(g):
+    import html as _html
+    gid = g['id']
+    done_by = g.get('done_by') or ''
+    done_line = f"\n\n✅ <b>¡Penitencia cumplida por {_html.escape(done_by)}!</b> 🔥" if done_by else ""
+    txt = (
+        f"🍾 <b>LA BOTELLA DE CELESTIA</b>\n"
+        f"────────────\n\n"
+        f"🔄 <b>{_html.escape(g.get('from') or 'Miembro')}</b> giró la botella...\n"
+        f"👉 Apunta hacia: <b>{_html.escape(g.get('target') or 'Miembro')}</b>\n\n"
+        f"🔥 <b>Penitencia</b>\n"
+        f"<blockquote><i>Debes {_html.escape(g.get('action') or '')}</i></blockquote>"
+        f"{done_line}"
+    )
+    kb = [[
+        {'text': '✅ Cumplida', 'callback_data': f"sg:bot:ok:{gid}"},
+        {'text': '🔄 Girar botella', 'callback_data': f"sg:bot:sp:{gid}"},
+    ]]
+    return txt, kb
+
+
+# --- 7. /match interactivo ---
+
+def create_match_game(requester_label=None, requester_tg_id=None, random_pair=False):
+    res = generate_instant_match(requester_label=requester_label, requester_tg_id=requester_tg_id, random_pair=random_pair)
+    return _create_social_game('match', {
+        'name_a': res['name_a'],
+        'name_b': res['name_b'],
+        'uid_a': res['uid_a'],
+        'uid_b': res['uid_b'],
+        'pct': res['pct'],
+        'scenario': res['scenario'],
+        'likes': [],
+        'rp_proposed': False,
+    })
+
+
+def like_match_game(gid, voter_uid):
+    uid_i = int(voter_uid or 0)
+    added = [False]
+
+    def _mut(rec):
+        if rec.get('kind') != 'match':
+            return None, "Match inválido."
+        likes = [int(x) for x in (rec.get('likes') or []) if str(x).isdigit()]
+        if uid_i in likes:
+            likes.remove(uid_i)
+            added[0] = False
+        else:
+            likes.append(uid_i)
+            added[0] = True
+        rec['likes'] = likes[-120:]
+        return rec, ''
+
+    rec, err = _mutate_social_game(gid, _mut)
+    if err:
+        return None, err
+    return rec, ("❤️ ¡Apoyaste este Match!" if added[0] else "Retiraste tu apoyo.")
+
+
+def render_match_game_payload(g):
+    import html as _html
+    gid = g['id']
+    likes_n = len(g.get('likes') or [])
+    likes_line = f"\n❤️ <i>A {likes_n} {'persona le' if likes_n == 1 else 'personas les'} encanta esta pareja.</i>" if likes_n > 0 else ""
+    txt = (
+        f"🥂 <b>MATCH SORPRESA — CELESTIA</b>\n"
+        f"────────────\n\n"
+        f"✨ <b>{_html.escape(g['name_a'])}</b>\n"
+        f"      💘  ×  💘\n"
+        f"✨ <b>{_html.escape(g['name_b'])}</b>\n\n"
+        f"🔥 <b>Química:</b> <b>{g['pct']}%</b>\n\n"
+        f"🎬 <b>Cita asignada</b>\n"
+        f"<blockquote><i>«{_html.escape(g['scenario'])}»</i></blockquote>"
+        f"{likes_line}"
+    )
+    like_lbl = f"❤️ Shippear ({likes_n})" if likes_n > 0 else "❤️ Shippear"
+    kb = [[
+        {'text': like_lbl, 'callback_data': f"sg:mat:lk:{gid}"},
+        {'text': '🎲 Otro Match', 'callback_data': f"sg:mat:new:{gid}"},
+    ]]
+    return txt, kb
+
+
+# --- 8. /oraculo interactivo ---
+
+def create_oracle_game(asker_label, question_text='', asker_uid=0):
+    res = consult_celestia_oracle(question_text)
+    return _create_social_game('oracle', {
+        'asker_label': str(asker_label or 'Miembro')[:60],
+        'asker_uid': int(asker_uid or 0),
+        'question': res['question'],
+        'verdict': res['verdict'],
+        'probability': res['probability'],
+        'detail': res['detail'],
+    })
+
+
+def reroll_oracle_game(gid, new_asker_label=None):
+    def _mut(rec):
+        if rec.get('kind') != 'oracle':
+            return None, "Oráculo inválido."
+        old_v = rec.get('verdict', '')
+        res = consult_celestia_oracle(rec.get('question', ''))
+        for _ in range(3):
+            if res['verdict'] != old_v:
+                break
+            res = consult_celestia_oracle(rec.get('question', ''))
+        if new_asker_label:
+            rec['asker_label'] = str(new_asker_label)[:60]
+        rec['verdict'] = res['verdict']
+        rec['probability'] = res['probability']
+        rec['detail'] = res['detail']
+        return rec, ''
+    return _mutate_social_game(gid, _mut)
+
+
+def render_oracle_game_payload(g):
+    import html as _html
+    gid = g['id']
+    txt = (
+        f"🔮 <b>ORÁCULO DE CELESTIA</b>\n"
+        f"────────────\n\n"
+        f"👤 <b>Consulta de:</b> <b>{_html.escape(g.get('asker_label') or 'Miembro')}</b>\n"
+        f"<blockquote>❓ <i>«{_html.escape(g.get('question') or '')}»</i></blockquote>\n\n"
+        f"✨ <b>Respuesta:</b> <b>{_html.escape(g.get('verdict') or '')}</b> <i>({g.get('probability', 50)}%)</i>\n"
+        f"💬 <i>{_html.escape(g.get('detail') or '')}</i>"
+    )
+    kb = [[{'text': '🔮 Otra señal del destino', 'callback_data': f"sg:ora:ag:{gid}"}]]
+    return txt, kb
 
 
 def auto_check_and_publish_dispatch(group_id):
