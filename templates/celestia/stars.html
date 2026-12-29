@@ -146,6 +146,9 @@
             <p>• Post válido (<code>#Ig #Of #Hot #Antojo</code>): <strong class="text-amber-300">+{{ stars_cfg.rules.stars_post }} ⭐</strong> <i>(máx. {{ stars_cfg.rules.post_daily_cap }}/día)</i></p>
             <p>• Antojo/post en colaboración (<code>#Colab @idol1 @idol2</code>): <strong class="text-emerald-300">+{{ stars_cfg.rules.stars_colab }} ⭐</strong> para cada Idol participante <i>(máx. {{ stars_cfg.rules.colab_daily_cap }}/día)</i></p>
             <p>• Bienvenida con botón: <strong class="text-amber-300">+{{ stars_cfg.rules.stars_welcome }} ⭐</strong> <i>(máx. {{ stars_cfg.rules.welcome_daily_cap }}/día)</i></p>
+            {% if stars_cfg.rules.auto_claim_missions %}
+            <p class="pt-1 text-emerald-300 font-semibold">🎯 Las misiones diarias y semanales se acreditan automáticamente al completarlas (con aviso por DM).</p>
+            {% endif %}
         </div>
 
         <!-- Misiones Diarias -->
@@ -184,7 +187,7 @@
                     </button>
                 </form>
                 {% elif m.claimed %}
-                <p class="text-[11px] font-semibold text-emerald-300">✅ Reclamada hoy</p>
+                <p class="text-[11px] font-semibold text-emerald-300">✅ {% if stars_cfg.rules.auto_claim_missions %}Acreditada hoy{% else %}Reclamada hoy{% endif %}</p>
                 {% endif %}
             </div>
             {% empty %}
@@ -228,7 +231,7 @@
                     </button>
                 </form>
                 {% elif m.claimed %}
-                <p class="text-[11px] font-semibold text-emerald-300">✅ Reclamada esta semana</p>
+                <p class="text-[11px] font-semibold text-emerald-300">✅ {% if stars_cfg.rules.auto_claim_missions %}Acreditada esta semana{% else %}Reclamada esta semana{% endif %}</p>
                 {% endif %}
             </div>
             {% empty %}

@@ -2576,6 +2576,7 @@ def staff_panel(request):
             from core import stars_store
             stars_store.update_stars_rules({
                 'enabled': request.POST.get('enabled') == '1',
+                'auto_claim_missions': request.POST.get('auto_claim_missions') == '1',
                 'rp_min_minutes': request.POST.get('rp_min_minutes', 10),
                 'rp_long_minutes': request.POST.get('rp_long_minutes', 30),
                 'stars_rp_short': request.POST.get('stars_rp_short', 25),
@@ -2594,6 +2595,18 @@ def staff_panel(request):
                 'colab_pair_cooldown_min': request.POST.get('colab_pair_cooldown_min', 120),
             })
             messages.success(request, "⭐ Reglas y valores de Estrellas guardados correctamente.")
+            return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
+
+        elif action == 'stars_claim_all_pending':
+            from core import stars_store
+            res_ac = stars_store.auto_claim_all_pending_missions()
+            if res_ac['missions_claimed'] > 0:
+                messages.success(
+                    request,
+                    f"🎯 ¡Listo! Se acreditaron {res_ac['missions_claimed']} misiones pendientes (+{res_ac['stars_credited']} ⭐) a {res_ac['idols_updated']} Idols y se les avisó por DM."
+                )
+            else:
+                messages.info(request, "✅ Todas las Idols ya tienen sus misiones completadas al día (sin pendientes).")
             return redirect(f"/celestia/staff/?tg_id={tg_id}&tg_username={encode_param(tg_username)}&tab=estrellas")
 
         elif action == 'stars_save_ranks':

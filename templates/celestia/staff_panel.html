@@ -2772,12 +2772,31 @@
                 <span class="text-slate-400">▾</span>
             </summary>
             <div class="px-4 pb-4 border-t border-white/10 pt-3 flex flex-col gap-3">
+                <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas" class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-950/35 border border-emerald-400/30">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="stars_claim_all_pending">
+                    <div class="min-w-0">
+                        <p class="text-[11px] font-bold text-emerald-200">⚡ Acreditar misiones pendientes</p>
+                        <p class="text-[10px] text-slate-400">Suma al instante las misiones cumplidas que alguna Idol aún no haya reclamado</p>
+                    </div>
+                    <button type="submit" class="min-h-[34px] px-3 rounded-lg bg-emerald-400 text-slate-950 font-extrabold text-[10.5px] shrink-0 active:scale-[0.98] transition-transform">
+                        Acreditar ahora
+                    </button>
+                </form>
+
                 <form method="POST" action="/celestia/staff/?tg_id={{ tg_id }}&tg_username={{ tg_username|urlencode }}&tab=estrellas" class="flex flex-col gap-2.5 text-xs">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="stars_save_rules">
                     <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
                         <span class="font-bold text-white">Sistema de Estrellas activo</span>
                         <input type="checkbox" name="enabled" value="1" {% if stars_cfg.rules.enabled %}checked{% endif %} class="w-4 h-4 accent-emerald-400">
+                    </label>
+                    <label class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                        <div>
+                            <span class="font-bold text-emerald-200 block">Acreditar misiones automáticamente</span>
+                            <span class="text-[10px] text-slate-400">Al cumplir una misión, las ⭐ se suman solas y el bot avisa por DM</span>
+                        </div>
+                        <input type="checkbox" name="auto_claim_missions" value="1" {% if stars_cfg.rules.auto_claim_missions %}checked{% endif %} class="w-4 h-4 accent-emerald-400 shrink-0">
                     </label>
 
                     <div class="grid grid-cols-2 gap-2">

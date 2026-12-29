@@ -53,6 +53,7 @@ VIP_STYLE_KEYS = ('starlight', 'celestia_crown', 'velvet_gold')
 def _default_rules():
     return {
         'enabled': True,
+        'auto_claim_missions': True,
         'rp_min_minutes': 10,
         'rp_long_minutes': 30,
         'stars_rp_short': 25,
@@ -312,6 +313,11 @@ def _sanitize_rules(raw_rules):
         base['enabled'] = enabled_raw.strip().lower() in ('1', 'true', 'yes', 'on', 'si', 'sí')
     else:
         base['enabled'] = bool(enabled_raw)
+    ac_raw = src.get('auto_claim_missions', base['auto_claim_missions'])
+    if isinstance(ac_raw, str):
+        base['auto_claim_missions'] = ac_raw.strip().lower() in ('1', 'true', 'yes', 'on', 'si', 'sí')
+    else:
+        base['auto_claim_missions'] = bool(ac_raw)
     bounds = {
         'rp_min_minutes': (1, 120),
         'rp_long_minutes': (2, 360),
@@ -718,13 +724,112 @@ def _default_wallet(uid):
     }
 
 
-def _normalize_wallet_periods(w):
+def _auto_claim_completed_missions_in_wallet(w, cfg, only_period=None, add_to_month_stars=True, count_in_today_stars=True):
+    """
+    Acredita automáticamente dentro de `w` cualquier misión activa que ya haya alcanzado su meta
+    y aún no esté reclamada en el periodo actual de `w`.
+    Devuelve lista de tuplas [(title, reward, period), ...].
+    """
+    if not isinstance(w, dict) or not isinstance(cfg, dict):
+        return []
+    rules = cfg.get('rules') or {}
+    if not rules.get('enabled', True) or not rules.get('auto_claim_missions', True):
+        return []
+
+    if not isinstance(w.get('claimed_daily'), dict):
+        w['claimed_daily'] = {}
+    if not isinstance(w.get('claimed_weekly'), dict):
+        w['claimed_weekly'] = {}
+    if not isinstance(w.get('day_counts'), dict):
+        w['day_counts'] = {}
+    if not isinstance(w.get('week_counts'), dict):
+        w['week_counts'] = {}
+
+    claimed_now = []
+    for m in (cfg.get('missions') or []):
+        if not isinstance(m, dict) or not m.get('active', True):
+            continue
+        p = m.get('period', 'daily')
+        if only_period and p != only_period:
+            continue
+        mp = _mission_progress_for_wallet(w, m)
+        if not mp['can_claim']:
+            continue
+        reward = max(0, int(m.get('reward_stars', 0) or 0))
+        if p == 'daily':
+            w['claimed_daily'][m['id']] = w.get('day_key') or _today_key()
+        else:
+            w['claimed_weekly'][m['id']] = w.get('week_key') or _week_key()
+        if reward > 0:
+            w['balance'] = max(0, int(w.get('balance', 0))) + reward
+            if add_to_month_stars:
+                w['month_stars'] = max(0, int(w.get('month_stars', 0))) + reward
+            w['total_earned'] = max(0, int(w.get('total_earned', 0))) + reward
+            if count_in_today_stars:
+                w['day_counts']['stars_earned'] = int(w['day_counts'].get('stars_earned', 0)) + reward
+            _append_history(w, reward, f"Misión completada: {m['title']}", kind='mission')
+            claimed_now.append((m['title'], reward, p))
+    return claimed_now
+
+
+def _notify_auto_claimed_missions_dm(uid, claimed_list, balance, promoted_rank=None):
+    """Envía un DM limpio y único a la Idol cuando una o más misiones se acreditan automáticamente."""
+    if not claimed_list and not promoted_rank:
+        return
+    lines = []
+    if len(claimed_list) == 1:
+        t0, r0, _p0 = claimed_list[0]
+        lines.append("🎯✨ <b>¡Misión completada automáticamente!</b>")
+        lines.append(f"✅ <b>{py_html.escape(t0)}</b> — <b>+{r0} ⭐</b>")
+        lines.append(f"💫 Saldo actual: <b>{int(balance)} ⭐</b>")
+    elif len(claimed_list) > 1:
+        tot_r = sum(int(x[1]) for x in claimed_list)
+        lines.append("🎯✨ <b>¡Misiones completadas automáticamente!</b>")
+        for t_i, r_i, _p_i in claimed_list:
+            lines.append(f"• ✅ <b>{py_html.escape(t_i)}</b> (+{r_i} ⭐)")
+        lines.append(f"💫 Total sumado: <b>+{tot_r} ⭐</b> · Saldo actual: <b>{int(balance)} ⭐</b>")
+    if promoted_rank:
+        if lines:
+            lines.append("")
+        lines.append(
+            f"✨ <b>¡Subiste de Rango Mensual en Celestia!</b>\n"
+            f"Tu nueva insignia es <b>{py_html.escape(promoted_rank['label'])}</b>."
+        )
+    if lines:
+        _notify_idol_dm_silent(uid, "\n".join(lines))
+
+
+def _normalize_wallet_periods(w, cfg=None, rescue_out=None):
     if not isinstance(w, dict):
         return _default_wallet(0)
     dk = _today_key()
     wk = _week_key()
     mk = _month_key()
     prev_mk = w.get('month_key')
+    prev_dk = w.get('day_key')
+    prev_wk = w.get('week_key')
+
+    if not isinstance(w.get('claimed_daily'), dict):
+        w['claimed_daily'] = {}
+    if not isinstance(w.get('claimed_weekly'), dict):
+        w['claimed_weekly'] = {}
+
+    # Antes de reiniciar contadores por cambio de día o semana, rescatar misiones cumplidas sin reclamar
+    if isinstance(cfg, dict) and cfg.get('rules', {}).get('enabled', True) and cfg.get('rules', {}).get('auto_claim_missions', True):
+        same_month_for_rescue = (prev_mk == mk)
+        if prev_dk and prev_dk != dk and isinstance(w.get('day_counts'), dict):
+            rescued_d = _auto_claim_completed_missions_in_wallet(
+                w, cfg, only_period='daily', add_to_month_stars=same_month_for_rescue, count_in_today_stars=False
+            )
+            if rescued_d and isinstance(rescue_out, list):
+                rescue_out.extend(rescued_d)
+        if prev_wk and prev_wk != wk and isinstance(w.get('week_counts'), dict):
+            rescued_w = _auto_claim_completed_missions_in_wallet(
+                w, cfg, only_period='weekly', add_to_month_stars=same_month_for_rescue, count_in_today_stars=False
+            )
+            if rescued_w and isinstance(rescue_out, list):
+                rescue_out.extend(rescued_w)
+
     if prev_mk != mk:
         w['month_key'] = mk
         w['month_stars'] = 0
@@ -770,10 +875,6 @@ def _normalize_wallet_periods(w):
     w['month_stars'] = max(0, int(w.get('month_stars', 0)))
     w['total_earned'] = max(0, int(w.get('total_earned', 0)))
     w['total_spent'] = max(0, int(w.get('total_spent', 0)))
-    if not isinstance(w.get('claimed_daily'), dict):
-        w['claimed_daily'] = {}
-    if not isinstance(w.get('claimed_weekly'), dict):
-        w['claimed_weekly'] = {}
     if not isinstance(w.get('shop_daily'), dict):
         w['shop_daily'] = {}
     if not isinstance(w.get('client_rp_ts'), dict):
@@ -887,11 +988,47 @@ def _mission_progress_for_wallet(w, mission):
 
 
 def get_idol_stars_profile(tg_id):
-    """Devuelve estado completo de Estrellas, rango, misiones y saldo de una Idol."""
+    """Devuelve estado completo de Estrellas, rango, misiones y saldo de una Idol (auto-acreditando misiones cumplidas si está activo)."""
     uid = int(tg_id)
     cfg = get_stars_config()
     wallets = _load_wallets()
-    w = _normalize_wallet_periods(copy.deepcopy(wallets.get(str(uid)) or _default_wallet(uid)))
+    raw_w = wallets.get(str(uid))
+    auto_on = bool(cfg['rules'].get('enabled', True) and cfg['rules'].get('auto_claim_missions', True))
+
+    # Si tiene misiones ya cumplidas sin reclamar (p. ej. previas a la actualización o por cambio de día/semana), acreditarlas al instante
+    if auto_on and isinstance(raw_w, dict) and is_eligible_idol(uid):
+        test_rescue = []
+        w_preview = _normalize_wallet_periods(copy.deepcopy(raw_w), cfg=cfg, rescue_out=test_rescue)
+        has_pending = bool(test_rescue) or any(
+            m.get('active', True) and _mission_progress_for_wallet(w_preview, m)['can_claim']
+            for m in cfg['missions']
+        )
+        if has_pending:
+            promoted_r = None
+            claimed_all = []
+            new_bal = 0
+            with cstore._locked_setting_tx(STARS_WALLETS_KEY):
+                wallets_tx = _load_wallets()
+                w_tx = wallets_tx.get(str(uid)) or _default_wallet(uid)
+                old_r = compute_rank_info(int(w_tx.get('month_stars', 0)), cfg['ranks'])
+                w_tx = _normalize_wallet_periods(w_tx, cfg=cfg, rescue_out=claimed_all)
+                claimed_all.extend(_auto_claim_completed_missions_in_wallet(w_tx, cfg))
+                if claimed_all:
+                    new_r = compute_rank_info(w_tx['month_stars'], cfg['ranks'])
+                    if new_r['min_stars'] > old_r['min_stars']:
+                        promoted_r = new_r
+                    w_tx['updated_at'] = cstore._now_iso()
+                    wallets_tx[str(uid)] = w_tx
+                    _save_wallets(wallets_tx)
+                    new_bal = w_tx['balance']
+                w = copy.deepcopy(w_tx)
+            if claimed_all or promoted_r:
+                _notify_auto_claimed_missions_dm(uid, claimed_all, new_bal, promoted_rank=promoted_r)
+        else:
+            w = w_preview
+    else:
+        w = _normalize_wallet_periods(copy.deepcopy(raw_w or _default_wallet(uid)))
+
     rank = compute_rank_info(w['month_stars'], cfg['ranks'])
 
     daily_missions = []
@@ -911,6 +1048,7 @@ def get_idol_stars_profile(tg_id):
     return {
         'tg_id': uid,
         'enabled': bool(cfg['rules'].get('enabled', True)),
+        'auto_claim_missions': bool(cfg['rules'].get('auto_claim_missions', True)),
         'balance': w['balance'],
         'month_stars': w['month_stars'],
         'month_key': w['month_key'],
@@ -964,14 +1102,21 @@ def _credit_stars_tx(uid, stars_delta, label, event_id='', count_increments=None
     uid_str = str(int(uid))
     promoted_rank = None
     credited = 0
+    auto_claimed = []
+    final_balance = 0
 
     with cstore._locked_setting_tx(STARS_WALLETS_KEY):
         wallets = _load_wallets()
-        w = _normalize_wallet_periods(wallets.get(uid_str) or _default_wallet(uid))
+        raw_w = wallets.get(uid_str) or _default_wallet(uid)
+        old_rank = compute_rank_info(int(raw_w.get('month_stars', 0)) if raw_w.get('month_key') == _month_key() else 0, cfg['ranks'])
+        w = _normalize_wallet_periods(raw_w, cfg=cfg, rescue_out=auto_claimed)
         if event_id and event_id in w['seen_events']:
+            if auto_claimed:
+                w['updated_at'] = cstore._now_iso()
+                wallets[uid_str] = w
+                _save_wallets(wallets)
+                final_balance = w['balance']
             return 0, None
-
-        old_rank = compute_rank_info(w['month_stars'], cfg['ranks'])
 
         if isinstance(count_increments, dict):
             for k_d, v_d in (count_increments.get('day') or {}).items():
@@ -1001,21 +1146,20 @@ def _credit_stars_tx(uid, stars_delta, label, event_id='', count_increments=None
             w['seen_events'].append(event_id)
             w['seen_events'] = w['seen_events'][-80:]
 
+        # Acreditación automática de misiones que acaban de alcanzar su meta
+        auto_claimed.extend(_auto_claim_completed_missions_in_wallet(w, cfg))
+
         new_rank = compute_rank_info(w['month_stars'], cfg['ranks'])
-        if credited > 0 and new_rank['min_stars'] > old_rank['min_stars']:
+        if (credited > 0 or auto_claimed) and new_rank['min_stars'] > old_rank['min_stars']:
             promoted_rank = new_rank
 
+        final_balance = w['balance']
         w['updated_at'] = cstore._now_iso()
         wallets[uid_str] = w
         _save_wallets(wallets)
 
-    if promoted_rank:
-        _notify_idol_dm_silent(
-            uid,
-            f"✨ <b>¡Subiste de Rango Mensual en Celestia!</b>\n\n"
-            f"Tu nueva insignia es <b>{py_html.escape(promoted_rank['label'])}</b>.\n"
-            f"Sigue completando misiones en /misiones para desbloquear más recompensas.",
-        )
+    if auto_claimed or promoted_rank:
+        _notify_auto_claimed_missions_dm(uid, auto_claimed, final_balance, promoted_rank=promoted_rank)
     return credited, promoted_rank
 
 
@@ -1144,10 +1288,12 @@ def award_hashtag_post_stars(tg_id, raw_text, counted_tags, has_media=False, med
     if not rules.get('enabled', True):
         return 0
 
-    # Validar contenido mínimo si no lleva foto/video
-    if not has_media:
+    # Validar contenido mínimo si no lleva foto/video (permite #Antojo texto libre igual que el rastreador de posts)
+    has_antojo_tag = any(str(t or '').strip().lower() == 'antojo' for t in (counted_tags or []))
+    if not has_media and not has_antojo_tag:
         stripped = re.sub(r'#[A-Za-z0-9_áéíóúñÁÉÍÓÚÑ]+', '', str(raw_text or '')).strip()
-        if len(stripped) < int(rules.get('post_min_text_len', 15)):
+        min_len_eff = min(12, int(rules.get('post_min_text_len', 15)))
+        if len(stripped) < min_len_eff:
             return 0
 
     ev_key = f"post:mg:{media_group_id}" if media_group_id else (f"post:msg:{msg_id}" if msg_id else f"post:u:{uuid.uuid4().hex[:8]}")
@@ -1288,8 +1434,9 @@ def award_colab_post_stars(
                 cpt = dict(top_p)
             w_obj['colab_pair_ts'] = cpt
         w_obj['updated_at'] = cstore._now_iso()
+        ac_missions = _auto_claim_completed_missions_in_wallet(w_obj, cfg)
         new_rank = compute_rank_info(w_obj['month_stars'], cfg['ranks'])
-        return old_rank, new_rank
+        return old_rank, new_rank, ac_missions
 
     dm_notifications = []
     credited_partner_uids = []
@@ -1299,14 +1446,16 @@ def award_colab_post_stars(
 
     with cstore._locked_setting_tx(STARS_WALLETS_KEY):
         wallets = _load_wallets()
-        wa = _normalize_wallet_periods(copy.deepcopy(wallets.get(str(uid_a)) or _default_wallet(uid_a)))
+        rescued_a = []
+        wa = _normalize_wallet_periods(copy.deepcopy(wallets.get(str(uid_a)) or _default_wallet(uid_a)), cfg=cfg, rescue_out=rescued_a)
         author_seen = ev_a in wa['seen_events']
 
         partner_states = []
         any_pair_ok = False
         author_pair_ts = wa.get('colab_pair_ts') or {}
         for uid_p, lbl_p in clean_partners:
-            wp = _normalize_wallet_periods(copy.deepcopy(wallets.get(str(uid_p)) or _default_wallet(uid_p)))
+            rescued_p = []
+            wp = _normalize_wallet_periods(copy.deepcopy(wallets.get(str(uid_p)) or _default_wallet(uid_p)), cfg=cfg, rescue_out=rescued_p)
             ev_p = f"colab:p:{uid_p}:{base_ev}"
             p_seen = (ev_p in wp['seen_events']) or (legacy_ev_b in wp['seen_events'])
             last_ts_a = float(author_pair_ts.get(str(uid_p), 0) or 0)
@@ -1315,7 +1464,7 @@ def award_colab_post_stars(
             pair_ok_p = (pair_cd_sec <= 0) or ((now_ts - last_pair_ts) >= pair_cd_sec)
             if not p_seen and pair_ok_p:
                 any_pair_ok = True
-            partner_states.append((uid_p, lbl_p, wp, ev_p, p_seen, pair_ok_p))
+            partner_states.append((uid_p, lbl_p, wp, ev_p, p_seen, pair_ok_p, rescued_p))
 
         if author_seen and all(ps[4] for ps in partner_states):
             return True, 0, 0
@@ -1323,8 +1472,8 @@ def award_colab_post_stars(
         if not author_seen:
             stars_a = colab_amt if (any_pair_ok and cap > 0 and wa['day_counts']['colabs_rewarded'] < cap) else 0
             a_with_str = _format_colab_names_es(all_partner_labels)
-            cd_targets_a = [uid_p for uid_p, _, _, _, p_seen, p_ok in partner_states if (not p_seen and p_ok)]
-            old_ra, new_ra = _apply_colab_wallet(
+            cd_targets_a = [uid_p for uid_p, _, _, _, p_seen, p_ok, _ in partner_states if (not p_seen and p_ok)]
+            old_ra, new_ra, ac_a = _apply_colab_wallet(
                 wa,
                 stars_a,
                 ev_a,
@@ -1332,18 +1481,19 @@ def award_colab_post_stars(
                 f"Antojo #Colab con {a_with_str}"[:85],
                 record_cooldown=bool(cd_targets_a),
             )
+            ac_a = list(rescued_a) + list(ac_a)
             wallets[str(uid_a)] = wa
             any_change = True
-            if stars_a > 0:
-                dm_notifications.append((uid_a, stars_a, a_with_str, old_ra, new_ra, wa['balance']))
+            if stars_a > 0 or ac_a:
+                dm_notifications.append((uid_a, stars_a, a_with_str, old_ra, new_ra, wa['balance'], ac_a))
 
-        for uid_p, lbl_p, wp, ev_p, p_seen, pair_ok_p in partner_states:
+        for uid_p, lbl_p, wp, ev_p, p_seen, pair_ok_p, rescued_p in partner_states:
             if p_seen:
                 continue
             stars_p = colab_amt if (pair_ok_p and cap > 0 and wp['day_counts']['colabs_rewarded'] < cap) else 0
             others_for_p = [a_lbl] + [olbl for ouid, olbl in clean_partners if ouid != uid_p]
             p_with_str = _format_colab_names_es(others_for_p)
-            old_rp, new_rp = _apply_colab_wallet(
+            old_rp, new_rp, ac_p = _apply_colab_wallet(
                 wp,
                 stars_p,
                 ev_p,
@@ -1351,21 +1501,24 @@ def award_colab_post_stars(
                 f"Antojo #Colab con {p_with_str}"[:85],
                 record_cooldown=pair_ok_p,
             )
+            ac_p = list(rescued_p) + list(ac_p)
             wallets[str(uid_p)] = wp
             credited_partner_uids.append(uid_p)
             total_partners_stars += stars_p
             any_change = True
-            if stars_p > 0:
-                dm_notifications.append((uid_p, stars_p, p_with_str, old_rp, new_rp, wp['balance']))
+            if stars_p > 0 or ac_p:
+                dm_notifications.append((uid_p, stars_p, p_with_str, old_rp, new_rp, wp['balance'], ac_p))
 
         if any_change:
             _save_wallets(wallets)
 
-    for target_u, s_amt, other_lbl, o_r, n_r, w_tot in dm_notifications:
-        msg_lines = [
-            f"🤝✨ <b>+{s_amt} ⭐ por #Colab</b> con <b>{py_html.escape(other_lbl)}</b>",
-            f"💫 Saldo actual: <b>{w_tot} ⭐</b>",
-        ]
+    for target_u, s_amt, other_lbl, o_r, n_r, w_tot, ac_list in dm_notifications:
+        msg_lines = []
+        if s_amt > 0:
+            msg_lines.append(f"🤝✨ <b>+{s_amt} ⭐ por #Colab</b> con <b>{py_html.escape(other_lbl)}</b>")
+        for m_t, m_r, _m_p in (ac_list or []):
+            msg_lines.append(f"🎯 <b>Misión completada:</b> {py_html.escape(m_t)} (<b>+{m_r} ⭐</b>)")
+        msg_lines.append(f"💫 Saldo actual: <b>{w_tot} ⭐</b>")
         if n_r['id'] != o_r['id'] and n_r['min_stars'] > o_r['min_stars']:
             msg_lines.append(f"🎊 <b>¡Subiste de rango mensual!</b> Ahora eres {n_r['icon']} <b>{py_html.escape(n_r['name'])}</b>")
         _notify_idol_dm_silent(target_u, "\n".join(msg_lines))
@@ -1460,21 +1613,86 @@ def award_welcome_greet_stars(greeter_uid, welcome_token):
 
 
 def record_idol_chat_msg_for_missions(tg_id):
-    """Suma 1 mensaje al progreso de misiones diarias/semanales de una Idol (sin dar estrellas directas por mensaje)."""
+    """Suma 1 mensaje al progreso de misiones diarias/semanales de una Idol y acredita misiones completadas automáticamente."""
     if not tg_id or not is_eligible_idol(tg_id):
         return
     cfg = get_stars_config()
     if not cfg['rules'].get('enabled', True):
         return
-    uid_str = str(int(tg_id))
+    uid_i = int(tg_id)
+    uid_str = str(uid_i)
+    auto_claimed = []
+    promoted_rank = None
+    final_bal = 0
     with cstore._locked_setting_tx(STARS_WALLETS_KEY):
         wallets = _load_wallets()
-        w = _normalize_wallet_periods(wallets.get(uid_str) or _default_wallet(tg_id))
+        raw_w = wallets.get(uid_str) or _default_wallet(uid_i)
+        old_rank = compute_rank_info(int(raw_w.get('month_stars', 0)) if raw_w.get('month_key') == _month_key() else 0, cfg['ranks'])
+        w = _normalize_wallet_periods(raw_w, cfg=cfg, rescue_out=auto_claimed)
         w['day_counts']['chat_msgs'] = int(w['day_counts'].get('chat_msgs', 0)) + 1
         w['week_counts']['chat_msgs'] = int(w['week_counts'].get('chat_msgs', 0)) + 1
+        auto_claimed.extend(_auto_claim_completed_missions_in_wallet(w, cfg))
+        if auto_claimed:
+            new_rank = compute_rank_info(w['month_stars'], cfg['ranks'])
+            if new_rank['min_stars'] > old_rank['min_stars']:
+                promoted_rank = new_rank
+        final_bal = w['balance']
         w['updated_at'] = cstore._now_iso()
         wallets[uid_str] = w
         _save_wallets(wallets)
+    if auto_claimed or promoted_rank:
+        _notify_auto_claimed_missions_dm(uid_i, auto_claimed, final_bal, promoted_rank=promoted_rank)
+
+
+def auto_claim_all_pending_missions():
+    """Recorre todas las billeteras de Idols y acredita de una sola vez todas las misiones cumplidas pendientes."""
+    cfg = get_stars_config()
+    if not cfg['rules'].get('enabled', True):
+        return {'idols_updated': 0, 'missions_claimed': 0, 'stars_credited': 0}
+
+    # Forzar acreditación temporalmente incluso si el toggle estuviera en manual al ejecutar rescate manual del Staff
+    cfg_force = copy.deepcopy(cfg)
+    cfg_force['rules']['auto_claim_missions'] = True
+
+    dm_batch = []
+    idols_updated = 0
+    missions_claimed = 0
+    stars_credited = 0
+
+    with cstore._locked_setting_tx(STARS_WALLETS_KEY):
+        wallets = _load_wallets()
+        changed = False
+        for k, raw_w in list(wallets.items()):
+            if not str(k).isdigit() or not isinstance(raw_w, dict):
+                continue
+            uid = int(k)
+            if not is_eligible_idol(uid):
+                continue
+            claimed_here = []
+            old_r = compute_rank_info(int(raw_w.get('month_stars', 0)) if raw_w.get('month_key') == _month_key() else 0, cfg['ranks'])
+            w = _normalize_wallet_periods(raw_w, cfg=cfg_force, rescue_out=claimed_here)
+            claimed_here.extend(_auto_claim_completed_missions_in_wallet(w, cfg_force))
+            if claimed_here:
+                new_r = compute_rank_info(w['month_stars'], cfg['ranks'])
+                promo = new_r if new_r['min_stars'] > old_r['min_stars'] else None
+                w['updated_at'] = cstore._now_iso()
+                wallets[k] = w
+                changed = True
+                idols_updated += 1
+                missions_claimed += len(claimed_here)
+                stars_credited += sum(int(x[1]) for x in claimed_here)
+                dm_batch.append((uid, claimed_here, w['balance'], promo))
+        if changed:
+            _save_wallets(wallets)
+
+    for uid_n, cl_n, bal_n, promo_n in dm_batch:
+        _notify_auto_claimed_missions_dm(uid_n, cl_n, bal_n, promoted_rank=promo_n)
+
+    return {
+        'idols_updated': idols_updated,
+        'missions_claimed': missions_claimed,
+        'stars_credited': stars_credited,
+    }
 
 
 # ==============================================================================
@@ -1912,12 +2130,16 @@ def build_missions_telegram_payload(tg_id, app_url=''):
     if rk.get('next_rank'):
         lines.append(f"📈 <b>Siguiente rango:</b> {py_html.escape(rk['next_label'])} <i>(faltan {rk['remaining_to_next']} ⭐)</i>")
 
+    if prof.get('auto_claim_missions', True):
+        lines.append("⚡ <i>Las misiones se acreditan automáticamente al completarlas.</i>")
+
     lines.append("")
     lines.append("📅 <b>Misiones Diarias</b>")
     if prof['daily_missions']:
         for m in prof['daily_missions']:
             st = "✅" if m['claimed'] else ("🎁" if m['can_claim'] else "▫️")
-            extra = " <i>(Reclamada)</i>" if m['claimed'] else (" <b>¡Lista!</b>" if m['can_claim'] else f" ({m['current']}/{m['target']})")
+            done_lbl = " <i>(Acreditada)</i>" if prof.get('auto_claim_missions', True) else " <i>(Reclamada)</i>"
+            extra = done_lbl if m['claimed'] else (" <b>¡Lista!</b>" if m['can_claim'] else f" ({m['current']}/{m['target']})")
             lines.append(f"  {st} <b>{py_html.escape(m['title'])}</b> — +{m['reward_stars']} ⭐{extra}")
     else:
         lines.append("  <i>Sin misiones diarias activas.</i>")
@@ -1927,7 +2149,8 @@ def build_missions_telegram_payload(tg_id, app_url=''):
     if prof['weekly_missions']:
         for m in prof['weekly_missions']:
             st = "✅" if m['claimed'] else ("🎁" if m['can_claim'] else "▫️")
-            extra = " <i>(Reclamada)</i>" if m['claimed'] else (" <b>¡Lista!</b>" if m['can_claim'] else f" ({m['current']}/{m['target']})")
+            done_lbl = " <i>(Acreditada)</i>" if prof.get('auto_claim_missions', True) else " <i>(Reclamada)</i>"
+            extra = done_lbl if m['claimed'] else (" <b>¡Lista!</b>" if m['can_claim'] else f" ({m['current']}/{m['target']})")
             lines.append(f"  {st} <b>{py_html.escape(m['title'])}</b> — +{m['reward_stars']} ⭐{extra}")
     else:
         lines.append("  <i>Sin misiones semanales activas.</i>")
