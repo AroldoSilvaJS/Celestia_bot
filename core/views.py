@@ -1671,8 +1671,32 @@ def _process_telegram_update(data):
                         )
                 return
 
+            if cb_data.startswith('hiatus_ext:'):
+                parts_hx = cb_data.split(':')
+                if len(parts_hx) >= 2 and parts_hx[1].isdigit():
+                    target_hx_uid = int(parts_hx[1])
+                    add_d = int(parts_hx[2]) if (len(parts_hx) >= 3 and parts_hx[2].isdigit()) else 7
+                    if cb_uid != target_hx_uid and not _is_staff_id(cb_uid):
+                        answer_callback_query(cb_id, "Solo la persona dueña o el Staff puede extender este Hiatus.", show_alert=True)
+                        return
+                    new_until_dt, d_left = store.extend_member_hiatus(target_hx_uid, add_days=add_d)
+                    until_hx_str = timezone.localtime(new_until_dt).strftime('%d/%m/%Y') if new_until_dt else ''
+                    answer_callback_query(cb_id, f"⏳ ¡Hiatus extendido! Quedan {d_left} días.")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(
+                            cb_chat_id,
+                            cb_msg_id,
+                            (
+                                f"⏳ <b>Hiatus extendido (+{add_d} días)</b>\n\n"
+                                f"📅 <b>Nueva fecha de regreso:</b> <b>{until_hx_str}</b> (<b>{d_left}d</b> restantes)\n"
+                                f"🛡️ <i>Tu cupo sigue protegido. Si regresas antes, toca el botón de abajo o escribe <code>/volvi</code>.</i>"
+                            ),
+                            inline_keyboard=[[{'text': '☀️ Ya volví (Quitar Hiatus)', 'callback_data': f'hiatus_end:{target_hx_uid}'}]],
+                        )
+                return
+
             if cb_data.startswith((
-                'rp_req:', 'rp_acc:', 'rp_rej:', 'rp_start:', 'rp_ping:', 'rp_end:', 'rp_void:', 'rp_rate:', 'rp_cancel:',
+                'rp_req:', 'rp_acc:', 'rp_rej:', 'rp_start:', 'rp_ping:', 'rp_end:', 'rp_keep:', 'rp_void:', 'rp_rate:', 'rp_cancel:',
                 'rp_pick_idol:', 'rp_pick_cancel:', 'rp_claim_seek:', 'rp_swap_idol:', 'rp_review_btn:',
             )):
                 parts_rp = cb_data.split(':')
@@ -2014,6 +2038,28 @@ def _process_telegram_update(data):
                     card_txt, card_kb = _render_rp_card(sess)
                     if cb_chat_id and cb_msg_id:
                         _update_rp_msg(sess, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
+                        if sess.get('chat_id') and int(cb_chat_id) != int(sess.get('chat_id')):
+                            edit_message_text(
+                                cb_chat_id,
+                                cb_msg_id,
+                                f"🏁 <b>Rol #{sess['id']} finalizado</b> (duración: <b>{dur_s}</b>).\n<i>La tarjeta del grupo ya quedó actualizada.</i>",
+                                inline_keyboard=[],
+                            )
+                    return
+
+                if act_rp == 'rp_keep' and len(parts_rp) == 2 and parts_rp[1].isdigit():
+                    sess_k, err_k = store.snooze_rp_session_reminder(int(parts_rp[1]), cb_uid, hours=3, is_staff=is_st_rp)
+                    if err_k:
+                        answer_callback_query(cb_id, err_k[:190], show_alert=True)
+                        return
+                    answer_callback_query(cb_id, "💬 ¡Genial! Seguimos sin interrumpir las próximas 3h.")
+                    if cb_chat_id and cb_msg_id:
+                        edit_message_text(
+                            cb_chat_id,
+                            cb_msg_id,
+                            f"💬 <b>¡Entendido!</b> El rol <b>#{sess_k['id']}</b> sigue en curso.\n<i>No volveremos a recordártelo durante las próximas 3 horas.</i>",
+                            inline_keyboard=[],
+                        )
                     return
 
                 if act_rp == 'rp_void' and len(parts_rp) == 2 and parts_rp[1].isdigit():
@@ -2025,6 +2071,13 @@ def _process_telegram_update(data):
                     card_txt, card_kb = _render_rp_card(sess_v)
                     if cb_chat_id and cb_msg_id:
                         _update_rp_msg(sess_v, card_txt, card_kb, fallback_chat_id=cb_chat_id, fallback_msg_id=cb_msg_id)
+                        if sess_v.get('chat_id') and int(cb_chat_id) != int(sess_v.get('chat_id')):
+                            edit_message_text(
+                                cb_chat_id,
+                                cb_msg_id,
+                                f"🚫 <b>Cita #{sess_v['id']} anulada (el rol no ocurrió).</b>\n<i>No sumó tiempo ni calificación.</i>",
+                                inline_keyboard=[],
+                            )
                     for other_u in {int(sess_v.get('idol_tg_id') or 0), int(sess_v.get('client_tg_id') or 0)}:
                         if other_u and other_u != cb_uid:
                             send_telegram_msg(
@@ -2907,6 +2960,91 @@ def _process_telegram_update(data):
                 answer_callback_query(cb_id, "Acción no disponible.")
                 return
 
+            if cb_data.startswith('bday_cheer:'):
+                b_dkey = cb_data.split(':', 1)[1].strip()
+                entries_b, cnt_b, _added_b, toast_b = store.toggle_birthday_cheer(b_dkey, cb_uid)
+                answer_callback_query(cb_id, toast_b[:180], show_alert=(entries_b is None))
+                if entries_b is not None and cb_chat_id and cb_msg_id:
+                    txt_bc, kb_bc = store.build_birthday_greeting_payload(entries_b, date_str=b_dkey, cheers_count=cnt_b)
+                    edit_message_text(cb_chat_id, cb_msg_id, txt_bc, inline_keyboard=kb_bc)
+                return
+
+            if cb_data.startswith('prof_nav:'):
+                p_parts = cb_data.split(':')
+                p_tab = p_parts[1] if len(p_parts) > 1 else ''
+                cb_thread_id = cb_msg.get('message_thread_id') if isinstance(cb_msg, dict) else None
+                cb_is_grp_pn = str(cb_chat_id or '').startswith('-')
+                cb_un_pn = cb_from.get('username') or ''
+                cb_fn_pn = cb_from.get('first_name') or 'Miembro'
+                cb_hdl_pn = f"@{cb_un_pn}" if cb_un_pn else cb_fn_pn
+
+                if p_tab == 'stars':
+                    from core import stars_store
+                    st_u = (
+                        _bot_url("estrellas")
+                        if cb_is_grp_pn
+                        else f"{_app_url()}/celestia/estrellas/?tg_id={cb_uid}&tg_username={encode_param(cb_hdl_pn)}"
+                    )
+                    txt_st_p, kb_st_p = stars_store.build_missions_telegram_payload(cb_uid, app_url=st_u)
+                    answer_callback_query(cb_id, "⭐ Tus Estrellas y Misiones")
+                    if cb_chat_id:
+                        _send_ephemeral_if_group(
+                            cb_chat_id,
+                            txt_st_p,
+                            in_group_flag=cb_is_grp_pn,
+                            delay_sec=75,
+                            owner_uid=cb_uid,
+                            inline_keyboard=kb_st_p,
+                            thread_id=cb_thread_id,
+                        )
+                    return
+
+                if p_tab == 'top':
+                    btn_r_u = (
+                        _bot_url("perfil")
+                        if cb_is_grp_pn
+                        else f"{_app_url()}/celestia/portal/?tg_id={cb_uid}&tg_username={encode_param(cb_hdl_pn)}&tab=perfil"
+                    )
+                    txt_rk, kb_rk = store.build_ranking_message_payload(period='week', limit=10, app_btn_url=btn_r_u)
+                    answer_callback_query(cb_id, "🏆 Top Actividad Semanal")
+                    if cb_chat_id:
+                        send_telegram_msg_result(
+                            chat_id=cb_chat_id,
+                            text=txt_rk,
+                            inline_keyboard=kb_rk,
+                            message_thread_id=cb_thread_id,
+                        )
+                    return
+
+                if p_tab == 'mar':
+                    mar_l = store.list_all_marriages(limit=25)
+                    lns_m = [
+                        "💍 <b>PAREJAS CASADAS OFICIALES — CELESTIA</b> ✨",
+                        "────────────",
+                    ]
+                    if mar_l:
+                        for i_m, m_r in enumerate(mar_l, 1):
+                            dt_m = f" · <i>{py_html.escape(m_r.get('date_pretty', ''))}</i>" if m_r.get('date_pretty') else ""
+                            lns_m.append(
+                                f"{i_m}. ❤️ <b>{py_html.escape(m_r.get('name_a', ''))}</b> × <b>{py_html.escape(m_r.get('name_b', ''))}</b>{dt_m}"
+                            )
+                    else:
+                        lns_m.append("<i>Todavía no hay matrimonios registrados. ¡Usa <code>/boda @usuario</code>!</i>")
+                    answer_callback_query(cb_id, "💍 Parejas de Celestia")
+                    if cb_chat_id:
+                        _send_ephemeral_if_group(
+                            cb_chat_id,
+                            "\n".join(lns_m),
+                            in_group_flag=cb_is_grp_pn,
+                            delay_sec=75,
+                            owner_uid=cb_uid,
+                            thread_id=cb_thread_id,
+                        )
+                    return
+
+                answer_callback_query(cb_id, "Opción no disponible.")
+                return
+
             if cb_data.startswith(('star_ord_ok:', 'star_ord_ref:')):
                 if not _is_staff_id(cb_uid):
                     answer_callback_query(cb_id, "Solo el Staff puede gestionar canjes.", show_alert=True)
@@ -3468,6 +3606,8 @@ def _process_telegram_update(data):
                     store.auto_check_and_celebrate_birthdays(chat_id)
                     store.auto_check_and_announce_daily_couple(chat_id)
                     store.auto_check_and_publish_dispatch(chat_id)
+                    store.trigger_hiatus_expiry_check_bg()
+                    store.trigger_rp_long_session_check_bg()
                 except Exception:
                     pass
             else:
@@ -5232,12 +5372,45 @@ def _process_telegram_update(data):
         # COMANDO: /cumples o /cumpleaños
         # ==============================================================
         if text.startswith(('/cumples', '/cumpleanos', '/cumpleaños', '/cumple')):
+            parts_bd = raw_text.split(None, 1)
+            arg_bd = parts_bd[1].strip() if len(parts_bd) > 1 else ''
+            if arg_bd and arg_bd.lower() not in ('lista', 'ver', 'proximos', 'próximos', 'todos'):
+                b_day, b_mon = store.parse_chat_birthday_arg(arg_bd)
+                if b_day and b_mon:
+                    prev_b = store.get_birthday(user_id) or {}
+                    store.save_birthday(
+                        user_id,
+                        handle_real,
+                        member_day=b_day,
+                        member_month=b_mon,
+                        idol_name=prev_b.get('idol_name', ''),
+                        idol_day=prev_b.get('idol_day'),
+                        idol_month=prev_b.get('idol_month'),
+                    )
+                    mon_lbl = store.MONTH_NAMES_ES.get(b_mon, str(b_mon))
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text=(
+                            f"🎂 <b>¡Cumpleaños registrado!</b> ✨\n\n"
+                            f"🎈 <b>{py_html.escape(handle_real)}</b> — <b>{b_day:02d} {mon_lbl}</b>\n"
+                            f"<i>Te felicitaremos automáticamente en el grupo ese día.</i>"
+                        ),
+                        message_thread_id=message_thread_id,
+                    )
+                    return
+                send_telegram_msg(
+                    chat_id=chat_id,
+                    text="🎂 Formato esperado: <code>/cumple DD/MM</code> (por ejemplo <code>/cumple 15/08</code> o <code>/cumple 5 ago</code>).",
+                    message_thread_id=message_thread_id,
+                )
+                return
+
             upcoming = store.list_upcoming_birthdays()[:10]
             portal_bday_url = _bot_url("cumples") if is_group else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tab=cumples"
             if not upcoming:
                 _send_ephemeral_if_group(
                     chat_id,
-                    "🎂 <b>Cumpleaños de Celestia</b>\n\nAún no hay fechas registradas. ¡Guarda tu cumpleaños y el de tu Idol desde el Portal!",
+                    "🎂 <b>Cumpleaños de Celestia</b>\n\nAún no hay fechas registradas.\n💡 <i>Guarda el tuyo rápido aquí con <code>/cumple DD/MM</code> (ej. <code>/cumple 15/08</code>) o desde el Portal.</i>",
                     in_group_flag=is_group,
                     delay_sec=60,
                     owner_uid=user_id,
@@ -5258,7 +5431,7 @@ def _process_telegram_update(data):
                 )
                 _send_ephemeral_if_group(
                     chat_id,
-                    f"🎂 <b>Próximos Cumpleaños — Celestia</b>\n\n{body_b}",
+                    f"🎂 <b>Próximos Cumpleaños — Celestia</b>\n\n{body_b}\n\n💡 <i>Guarda tu fecha rápido con <code>/cumple DD/MM</code> (ej. <code>/cumple 15/08</code>).</i>",
                     in_group_flag=is_group,
                     delay_sec=75,
                     owner_uid=user_id,
@@ -5338,6 +5511,14 @@ def _process_telegram_update(data):
                 mar_date = f" <i>(desde {py_html.escape(mar_p['date_pretty'])})</i>" if mar_p.get('date_pretty') else ""
                 lines.append(f"💍 <b>Casad@ con:</b> {py_html.escape(mar_p['partner_name'])}{mar_date}")
 
+            t_prof_p = UserProfile.objects.filter(telegram_user_id=target_uid).first()
+            if t_prof_p and t_prof_p.is_shield_active:
+                lines.append(f"🌙 <b>Estado:</b> En Hiatus (<b>{t_prof_p.days_of_shield_remaining}d</b> restantes)")
+
+            duel_st_p = store.get_user_duel_stats(target_uid, handle=target_handle)
+            if duel_st_p['wins'] > 0 or duel_st_p['losses'] > 0:
+                lines.append(f"⚔️ <b>Duelos:</b> <b>{duel_st_p['wins']}</b> ganados · {duel_st_p['losses']} perdidos")
+
             act_p = store.get_member_activity(target_uid)
             lines.append(
                 f"💬 <b>Mensajes:</b> <b>{act_p.get('msg_week', 0)}</b> sem · "
@@ -5410,11 +5591,18 @@ def _process_telegram_update(data):
                 lines.append("  💡 <i>Comparte canciones con @DeezerMusicBot o @VoiceShazamBot para llenar tu top automáticamente.</i>")
 
             portal_perfil_url = _bot_url("perfil") if is_group else f"{_app_url()}/celestia/portal/?tg_id={user_id}&tg_username={encode_param(handle_real)}&tab=perfil"
+            perfil_kb = [
+                [{'text': '✨ Abrir Perfil y Música', 'url': portal_perfil_url}],
+                [
+                    {'text': '⭐ Estrellas', 'callback_data': f'prof_nav:stars:{target_uid}'},
+                    {'text': '🏆 Top Actividad', 'callback_data': 'prof_nav:top:0'},
+                    {'text': '💍 Parejas', 'callback_data': 'prof_nav:mar:0'},
+                ],
+            ]
             send_telegram_msg(
                 chat_id=chat_id,
                 text="\n".join(lines),
-                button_text="✨ Abrir Perfil y Música",
-                button_url=portal_perfil_url,
+                inline_keyboard=perfil_kb,
                 message_thread_id=message_thread_id,
             )
             return

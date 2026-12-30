@@ -356,6 +356,7 @@ def set_member_hiatus(tg_id, days, reason=''):
         rec['hiatus_reason'] = ''
         rec['hiatus_until'] = ''
         rec['hiatus_expiry_notified'] = True
+        rec['hiatus_pre_expiry_notified'] = True
         rec['last_seen'] = _now_iso()
         _set_json(key, rec)
         invalidate_directory_cache()
@@ -377,9 +378,34 @@ def set_member_hiatus(tg_id, days, reason=''):
     rec['hiatus_reason'] = (reason or 'Ausencia registrada')[:140]
     rec['hiatus_until'] = until_dt.isoformat()
     rec['hiatus_expiry_notified'] = False
+    rec['hiatus_pre_expiry_notified'] = False
     _set_json(key, rec)
     invalidate_directory_cache()
     return until_dt
+
+
+def extend_member_hiatus(tg_id, add_days=7):
+    """Extiende un Hiatus existente (o reactiva) sumando add_days, con tope máximo de 30 días desde hoy."""
+    uid = int(tg_id)
+    add_d = max(1, min(30, int(add_days or 7)))
+    now = timezone.now()
+    profile, _ = UserProfile.objects.get_or_create(telegram_user_id=uid)
+    base_dt = profile.inactivity_shield_until if (profile.inactivity_shield_until and profile.inactivity_shield_until > now) else now
+    max_dt = now + timedelta(days=30)
+    new_until = min(max_dt, base_dt + timedelta(days=add_d))
+    profile.inactivity_shield_until = new_until
+    profile.save(update_fields=['inactivity_shield_until'])
+    key = f"activity:{uid}"
+    rec = _get_json(key, {'tg_id': uid, 'username': profile.username or f"Miembro_{uid}"})
+    if not rec.get('hiatus_reason'):
+        rec['hiatus_reason'] = 'Extensión de Hiatus'
+    rec['hiatus_until'] = new_until.isoformat()
+    rec['hiatus_expiry_notified'] = False
+    rec['hiatus_pre_expiry_notified'] = False
+    _set_json(key, rec)
+    invalidate_directory_cache()
+    days_left = max(1, (new_until - now).days + (1 if (new_until - now).seconds > 0 else 0))
+    return new_until, days_left
 
 
 def list_active_hiatus_members():
@@ -493,8 +519,57 @@ def check_and_notify_expired_hiatus():
     return notified
 
 
+def check_and_remind_expiring_hiatus():
+    """Envía recordatorio por DM cuando falta <= 24 horas para que termine el Hiatus de un miembro."""
+    from core.telegram_notify import send_telegram_msg
+    import html as _h
+
+    now = timezone.now()
+    horizon = now + timedelta(hours=24)
+    soon_profiles = list(
+        UserProfile.objects.filter(
+            inactivity_shield_until__gt=now,
+            inactivity_shield_until__lte=horizon,
+        )
+    )
+    if not soon_profiles:
+        return 0
+
+    reminded = 0
+    for prof in soon_profiles:
+        uid = int(prof.telegram_user_id)
+        key = f"activity:{uid}"
+        rec = _get_json(key, {'tg_id': uid})
+        if rec.get('hiatus_pre_expiry_notified'):
+            continue
+        rec['hiatus_pre_expiry_notified'] = True
+        _set_json(key, rec)
+
+        until_dt = prof.inactivity_shield_until
+        hrs_left = max(1, int((until_dt - now).total_seconds() // 3600))
+        until_str = timezone.localtime(until_dt).strftime('%d/%m/%Y %H:%M')
+        handle = rec.get('username') or prof.username or f"Miembro_{str(uid)[-4:]}"
+        reason_s = (rec.get('hiatus_reason') or '').strip()
+        reason_line = f"\n📝 <b>Motivo registrado:</b> <i>{_h.escape(reason_s[:100])}</i>" if reason_s else ""
+        send_telegram_msg(
+            chat_id=uid,
+            text=(
+                f"⏳ <b>Tu permiso de Hiatus vence pronto — Celestia</b>\n\n"
+                f"Hola <b>{_h.escape(handle)}</b>, a tu Hiatus le quedan aproximadamente <b>{hrs_left}h</b> "
+                f"(finaliza el <b>{until_str}</b>).{reason_line}\n\n"
+                f"<i>¿Ya estás de vuelta o necesitas unos días más? Elige abajo en 1 toque:</i>"
+            ),
+            inline_keyboard=[[
+                {'text': '☀️ Ya volví', 'callback_data': f'hiatus_end:{uid}'},
+                {'text': '⏳ Extender +7 días', 'callback_data': f'hiatus_ext:{uid}:7'},
+            ]],
+        )
+        reminded += 1
+    return reminded
+
+
 def trigger_hiatus_expiry_check_bg():
-    """Ejecuta check_and_notify_expired_hiatus en segundo plano como máximo cada 30 min."""
+    """Ejecuta vencimientos y avisos previos (24h) de Hiatus en segundo plano como máximo cada 30 min."""
     from django.core.cache import cache as _hcache
     import threading
     if _hcache.get('celestia_hiatus_expiry_chk_v1'):
@@ -503,6 +578,10 @@ def trigger_hiatus_expiry_check_bg():
     def _run():
         try:
             check_and_notify_expired_hiatus()
+        except Exception:
+            pass
+        try:
+            check_and_remind_expiring_hiatus()
         except Exception:
             pass
     try:
@@ -2892,22 +2971,131 @@ def get_todays_birthdays():
     return [b for b in list_upcoming_birthdays() if b['is_today']]
 
 
-def send_birthday_greeting(group_id, entries, topic_id=None):
+BDAY_CHEERS_KEY = 'celestia_bday_cheers_v1'
+
+_MONTH_PARSE_MAP = {
+    'ene': 1, 'enero': 1, 'jan': 1,
+    'feb': 2, 'febrero': 2,
+    'mar': 3, 'marzo': 3,
+    'abr': 4, 'abril': 4, 'apr': 4,
+    'may': 5, 'mayo': 5,
+    'jun': 6, 'junio': 6,
+    'jul': 7, 'julio': 7,
+    'ago': 8, 'agosto': 8, 'aug': 8,
+    'sep': 9, 'sept': 9, 'septiembre': 9, 'setiembre': 9,
+    'oct': 10, 'octubre': 10,
+    'nov': 11, 'noviembre': 11,
+    'dic': 12, 'diciembre': 12, 'dec': 12,
+}
+
+
+def parse_chat_birthday_arg(raw_arg):
+    """Parsea formatos DD/MM, DD-MM, DD.MM o 'DD mes' (ej. 15/08, 5 ago). Devuelve (day, month) o (None, None)."""
+    import datetime as _dt
+    s = (raw_arg or '').strip().lower()
+    if not s:
+        return None, None
+    s = s.replace(' de ', ' ')
+    m_num = re.match(r'^(\d{1,2})\s*[/\-\.\s]\s*(\d{1,2})(?:\s*[/\-\.]\s*\d{2,4})?$', s)
+    d_val = None
+    m_val = None
+    if m_num:
+        d_val, m_val = int(m_num.group(1)), int(m_num.group(2))
+    else:
+        m_txt = re.match(r'^(\d{1,2})\s+([a-záéíóúñ]+)$', s)
+        if m_txt and m_txt.group(2) in _MONTH_PARSE_MAP:
+            d_val = int(m_txt.group(1))
+            m_val = _MONTH_PARSE_MAP[m_txt.group(2)]
+    if not d_val or not m_val:
+        return None, None
+    try:
+        # Año 2024 es bisiesto: permite 29/02 pero rechaza 30/02, 31/04, etc.
+        _dt.date(2024, m_val, d_val)
+    except ValueError:
+        return None, None
+    return d_val, m_val
+
+
+def build_birthday_greeting_payload(entries, date_str=None, cheers_count=0):
     import html as _html
+    d_key = str(date_str or timezone.localtime().strftime('%Y-%m-%d'))
+    lines = ["🎂 <b>¡FELIZ CUMPLEAÑOS EN CELESTIA!</b> ✨\n"]
+    for b in (entries or []):
+        if b.get('kind') == 'idol':
+            lines.append(f"🌟 <b>{_html.escape(b.get('label', ''))}</b> <i>({_html.escape(b.get('sublabel', ''))})</i> — {b.get('date_text', '')}")
+        else:
+            lines.append(f"🎉 <b>{_html.escape(b.get('label', ''))}</b> — {b.get('date_text', '')}")
+    lines.append("\n🥂 ¡Todo el equipo y la comunidad de <b>Celestia</b> les desea un día increíble!")
+    cnt = max(0, int(cheers_count or 0))
+    if cnt > 0:
+        lines.append(f"\n🎊 <i>{cnt} {'miembro felicitó' if cnt == 1 else 'miembros felicitaron'} hoy.</i>")
+    btn_lbl = f"🎉 Felicitar ({cnt})" if cnt > 0 else "🎉 Felicitar"
+    kb = [[{'text': btn_lbl, 'callback_data': f"bday_cheer:{d_key}"}]]
+    return "\n".join(lines), kb
+
+
+def toggle_birthday_cheer(date_str, voter_uid):
+    """Registra/alterna la felicitación de un miembro en la tarjeta de cumpleaños de esa fecha."""
+    uid_i = int(voter_uid or 0)
+    d_key = str(date_str or timezone.localtime().strftime('%Y-%m-%d'))[:16]
+    with _locked_setting_tx(BDAY_CHEERS_KEY):
+        store_map = _get_json(BDAY_CHEERS_KEY, {})
+        if not isinstance(store_map, dict):
+            store_map = {}
+        rec = store_map.get(d_key)
+        if not isinstance(rec, dict) or not rec.get('entries'):
+            return None, 0, False, "Esta tarjeta de cumpleaños ya es de una fecha anterior."
+        cheers = [int(x) for x in (rec.get('cheers') or []) if str(x).isdigit()]
+        if uid_i in cheers:
+            cheers.remove(uid_i)
+            added = False
+        else:
+            cheers.append(uid_i)
+            added = True
+        rec['cheers'] = cheers[-200:]
+        store_map[d_key] = rec
+        _set_json(BDAY_CHEERS_KEY, store_map)
+        return list(rec['entries']), len(rec['cheers']), added, (
+            "🎉 ¡Felicitaste a los cumpleañeros!" if added else "Retiraste tu felicitación."
+        )
+
+
+def send_birthday_greeting(group_id, entries, topic_id=None):
     from core.telegram_notify import send_telegram_msg
     if not group_id or not entries:
         return False
-    lines = ["🎂 <b>¡FELIZ CUMPLEAÑOS EN CELESTIA!</b> ✨\n"]
-    for b in entries:
-        if b['kind'] == 'idol':
-            lines.append(f"🌟 <b>{_html.escape(b['label'])}</b> <i>({_html.escape(b['sublabel'])})</i> — {b['date_text']}")
-        else:
-            lines.append(f"🎉 <b>{_html.escape(b['label'])}</b> — {b['date_text']}")
-    lines.append("\n🥂 ¡Todo el equipo y la comunidad de <b>Celestia</b> les desea un día increíble!")
+    today_str = timezone.localtime().strftime('%Y-%m-%d')
+    cheers_cnt = 0
+    with _locked_setting_tx(BDAY_CHEERS_KEY):
+        store_map = _get_json(BDAY_CHEERS_KEY, {})
+        if not isinstance(store_map, dict):
+            store_map = {}
+        prev = store_map.get(today_str) if isinstance(store_map.get(today_str), dict) else {}
+        prev_cheers = [int(x) for x in (prev.get('cheers') or []) if str(x).isdigit()]
+        store_map[today_str] = {
+            'entries': [
+                {
+                    'kind': b.get('kind', 'member'),
+                    'label': b.get('label', ''),
+                    'sublabel': b.get('sublabel', ''),
+                    'date_text': b.get('date_text', ''),
+                }
+                for b in entries[:25]
+            ],
+            'cheers': prev_cheers,
+        }
+        if len(store_map) > 14:
+            for old_k in sorted(store_map.keys())[:-14]:
+                store_map.pop(old_k, None)
+        _set_json(BDAY_CHEERS_KEY, store_map)
+        cheers_cnt = len(prev_cheers)
+
+    txt_b, kb_b = build_birthday_greeting_payload(entries, date_str=today_str, cheers_count=cheers_cnt)
     tid = int(topic_id) if (topic_id and str(topic_id).isdigit()) else None
     send_telegram_msg(
         chat_id=group_id,
-        text="\n".join(lines),
+        text=txt_b,
+        inline_keyboard=kb_b,
         message_thread_id=tid,
     )
     return True
@@ -5861,6 +6049,22 @@ def finish_duel_game(gid, actor_uid, is_staff=False):
     return rec, ''
 
 
+def get_user_duel_stats(tg_id, handle=''):
+    """Devuelve {'wins': int, 'losses': int} del historial de duelos para /perfil."""
+    ds = _get_json(DUEL_STATS_KEY, {})
+    if not isinstance(ds, dict):
+        return {'wins': 0, 'losses': 0}
+    row = ds.get(str(int(tg_id or 0)))
+    if not isinstance(row, dict) and handle:
+        row = ds.get(str(handle).strip().lower())
+    if not isinstance(row, dict):
+        return {'wins': 0, 'losses': 0}
+    return {
+        'wins': max(0, int(row.get('wins') or 0)),
+        'losses': max(0, int(row.get('losses') or 0)),
+    }
+
+
 def render_duel_game_payload(g):
     import html as _html
     gid = g['id']
@@ -7738,6 +7942,122 @@ def _save_rp_sessions(sessions_dict):
             pruned[k] = v
         sessions_dict = pruned
     _set_json('celestia_rp_sessions_v1', sessions_dict)
+
+
+def snooze_rp_session_reminder(session_id, actor_tg_id, hours=3, is_staff=False):
+    """Pospone el recordatorio automático de un rol activo durante N horas cuando siguen jugando."""
+    sid_str = str(int(session_id))
+    uid_i = int(actor_tg_id or 0)
+    with _locked_setting_tx('celestia_rp_sessions_v1'):
+        sessions = _load_rp_sessions()
+        sess = sessions.get(sid_str)
+        if not isinstance(sess, dict):
+            return None, "Esta sesión de rol ya no existe."
+        if sess.get('status') != 'in_progress':
+            return None, "Este rol ya no está activo."
+        allowed = {
+            int(sess.get('idol_tg_id') or 0),
+            int(sess.get('client_tg_id') or 0),
+            int(sess.get('duo_partner_uid') or 0),
+        } - {0}
+        if not is_staff and uid_i not in allowed:
+            return None, "Solo los participantes del rol pueden confirmar esto."
+        sess['reminder_snoozed_until'] = (timezone.now() + timedelta(hours=max(1, int(hours or 3)))).isoformat()
+        sessions[sid_str] = sess
+        _save_rp_sessions(sessions)
+        return dict(sess), ''
+
+
+def check_and_remind_long_rp_sessions(hours_threshold=3):
+    """Envía recordatorio suave por DM a Idol y Cliente si un rol lleva >= hours_threshold horas abierto sin cerrarse."""
+    from core.telegram_notify import send_telegram_msg
+    import html as _h
+
+    now = timezone.now()
+    thresh_sec = max(1800, int(hours_threshold or 3) * 3600)
+    to_notify = []
+
+    with _locked_setting_tx('celestia_rp_sessions_v1'):
+        sessions = _load_rp_sessions()
+        changed = False
+        for sid_k, sess in sessions.items():
+            if not isinstance(sess, dict) or sess.get('status') != 'in_progress':
+                continue
+            rem_cnt = int(sess.get('reminder_count') or 0)
+            if rem_cnt >= 3:
+                continue
+            st_dt = _parse_iso(sess.get('started_at'))
+            if not st_dt:
+                continue
+            elapsed = (now - st_dt).total_seconds()
+            if elapsed < thresh_sec:
+                continue
+            snooze_dt = _parse_iso(sess.get('reminder_snoozed_until'))
+            if snooze_dt and now < snooze_dt:
+                continue
+            last_rem_dt = _parse_iso(sess.get('last_reminder_at'))
+            if last_rem_dt and (now - last_rem_dt).total_seconds() < thresh_sec:
+                continue
+
+            sess['last_reminder_at'] = _now_iso()
+            sess['reminder_count'] = rem_cnt + 1
+            sessions[sid_k] = sess
+            changed = True
+            to_notify.append((dict(sess), int(elapsed), st_dt))
+        if changed:
+            _save_rp_sessions(sessions)
+
+    sent_total = 0
+    for sess, elapsed_s, st_dt in to_notify:
+        sid = sess.get('id')
+        el_lbl = format_rp_duration(elapsed_s)
+        st_hm = timezone.localtime(st_dt).strftime('%H:%M')
+        idol_n = _h.escape(sess.get('idol_name') or 'Idol')
+        idol_h = _h.escape(sess.get('idol_handle') or '')
+        cli_h = _h.escape(sess.get('client_handle') or 'Cliente')
+        msg_txt = (
+            f"⏱️ <b>Recordatorio suave — Rol #{sid} abierto</b>\n\n"
+            f"🎀 <b>Idol:</b> {idol_n} ({idol_h})\n"
+            f"🥂 <b>Cliente:</b> {cli_h}\n"
+            f"🕒 <b>Tiempo corriendo:</b> <b>{el_lbl}</b> <i>(desde las {st_hm})</i>\n\n"
+            f"<i>¿Siguen en rol o se les olvidó cerrarlo? Elige una opción abajo:</i>"
+        )
+        kb = [
+            [
+                {'text': '⏹️ Finalizar Rol', 'callback_data': f'rp_end:{sid}'},
+                {'text': '💬 Seguimos en rol', 'callback_data': f'rp_keep:{sid}'},
+            ],
+            [
+                {'text': '🚫 No ocurrió (anular)', 'callback_data': f'rp_void:{sid}'},
+            ],
+        ]
+        recipients = {
+            int(sess.get('idol_tg_id') or 0),
+            int(sess.get('client_tg_id') or 0),
+            int(sess.get('duo_partner_uid') or 0),
+        } - {0}
+        for r_uid in recipients:
+            send_telegram_msg(chat_id=r_uid, text=msg_txt, inline_keyboard=kb)
+            sent_total += 1
+    return sent_total
+
+
+def trigger_rp_long_session_check_bg():
+    """Revisa roles activos olvidados (>3h) en segundo plano como máximo cada 15 min."""
+    from django.core.cache import cache as _rpc
+    import threading
+    if _rpc.get('celestia_rp_long_rem_chk_v1'):
+        return
+    _rpc.set('celestia_rp_long_rem_chk_v1', True, timeout=900)
+    def _run():
+        try:
+            check_and_remind_long_rp_sessions(hours_threshold=3)
+        except Exception:
+            pass
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except Exception:
+        pass
 
 
 def _load_rp_stats_raw():
