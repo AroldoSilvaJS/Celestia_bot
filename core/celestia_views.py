@@ -2085,11 +2085,13 @@ def staff_panel(request):
             return redirect(base_redirect)
 
         elif action == 'send_weekly_digest_now':
-            res_wd = store.run_scheduled_weekly_monitoring(force_digest=True)
-            messages.success(
-                request,
-                f"📊 Resumen semanal ({res_wd.get('week_key')}) enviado por DM a {res_wd.get('digest_sent', 0)} Staff."
-            )
+            res_wd = store.run_scheduled_weekly_monitoring(force_digest=True, app_url=_app_url())
+            sent_wd = int((res_wd or {}).get('digest_sent', 0) or 0)
+            fail_wd = int((res_wd or {}).get('digest_failed', 0) or 0)
+            wd_msg = f"📊 Resumen semanal ({res_wd.get('week_key')}) enviado por DM a {sent_wd} Admin/Staff."
+            if fail_wd > 0:
+                wd_msg += f" ({fail_wd} sin DM iniciado con el bot)"
+            messages.success(request, wd_msg)
             return redirect(base_redirect)
 
         elif action == 'save_guide':

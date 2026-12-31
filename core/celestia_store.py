@@ -10648,68 +10648,155 @@ def get_weekly_trend_summary():
     }
 
 
-def build_weekly_digest_text(cur_wk=None, now_override=None):
-    """Construye el texto HTML del cierre semanal comparativo para Staff (con bloque desplegable si hay muchas pendientes)."""
+WEEKLY_DIGEST_SNAP_KEY = 'celestia_weekly_digest_snap_v1'
+
+
+def build_weekly_digest_payload(cur_wk=None, now_override=None, app_url='', staff_uid=0):
+    """
+    Construye (texto_html, inline_keyboard) del resumen semanal de actividad para Admins y Staff por DM,
+    listando TODAS las Idols que no cumplieron los posts semanales (tanto sin meta como cubiertas por roles).
+    """
     import html as py_html
-    cfg = get_inactivity_auto_config()
+    from django.conf import settings as _dj_settings
+
     now_loc = timezone.localtime(now_override or timezone.now())
     wk_key = cur_wk or _week_key_for_dt(now_loc)
     trend = get_weekly_trend_summary()
     wdata = build_weekly_posts_warning_list(
-        skip_staff=bool(cfg.get('skip_staff', True)),
+        skip_staff=False,
         cooldown_hours=24,
     )
+    min_p = int(wdata.get('min_posts_week', 2) or 2)
+    min_r = int(wdata.get('min_roles_month', 2) or 2)
     urgent_list = wdata.get('urgent') or []
-    roles_ok_cnt = len(wdata.get('roles_ok') or [])
-    hiatus_cnt = len(wdata.get('hiatus') or [])
-    newcomer_cnt = len(wdata.get('newcomers') or [])
-    compliant_cnt = int(wdata.get('compliant_count', 0) or 0) + roles_ok_cnt
+    roles_ok_list = wdata.get('roles_ok') or []
+    hiatus_list = wdata.get('hiatus') or []
+    newcomer_list = wdata.get('newcomers') or []
+    posts_ok_cnt = int(wdata.get('compliant_count', 0) or 0)
+    total_missing_posts = len(urgent_list) + len(roles_ok_list)
 
     lines = [
-        f"📊 <b>CIERRE SEMANAL DE CELESTIA ({py_html.escape(wk_key)})</b>",
+        f"📊 <b>RESUMEN SEMANAL DE ACTIVIDAD — CELESTIA ({py_html.escape(wk_key)})</b>",
         "━━━━━━━━━━━━━━━━━━━━",
         f"💬 <b>Mensajes chat:</b> {trend['msgs']['current']} <i>({trend['msgs']['delta_str']} vs sem. ant.)</i>",
         f"👍 <b>Reacciones grupo:</b> {trend['reactions']['current']} <i>({trend['reactions']['delta_str']})</i>",
         f"📸 <b>Posts de Idols:</b> {trend['posts']['current']} <i>({trend['posts']['delta_str']})</i>",
         f"🎭 <b>Roles completados:</b> {trend['roles']['current']} <i>({trend['roles']['delta_str']})</i>",
         f"🎯 <b>Cumplimiento Idols:</b> <b>{trend['compliance']['current']}%</b> <i>({trend['compliance']['delta_str']})</i>",
-        f"   └ ✅ {compliant_cnt} al día · ⚠️ {len(urgent_list)} sin meta · 🌙 {hiatus_cnt} Hiatus · 🌱 {newcomer_cnt} nuevas",
+        f"📌 <b>Meta semanal:</b> {min_p} posts (#Ig/#Of/#Hot/#Antojo) o {min_r} roles/mes",
+        f"   └ ✅ {posts_ok_cnt} con posts OK · ⚠️ {len(urgent_list)} sin meta · 🎭 {len(roles_ok_list)} solo roles · 🌙 {len(hiatus_list)} Hiatus · 🌱 {len(newcomer_list)} nuevas",
     ]
+
+    def _fmt_idol_lines(rows, max_items=40):
+        out = []
+        for idx_r, u_row in enumerate(rows[:max_items], 1):
+            uid_r = int(u_row.get('tg_id') or 0)
+            m_lbl = py_html.escape(u_row.get('mention_label') or u_row.get('display_name') or f"ID {uid_r}")
+            id_nm = py_html.escape(u_row.get('idol_names') or '')
+            pw_r = int(u_row.get('posts_week', 0) or 0)
+            rm_r = int(u_row.get('rp_month_sessions', 0) or 0)
+            out.append(
+                f"{idx_r}. <a href=\"tg://user?id={uid_r}\"><b>{m_lbl}</b></a> ({id_nm}) — <b>{pw_r}/{min_p}</b> posts · {rm_r}/{min_r} roles"
+            )
+        if len(rows) > max_items:
+            out.append(f"<i>... y {len(rows) - max_items} más (ver lista interactiva abajo).</i>")
+        return out
+
     if urgent_list:
-        lines.append(f"\n⚠️ <b>Idols sin meta semanal ({len(urgent_list)}):</b>")
-        item_lines = [
-            f"• {py_html.escape(u_row['mention_label'])} ({py_html.escape(u_row['idol_names'])}) — {u_row['posts_week']}/{u_row['min_posts_week']}p · {u_row['rp_month_sessions']}r"
-            for u_row in urgent_list[:20]
-        ]
-        if len(item_lines) > 5:
-            lines.append("<blockquote expandable>" + "\n".join(item_lines) + "</blockquote>")
+        lines.append(f"\n⚠️ <b>Idols SIN posts semanales ni meta de roles ({len(urgent_list)}):</b>")
+        u_lines = _fmt_idol_lines(urgent_list, max_items=35)
+        if len(u_lines) > 5:
+            lines.append("<blockquote expandable>" + "\n".join(u_lines) + "</blockquote>")
         else:
-            lines.extend("  " + ln for ln in item_lines)
-    else:
-        lines.append("\n✨ <i>¡Todas las Idols activas cumplieron su meta esta semana!</i>")
-    return "\n".join(lines)
+            lines.extend(u_lines)
+
+    if roles_ok_list:
+        lines.append(f"\nℹ️ <b>Sin {min_p} posts esta semana, pero cubiertas por roles ({len(roles_ok_list)}):</b>")
+        r_lines = _fmt_idol_lines(roles_ok_list, max_items=25)
+        if len(r_lines) > 4:
+            lines.append("<blockquote expandable>" + "\n".join(r_lines) + "</blockquote>")
+        else:
+            lines.extend(r_lines)
+
+    if total_missing_posts == 0:
+        lines.append(f"\n✨ <i>¡Excelente semana! Todas las Idols activas cumplieron sus {min_p}+ posts semanales.</i>")
+
+    clean_app = (app_url or getattr(_dj_settings, 'APP_URL', '') or getattr(_dj_settings, 'APP_BASE_URL', '') or '').strip().rstrip('/')
+    kb = [
+        [
+            {'text': f'📋 Ver lista ({total_missing_posts})', 'callback_data': 'post_warn_rpt:urgent:1'},
+            {'text': '📋 Texto para copiar', 'callback_data': 'post_warn_rpt:copy:0'},
+        ],
+    ]
+    pend_cnt = int(wdata.get('pending_warn_count', 0) or 0)
+    if pend_cnt > 0:
+        kb.append([{'text': f'📩 Avisar pendientes por DM ({pend_cnt})', 'callback_data': 'post_warn_send:urgent'}])
+    if clean_app and staff_uid:
+        kb.append([{'text': '🌐 Abrir Monitor Web', 'url': f"{clean_app}/celestia/staff/?tg_id={int(staff_uid)}&tab=actividad"}])
+
+    txt = "\n".join(lines)
+    if len(txt) > 3950:
+        txt = txt[:3900] + "\n\n<i>(Lista recortada por límite de Telegram — usa «Ver lista» abajo.)</i>"
+    return txt, kb
 
 
-def run_scheduled_weekly_monitoring(force_preventive=False, force_digest=False, now_override=None):
+def build_weekly_digest_text(cur_wk=None, now_override=None):
+    """Construye el texto HTML del cierre semanal comparativo para Staff."""
+    txt, _kb = build_weekly_digest_payload(cur_wk=cur_wk, now_override=now_override)
+    return txt
+
+
+def snapshot_current_week_digest_for_staff(now_override=None):
+    """
+    Guarda un respaldo del resumen semanal de posts antes del reinicio del lunes 00:00,
+    así si el domingo por la noche no hubo mensajes, el lunes igual se envía el reporte real de la semana cerrada.
+    """
+    now_loc = timezone.localtime(now_override or timezone.now())
+    cur_wk = _week_key_for_dt(now_loc)
+    prev_snap = _get_json(WEEKLY_DIGEST_SNAP_KEY, {})
+    if isinstance(prev_snap, dict) and prev_snap.get('week_key') == cur_wk:
+        saved_dt = _parse_iso(prev_snap.get('saved_at'))
+        if saved_dt and (timezone.now() - saved_dt).total_seconds() < 3600:
+            return prev_snap
+    txt_s, _kb_s = build_weekly_digest_payload(cur_wk=cur_wk, now_override=now_override)
+    wdata = build_weekly_posts_warning_list(skip_staff=False, cooldown_hours=24)
+    snap = {
+        'week_key': cur_wk,
+        'text': txt_s,
+        'pending_warn_count': int(wdata.get('pending_warn_count', 0) or 0),
+        'missing_count': len(wdata.get('all_missing') or []),
+        'saved_at': _now_iso(),
+    }
+    _set_json(WEEKLY_DIGEST_SNAP_KEY, snap)
+    return snap
+
+
+def run_scheduled_weekly_monitoring(force_preventive=False, force_digest=False, now_override=None, app_url=''):
     """
     Resúmenes programados (#5):
-    - Preventivo de fin de semana (Viernes >=12h o Sábado): DM cordial a Idols faltantes de posts (sin roles_ok/hiatus/nuevas).
-    - Cierre semanal (Domingo >=18h o Lunes si cerró sin envío): snapshot (#8) + resumen comparativo al Staff por DM.
+    - Preventivo de fin de semana (Viernes >=12h o Sábado): DM cordial a Idols faltantes de posts (si Radar Auto está activo).
+    - Resumen semanal de actividad e Idols sin posts al DM de TODOS los Admins y Staff:
+      se envía automáticamente cada Domingo >=18h (o rescate automático el Lunes si el domingo no hubo tráfico)
+      siempre que weekly_digest_staff_dm esté activo (independiente de si los avisos automáticos a Idols están activados).
     """
     import html as py_html
-    from .telegram_notify import send_telegram_msg
+    from django.conf import settings as _dj_settings
+    from .telegram_notify import send_telegram_msg, send_telegram_msg_result
 
     cfg = get_inactivity_auto_config()
     now_loc = timezone.localtime(now_override or timezone.now())
     cur_wk = _week_key_for_dt(now_loc)
     wd = now_loc.weekday()  # 0=Lun .. 4=Vie, 5=Sab, 6=Dom
     hr = now_loc.hour
+    eff_app_url = (app_url or getattr(_dj_settings, 'APP_URL', '') or getattr(_dj_settings, 'APP_BASE_URL', '') or '').strip().rstrip('/')
 
-    # Siempre mantener actualizado el snapshot de la semana en curso
+    # Siempre mantener actualizado el snapshot de métricas de la semana en curso
     record_weekly_snapshot(cur_wk)
 
     preventive_sent = 0
     digest_sent = 0
+    digest_failed = 0
+    digest_week_sent = cur_wk
 
     is_weekend_window = (wd == 4 and hr >= 12) or (wd == 5)
     if (cfg.get('enabled') or force_preventive) and cfg.get('weekly_preventive_dm', True):
@@ -10747,25 +10834,87 @@ def run_scheduled_weekly_monitoring(force_preventive=False, force_digest=False, 
             cfg['last_preventive_week'] = cur_wk
             _set_json('celestia_inactivity_auto_cfg_v1', cfg)
 
-    is_sunday_window = (wd == 6 and hr >= 18)
-    if (cfg.get('enabled') or force_digest) and cfg.get('weekly_digest_staff_dm', True):
-        if force_digest or (is_sunday_window and cfg.get('last_sunday_digest_week') != cur_wk):
-            digest_txt = build_weekly_digest_text(cur_wk=cur_wk, now_override=now_override)
-            for sid_admin in get_all_staff_tg_ids():
+    # Resumen semanal al DM de Admins y Staff (NO requiere cfg['enabled'], basta con weekly_digest_staff_dm=True)
+    digest_enabled = bool(force_digest or cfg.get('weekly_digest_staff_dm', True))
+    if digest_enabled:
+        is_sunday_window = (wd == 6 and hr >= 18)
+        prev_snap = _get_json(WEEKLY_DIGEST_SNAP_KEY, {})
+        snap_wk = prev_snap.get('week_key') if isinstance(prev_snap, dict) else ''
+        needs_monday_rescue = (
+            (not force_digest)
+            and bool(snap_wk)
+            and snap_wk != cur_wk
+            and cfg.get('last_sunday_digest_week') != snap_wk
+        )
+        should_send_sunday = (not force_digest) and is_sunday_window and (cfg.get('last_sunday_digest_week') != cur_wk)
+
+        if force_digest or should_send_sunday or needs_monday_rescue:
+            use_rescue_snap = needs_monday_rescue and (not force_digest) and (not should_send_sunday)
+            digest_week_sent = snap_wk if use_rescue_snap else cur_wk
+            staff_targets = get_all_staff_tg_ids()
+            for sid_admin in staff_targets:
                 try:
-                    send_telegram_msg(chat_id=sid_admin, text=digest_txt)
-                    digest_sent += 1
+                    if use_rescue_snap and prev_snap.get('text'):
+                        dig_txt = str(prev_snap['text'])
+                        dig_kb = [[
+                            {'text': '📋 Ver reporte actual', 'callback_data': 'post_warn_rpt:urgent:1'},
+                            {'text': '📋 Texto para copiar', 'callback_data': 'post_warn_rpt:copy:0'},
+                        ]]
+                        if eff_app_url:
+                            dig_kb.append([{'text': '🌐 Abrir Monitor Web', 'url': f"{eff_app_url}/celestia/staff/?tg_id={int(sid_admin)}&tab=actividad"}])
+                    else:
+                        dig_txt, dig_kb = build_weekly_digest_payload(
+                            cur_wk=cur_wk,
+                            now_override=now_override,
+                            app_url=eff_app_url,
+                            staff_uid=sid_admin,
+                        )
+                    res_dm = send_telegram_msg_result(chat_id=sid_admin, text=dig_txt, inline_keyboard=dig_kb)
+                    if isinstance(res_dm, dict) and res_dm.get('ok'):
+                        digest_sent += 1
+                    else:
+                        digest_failed += 1
                 except Exception:
-                    pass
+                    digest_failed += 1
             cfg = get_inactivity_auto_config()
-            cfg['last_sunday_digest_week'] = cur_wk
+            if not force_digest:
+                cfg['last_sunday_digest_week'] = digest_week_sent
+            cfg['last_staff_digest_at'] = _now_iso()
             _set_json('celestia_inactivity_auto_cfg_v1', cfg)
 
+    # Guardar respaldo de la semana en curso después de revisar rescate del lunes
+    try:
+        snapshot_current_week_digest_for_staff(now_override=now_override)
+    except Exception:
+        pass
+
     return {
-        'week_key': cur_wk,
+        'week_key': digest_week_sent,
         'preventive_sent': preventive_sent,
         'digest_sent': digest_sent,
+        'digest_failed': digest_failed,
+        'staff_total': len(get_all_staff_tg_ids()),
     }
+
+
+def trigger_weekly_staff_digest_bg():
+    """Verifica cada 20 min si toca enviar el resumen semanal de actividad e Idols sin posts al DM de Admins y Staff."""
+    from django.core.cache import cache as _wcache
+    import threading
+    if _wcache.get('celestia_weekly_staff_digest_chk_v1'):
+        return
+    _wcache.set('celestia_weekly_staff_digest_chk_v1', True, timeout=1200)
+
+    def _run():
+        try:
+            run_scheduled_weekly_monitoring(force_preventive=False, force_digest=False)
+        except Exception:
+            pass
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except Exception:
+        pass
 
 
 def trigger_inactivity_auto_alert_bg():

@@ -990,6 +990,7 @@ def _process_telegram_update(data):
                     "• <code>/staff</code> — <b>Centro de Control</b> (todo en botones por DM)\n"
                     "• <code>/actividad [@user]</code> — Silenciosos del mes o ficha individual\n"
                     "• <code>/avisoposts</code> — Idols sin meta semanal + aviso DM\n"
+                    "• <code>/resumensemanal [todos]</code> — Resumen semanal de actividad e Idols sin posts al DM\n"
                     "• <code>/aviso</code> — Aviso rápido DM (nombre, foto o planilla)\n"
                     "• <code>/contarpost</code> — Sumar post retroactivo (en reply o @user)\n"
                     "• <code>/warn · /mute · /ban · /expediente</code> — Moderación (en reply)"
@@ -1586,20 +1587,23 @@ def _process_telegram_update(data):
                     return
 
                 if sub_sh == 'digest':
-                    dig_txt = store.build_weekly_digest_text()
+                    dig_txt, dig_kb = store.build_weekly_digest_payload(app_url=_app_url(), staff_uid=cb_uid)
                     kb_sh = [
-                        [{'text': '📤 Enviar Cierre a todo el Staff', 'callback_data': 'staff_hub:digest_send'}],
-                        staff_back_row,
-                    ]
+                        [{'text': '📤 Enviar Resumen a todo el Staff', 'callback_data': 'staff_hub:digest_send'}],
+                    ] + list(dig_kb or []) + [staff_back_row]
                     if cb_chat_id and cb_msg_id:
                         edit_message_text(cb_chat_id, cb_msg_id, dig_txt, inline_keyboard=kb_sh)
                     answer_callback_query(cb_id, "")
                     return
 
                 if sub_sh == 'digest_send':
-                    d_res = store.run_scheduled_weekly_monitoring(force_digest=True)
+                    d_res = store.run_scheduled_weekly_monitoring(force_digest=True, app_url=_app_url())
                     sent_d = int((d_res or {}).get('digest_sent', 0) or 0)
-                    answer_callback_query(cb_id, f"📤 Cierre semanal enviado a {sent_d} cuenta(s) Staff.", show_alert=True)
+                    fail_d = int((d_res or {}).get('digest_failed', 0) or 0)
+                    msg_d = f"📤 Resumen semanal enviado por DM a {sent_d} cuenta(s) Staff."
+                    if fail_d > 0:
+                        msg_d += f" ({fail_d} sin DM iniciado con el bot)"
+                    answer_callback_query(cb_id, msg_d, show_alert=True)
                     return
 
                 if sub_sh == 'modhelp':
@@ -1614,7 +1618,8 @@ def _process_telegram_update(data):
                         "<b>Utilidades de grupo:</b>\n"
                         "• <code>/temacitas</code> · <code>/forzarcierre #ID</code> · <code>/anularrol #ID</code> — Citas\n"
                         "• <code>/censo</code> · <code>/testbienvenida [idol|cliente]</code>\n"
-                        "• <code>/actividad @user</code> — Ficha individual detallada"
+                        "• <code>/actividad @user</code> · <code>/avisoposts</code> — Monitor de actividad\n"
+                        "• <code>/resumensemanal [todos]</code> — Resumen semanal al DM del Staff"
                     )
                     if cb_chat_id and cb_msg_id:
                         edit_message_text(cb_chat_id, cb_msg_id, txt_sh, inline_keyboard=[staff_back_row])
@@ -3608,6 +3613,7 @@ def _process_telegram_update(data):
                     store.auto_check_and_publish_dispatch(chat_id)
                     store.trigger_hiatus_expiry_check_bg()
                     store.trigger_rp_long_session_check_bg()
+                    store.trigger_weekly_staff_digest_bg()
                 except Exception:
                     pass
             else:
@@ -4022,6 +4028,68 @@ def _process_telegram_update(data):
                     send_telegram_msg(
                         chat_id=chat_id,
                         text="📩 Para enviarte la lista rápida de aviso en privado, inicia primero una conversación con el bot.",
+                        button_text="📩 Abrir Bot en Privado",
+                        button_url=_bot_url(),
+                        message_thread_id=message_thread_id,
+                    )
+            return
+
+        # ==============================================================
+        # COMANDO: /resumensemanal [todos] — Resumen semanal de actividad e Idols sin posts al DM del Staff
+        # ==============================================================
+        if cmd_tok_act in ('/resumensemanal', '/resumenactividad', '/resumenstaff', '/resumenposts', '/cierre_semanal'):
+            if not _is_staff_id(user_id):
+                if not is_group:
+                    send_telegram_msg(chat_id=chat_id, text="🛡️ Este comando es exclusivo para Admins y Staff de Celestia.")
+                return
+
+            parts_rs = raw_text.split(None, 1)
+            arg_rs = parts_rs[1].strip().lower() if len(parts_rs) > 1 else ''
+            if arg_rs in ('todos', 'all', 'enviar', 'staff', 'broadcast', 'difundir'):
+                d_res_rs = store.run_scheduled_weekly_monitoring(force_digest=True, app_url=_app_url())
+                sent_rs = int((d_res_rs or {}).get('digest_sent', 0) or 0)
+                fail_rs = int((d_res_rs or {}).get('digest_failed', 0) or 0)
+                tot_rs = int((d_res_rs or {}).get('staff_total', sent_rs + fail_rs) or 0)
+                wk_rs = py_html.escape(str((d_res_rs or {}).get('week_key') or ''))
+                conf_txt = (
+                    f"📤 <b>Resumen semanal ({wk_rs}) enviado al DM del Staff</b>\n"
+                    f"• ✅ Entregado: <b>{sent_rs}/{tot_rs}</b> cuenta(s) Admin/Staff"
+                )
+                if fail_rs > 0:
+                    conf_txt += f"\n• ⚠️ Sin entregar: <b>{fail_rs}</b> (deben iniciar <code>/start</code> en privado con el bot)"
+                dm_res_rs = send_telegram_msg_result(chat_id=user_id, text=conf_txt)
+                dm_ok_rs = bool(isinstance(dm_res_rs, dict) and dm_res_rs.get('ok'))
+                if is_group:
+                    if dm_ok_rs and message_id:
+                        try:
+                            delete_telegram_message(chat_id, message_id)
+                        except Exception:
+                            pass
+                    elif not dm_ok_rs:
+                        send_telegram_msg(
+                            chat_id=chat_id,
+                            text=f"📤 Resumen semanal enviado a {sent_rs}/{tot_rs} Staff por DM. Inicia el bot en privado para recibirlo tú también.",
+                            button_text="📩 Abrir Bot en Privado",
+                            button_url=_bot_url(),
+                            message_thread_id=message_thread_id,
+                        )
+                return
+
+            dig_txt_rs, dig_kb_rs = store.build_weekly_digest_payload(app_url=_app_url(), staff_uid=user_id)
+            kb_rs = list(dig_kb_rs or [])
+            kb_rs.append([{'text': '📤 Enviar este resumen a todo el Staff', 'callback_data': 'staff_hub:digest_send'}])
+            dm_res_rs = send_telegram_msg_result(chat_id=user_id, text=dig_txt_rs, inline_keyboard=kb_rs)
+            dm_ok_rs = bool(isinstance(dm_res_rs, dict) and dm_res_rs.get('ok'))
+            if is_group:
+                if dm_ok_rs and message_id:
+                    try:
+                        delete_telegram_message(chat_id, message_id)
+                    except Exception:
+                        pass
+                elif not dm_ok_rs:
+                    send_telegram_msg(
+                        chat_id=chat_id,
+                        text="📩 Para enviarte el resumen semanal de actividad por DM, inicia primero una conversación con el bot.",
                         button_text="📩 Abrir Bot en Privado",
                         button_url=_bot_url(),
                         message_thread_id=message_thread_id,
@@ -4584,6 +4652,7 @@ def _process_telegram_update(data):
         store.trigger_hiatus_expiry_check_bg()
         store.trigger_rp_auto_cleanup_bg()
         store.trigger_inactivity_auto_alert_bg()
+        store.trigger_weekly_staff_digest_bg()
         store.trigger_interview_join_reminder_bg()
 
         # ==============================================================
